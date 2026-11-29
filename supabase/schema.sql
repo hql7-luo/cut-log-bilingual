@@ -66,6 +66,7 @@ declare
   training_set jsonb;
   set_count integer := 0;
   nutrient text;
+  measurement text;
 begin
   if owner_id is null then raise exception 'login required' using errcode = '42501'; end if;
   if p_kind is null or p_kind not in ('profile','food','food_day','workout','weight','activity','food_preset','workout_preset','strength_exercise')
@@ -88,6 +89,21 @@ begin
   end if;
   if coalesce(found_row.revision, 0) <> p_expected then
     return jsonb_build_object('applied', false, 'row', case when found_row.id is null then null else to_jsonb(found_row) end);
+  end if;
+
+  -- Preserve optional fields when an older site edits a workout or profile.
+  if p_kind in ('workout','workout_preset') and p_payload is not null then
+    foreach measurement in array array['intensity','speedKph','gradePercent','distanceKm','activityName',
+      'deviceCalories','activeCaloriesOverride'] loop
+      if p_payload->measurement = 'null'::jsonb then
+        p_payload := p_payload - measurement;
+      elsif not (p_payload ? measurement) and found_row.payload ? measurement then
+        p_payload := jsonb_set(p_payload, array[measurement], found_row.payload->measurement);
+      end if;
+    end loop;
+  elsif p_kind = 'profile' and p_payload is not null and not (p_payload ? 'trainingCycle')
+    and found_row.payload ? 'trainingCycle' then
+    p_payload := jsonb_set(p_payload, '{trainingCycle}', found_row.payload->'trainingCycle');
   end if;
 
   -- Old clients send no detailed field. Keep it when they update a session or preset.
@@ -132,14 +148,22 @@ begin
     or coalesce((p_payload->>'unit') not in ('lb','kg'), true)
   ) then raise exception 'invalid saved exercise' using errcode = '22023'; end if;
   if p_kind = 'food_day' and p_payload is not null then
-    if p_id::date > (now() at time zone 'America/Los_Angeles')::date
-      or jsonb_typeof(p_payload->'target') is distinct from 'object'
-    then raise exception 'invalid food day' using errcode = '22023'; end if;
-    foreach nutrient in array array['kcal','protein','carbs','fat'] loop
-      if jsonb_typeof(p_payload->'target'->nutrient) is distinct from 'number'
-        or (p_payload->'target'->>nutrient)::numeric not between 0 and 8000
-      then raise exception 'invalid saved target' using errcode = '22023'; end if;
-    end loop;
+    if p_id::date > (now() at time zone 'America/Los_Angeles')::date then
+      raise exception 'invalid food day' using errcode = '22023';
+    end if;
+    if p_payload->>'target' is not null then
+      if jsonb_typeof(p_payload->'target') is distinct from 'object' then
+        raise exception 'invalid saved target' using errcode = '22023';
+      end if;
+      foreach nutrient in array array['kcal','protein','carbs','fat'] loop
+        if jsonb_typeof(p_payload->'target'->nutrient) is distinct from 'number'
+          or (p_payload->'target'->>nutrient)::numeric not between 0 and 8000
+        then raise exception 'invalid saved target' using errcode = '22023'; end if;
+      end loop;
+    end if;
+  end if;
+  if p_payload is not null and pg_column_size(p_payload) > 30000 then
+    raise exception 'invalid record' using errcode = '22023';
   end if;
 
   insert into public.fitness_rows (user_id, kind, id, payload, revision, change_id, last_mutation)

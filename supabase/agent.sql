@@ -104,7 +104,70 @@ begin
 end
 $$;
 
--- Build the native workout payload from a spoken summary, without inventing exercises.
+-- Trim the same spacing characters as the REST contract before measuring labels.
+create or replace function cut_log_private.agent_workout_label(value jsonb)
+returns text language sql immutable set search_path = '' as $$
+  select label from (select btrim(value #>> '{}',
+    U&'\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF') as label) trimmed
+  where jsonb_typeof(value) = 'string' and char_length(label) between 1 and 100
+    and (value #>> '{}') !~ U&'[\0001-\001F\007F-\009F]';
+$$;
+
+-- Match model.ts limits and translate to native keys. JSON null clears the field on correction.
+create or replace function cut_log_private.agent_workout_measurements(document jsonb)
+returns jsonb language plpgsql immutable set search_path = '' as $$
+declare
+  measurements jsonb := '{}'::jsonb;
+  field text;
+  native_key text;
+  minimum numeric;
+  maximum numeric;
+  value jsonb;
+  quantity numeric;
+  label text;
+begin
+  for field,native_key,minimum,maximum in values
+    ('intensity','intensity',null::numeric,null::numeric),
+    ('speed_kph','speedKph',0,50),
+    ('grade_percent','gradePercent',-30,40),
+    ('distance_km','distanceKm',0,300),
+    ('device_calories','deviceCalories',null,null),
+    ('active_calories_override','activeCaloriesOverride',0,5000),
+    ('activity_name','activityName',null,null)
+  loop
+    value := document->field;
+    if value is null then continue; end if;
+    if value <> 'null'::jsonb then
+      if minimum is not null then
+        if jsonb_typeof(value) <> 'number' then return null; end if;
+        quantity := (value #>> '{}')::numeric;
+        if quantity not between minimum and maximum
+          or (quantity = 0 and field in ('speed_kph','distance_km')) then return null; end if;
+      elsif field = 'intensity' then
+        if value #>> '{}' not in ('light','moderate','vigorous') then return null; end if;
+      elsif field = 'activity_name' then
+        label := cut_log_private.agent_workout_label(value);
+        if label is null then return null; end if;
+        value := to_jsonb(label);
+      elsif field = 'device_calories' then
+        if jsonb_typeof(value) <> 'object' then return null; end if;
+        label := cut_log_private.agent_workout_label(value->'source');
+        if (value - array['kcal','source','kind']) <> '{}'::jsonb or label is null
+          or coalesce(value->>'kind','') not in ('active','total','unknown')
+          or jsonb_typeof(value->'kcal') is distinct from 'number' then return null; end if;
+        if (value->>'kcal')::numeric not between 0 and 5000 then return null; end if;
+        value := jsonb_build_object('kcal',value->'kcal','source',label,'kind',value->'kind');
+      end if;
+    end if;
+    measurements := measurements || jsonb_build_object(native_key,value);
+  end loop;
+  return measurements;
+end
+$$;
+revoke all on function cut_log_private.agent_workout_label(jsonb),
+  cut_log_private.agent_workout_measurements(jsonb) from public, anon, authenticated;
+
+-- Build the native workout payload from the reported session.
 create or replace function cut_log_private.agent_workout(
   document jsonb, workout_day text, workout_time bigint
 ) returns jsonb language plpgsql immutable set search_path = '' as $$
@@ -120,12 +183,16 @@ declare
   sets numeric;
   reps numeric;
   minutes numeric;
+  measurements jsonb;
 begin
-  if workout_kind is null or workout_kind not in ('strength','basketball','incline','treadmill','other')
+  if workout_kind is null or workout_kind not in ('strength','basketball','running','incline','cycling','walking','treadmill','other')
     or (document->>'note' is not null and jsonb_typeof(document->'note') <> 'string')
     or length(workout_note) > 500 or workout_note ~ '[[:cntrl:]]'
     or jsonb_typeof(muscle_groups) <> 'array' or jsonb_typeof(exercises) <> 'array'
   then return null; end if;
+
+  measurements := cut_log_private.agent_workout_measurements(document);
+  if measurements is null then return null; end if;
   if jsonb_array_length(muscle_groups) > 6 or jsonb_array_length(exercises) > 30
     or ((workout_kind = 'strength') is distinct from (muscle_groups <> '[]'::jsonb or exercises <> '[]'::jsonb))
     or exists (
@@ -161,7 +228,8 @@ begin
     ));
   end loop;
   return jsonb_build_object('day', workout_day, 'time', workout_time, 'kind', workout_kind,
-    'muscles', muscle_groups, 'exercises', checked_exercises, 'minutes', minutes, 'note', workout_note);
+    'muscles', muscle_groups, 'exercises', checked_exercises, 'minutes', minutes, 'note', workout_note)
+    || jsonb_strip_nulls(measurements);
 end
 $$;
 revoke all on function cut_log_private.agent_workout(jsonb,text,bigint) from public, anon, authenticated;
@@ -304,7 +372,11 @@ begin
     insert into public.fitness_rows(user_id,kind,id,payload,revision,change_id,last_mutation)
       values(owner_id,'workout',gen_random_uuid()::text,payload,1,
         nextval('public.fitness_change_seq'::regclass),p_key) returning * into current_row;
-    result := jsonb_build_object('status',201,'id',current_row.id,'date',food_day,'kind',payload->>'kind');
+    result := jsonb_build_object('status',201,'id',current_row.id,'date',food_day,'kind',payload->>'kind',
+      'revision',current_row.revision) || jsonb_strip_nulls(jsonb_build_object(
+      'minutes',payload->'minutes','intensity',payload->'intensity','speed_kph',payload->'speedKph',
+      'grade_percent',payload->'gradePercent','distance_km',payload->'distanceKm','device_calories',payload->'deviceCalories',
+      'active_calories_override',payload->'activeCaloriesOverride','activity_name',payload->'activityName'));
   elsif p_action = 'create' then
     if source_type = 'photo' and (
       (p_document->'confirmed') is distinct from 'true'::jsonb or not exists (
