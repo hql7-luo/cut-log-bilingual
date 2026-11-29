@@ -3,15 +3,16 @@
 import { LanguageProvider, useLanguage } from "./language";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { calendarStats, type CalendarDayStats } from "../lib/calendar";
-import { compactDay, dateTitle, isDay, shiftDay } from "../lib/dates";
+import { calibrateTdee, type CalibrationResult } from "../lib/calibration";
+import { compactDay, dateTitle, isDay, shiftDay, todayLA } from "../lib/dates";
 import { downloadCsv } from "../lib/export";
-import { DEFAULT_PROFILE, makeId, recordsOf, type Activity, type Change,
+import { DEFAULT_PROFILE, makeId, recordsOf, type Change,
   type FoodDraft, type LogRow, type Meal, type Profile, type Row } from "../lib/model";
 import { foodTotals, normalize, sum, whole } from "../lib/nutrition";
 import { CLOUD_ENABLED, DEMO_EDITION } from "../lib/public-config";
 import { strengthEntries } from "../lib/strength";
 import { pullSleepExport } from "../lib/supabase";
-import { useCloudAuth, useToday, useTracker } from "../lib/use-tracker";
+import { useCloudAuth, useTracker, useTrackerClock } from "../lib/use-tracker";
 import { Dashboard, FoodList } from "./dashboard";
 import { CalendarPage, MonthDatePicker } from "./calendar";
 import { FoodModal, type Providers } from "./food-modal";
@@ -20,6 +21,7 @@ import { SettingsPage, type Theme } from "./settings";
 import { SleepOverview, SleepPage } from "./sleep";
 import { useSleep } from "../lib/use-sleep";
 import { TrainingPage, WorkoutModal } from "./training";
+import { TrainingCyclePanel, type SaveTrainingCycle } from "./training-cycle";
 import { Button, CardHead, Empty, Icon, IconButton, type IconName } from "./ui";
 
 const nav = [
@@ -106,7 +108,7 @@ export default function TrackerApp() {
 
 function Tracker() {
   const { language, t } = useLanguage();
-  const today = useToday();
+  const { today, now } = useTrackerClock();
   const auth = useCloudAuth();
   const store = useTracker(today, auth);
   const [page, setPage] = useState<Page>("today");
@@ -200,14 +202,20 @@ function Tracker() {
     } catch (error) { notify((error as Error).message); }
   }
 
-  async function saveProfile(profile: Profile) {
-    await store.save([{ kind: "profile", id: "personal", payload: profile }]);
+  async function saveProfile(nextProfile: Profile) {
+    await store.save((rows) => {
+      const current = recordsOf(rows, "profile")[0]?.payload ?? profile;
+      return [{ kind: "profile", id: "personal", payload: { ...nextProfile,
+        trainingCycle: current.trainingCycle, energyCalibrations: current.energyCalibrations, handledReview: current.handledReview } }];
+    });
     notify("已保存设置。");
   }
 
-  async function changeActivity(activity: Activity | null) {
-    try { await store.save([{ kind: "activity", id: viewedDay, payload: activity ? { day: viewedDay, activity } : null }]); }
-    catch (error) { notify((error as Error).message); }
+  async function acknowledgeReview(day: string) {
+    await store.save((rows) => [{ kind: "profile", id: "personal", payload: {
+      ...(recordsOf(rows, "profile")[0]?.payload ?? profile), handledReview: day,
+    } }]);
+    notify("已保存设置。");
   }
 
   const foods = useMemo(() => recordsOf(store.rows, "food").sort((a, b) => b.payload.day.localeCompare(a.payload.day) || b.payload.time - a.payload.time), [store.rows]);
@@ -217,14 +225,21 @@ function Tracker() {
   const weights = useMemo(() => recordsOf(store.rows, "weight"), [store.rows]);
   const presets = useMemo(() => recordsOf(store.rows, "food_preset"), [store.rows]);
   const workoutPresets = useMemo(() => recordsOf(store.rows, "workout_preset"), [store.rows]);
-  const manual = recordsOf(store.rows, "activity").some(({ id }) => id === viewedDay);
   const latest = [...weights].filter((row) => !row.sample).sort((a, b) => b.payload.day.localeCompare(a.payload.day))[0]?.payload.kg;
   const exampleProfile = useMemo(() => ({ ...DEFAULT_PROFILE, height: 175, weight: 75, goalWeight: 70,
     calories: { rest: 1900, strength: 2050, basketball: 2200, both: 2350 },
     protein: 140, fat: 60, goalDay: shiftDay(today, 84) }), [today]);
   const profile = recordsOf(store.rows, "profile")[0]?.payload ?? (auth.session ? DEFAULT_PROFILE : exampleProfile);
-  const dayStats = useMemo(() => calendarStats(store.rows, profile, viewedDay, viewedDay, today).days[0],
-    [store.rows, profile, viewedDay, today]);
+  // Update just the rotation state against the latest profile snapshot.
+  const saveTrainingCycle: SaveTrainingCycle = async (update) => {
+    await store.save((rows) => {
+      const current = recordsOf(rows, "profile")[0]?.payload ?? profile;
+      return [{ kind: "profile", id: "personal", payload: { ...current, trainingCycle: update(current.trainingCycle) } }];
+    });
+  };
+  const liveNow = page === "today" && viewedDay === today ? now : undefined;
+  const dayStats = useMemo(() => calendarStats(store.rows, profile, viewedDay, viewedDay, today, liveNow).days[0],
+    [store.rows, profile, viewedDay, today, liveNow]);
   const hasSamples = store.rows.some((row) => row.sample);
   const session = auth.session;
   const providers = session ? providerFlags : offline;
@@ -233,18 +248,42 @@ function Tracker() {
       store.snapshot.pulled ? "已同步" : "连接云端" : hasSamples ? "示例数据" : "本机记录";
 
   // Take a snapshot of the day's targets only after the user confirms their log.
-  async function markFoodComplete(complete: boolean) {
-    if (complete && (dayStats.kcal === null || dayStats.uncomputedFood > 0 || dayStats.foodMarked)) return;
-    const previous = recordsOf(store.rows, "food_day").find(({ id }) => id === viewedDay);
-    const dayFoods = foods.filter(({ payload }) => payload.day === viewedDay);
-    const payload = complete ? { day: viewedDay, target: dayStats.nutritionTarget } : null;
+  async function markFoodComplete(day: string, complete: boolean) {
+    const stats = day === viewedDay ? dayStats : calendarStats(store.rows, profile, day, day, today).days[0];
+    if (complete && (stats.kcal === null || stats.uncomputedFood > 0 || stats.foodMarked)) return;
+    const previous = recordsOf(store.rows, "food_day").find(({ id }) => id === day);
+    const dayFoods = foods.filter(({ payload }) => payload.day === day);
+    const target = stats.nutritionTarget && Object.values(stats.nutritionTarget).every((value) => value <= 8000)
+      ? stats.nutritionTarget : null;
+    const payload = complete ? { day, target } : null;
     try {
-      await store.save([{ kind: "food_day", id: viewedDay, payload,
+      await store.save([{ kind: "food_day", id: day, payload,
         sample: !session && dayFoods.length > 0 && dayFoods.every(({ sample }) => sample) }]);
       const message = complete ? (language === "en" ? "Day marked complete." : "已确认全天饮食记全。")
         : (language === "en" ? "Day reopened." : "已取消记全。");
-      notify(message, [previous ?? { kind: "food_day", id: viewedDay, payload: null }]);
+      notify(message, [previous ?? { kind: "food_day", id: day, payload: null }]);
     } catch (error) { notify((error as Error).message); }
+  }
+
+  // Confirm the displayed estimate against the latest records before saving a new baseline.
+  async function saveCalibration(proposal: CalibrationResult) {
+    const selected = proposal.suggestion;
+    const changed = language === "en" ? "The calibration evidence changed. Review the updated estimate." : "校准依据已更新，请重新查看估算。";
+    if (!selected) throw new Error(changed);
+    let applied = false;
+    await store.save((rows) => {
+      applied = false;
+      if (todayLA() !== today) return [];
+      const current = recordsOf(rows, "profile")[0]?.payload ?? profile;
+      const { suggestion } = calibrateTdee(rows, current, today, proposal.days);
+      if (!suggestion || suggestion.tdee !== selected.tdee || suggestion.baseline !== selected.baseline) return [];
+      const history = (current.energyCalibrations ?? []).filter(({ fromDay }) => fromDay !== today);
+      applied = true;
+      return [{ kind: "profile", id: "personal", payload: { ...current,
+        energyCalibrations: [...history, { ...suggestion, days: proposal.days, fromDay: today }] } }];
+    });
+    if (!applied) throw new Error(changed);
+    notify(language === "en" ? "Burn calibration saved." : "已保存消耗校准。");
   }
 
   async function exportRecords() {
@@ -316,21 +355,28 @@ function Tracker() {
       </div>
       {store.volatile && <p className="notice storage-notice">{t("浏览器仅允许临时保存。关闭页面前可在设置中导出 CSV。")}</p>}
       {!store.ready ? <div className="card loading-card" role="status">{t(store.problem || "正在载入记录…")}</div> : <>
-        {page === "today" && <SleepOverview view={sleep} rows={store.rows} profile={profile} day={viewedDay} today={today}/>}
+        {page === "today" && <SleepOverview view={sleep} rows={store.rows} profile={profile} day={viewedDay} today={today}
+          saveTrainingCycle={saveTrainingCycle}/>}
         {page === "sleep" && <SleepPage view={sleep} rows={store.rows} profile={profile} day={viewedDay} today={today} select={selectDay}/>}
-        {page === "today" && <Dashboard today={today} profile={profile} dayStats={dayStats} manualActivity={manual}
-          foods={foods} workouts={workouts} weights={weights} onActivity={changeActivity} onFoodComplete={markFoodComplete}
+        {page === "today" && <Dashboard today={today} profile={profile} dayStats={dayStats}
+          records={store.rows} foods={foods} workouts={workouts} weights={weights}
+          onFoodComplete={(complete) => markFoodComplete(viewedDay, complete)}
           onFood={() => openFood(viewedDay, { keepDay: Boolean(recordDay) })} onWeight={addWeight}
           onFoodEdit={editFood} onFoodDelete={remove} onWorkoutEdit={editWorkout} onWorkoutDelete={remove}/>}
-        {page === "food" && <FoodHistory today={today} day={viewedDay} stats={dayStats} onFoodComplete={markFoodComplete} showToday={() => selectDay(today)}
+        {page === "food" && <FoodHistory today={today} day={viewedDay} stats={dayStats}
+          onFoodComplete={(complete) => markFoodComplete(viewedDay, complete)} showToday={() => selectDay(today)}
           rows={foods} presets={presets} open={addFoodOnDate} edit={editFood} remove={remove}
           copy={(meal, items) => openFood(today, { meal, items: items.map(({ payload }) => payload), keepDay: true })} deletePreset={remove}/>}
-        {page === "training" && <TrainingPage today={today} day={viewedDay} selectDay={selectDay} rows={workouts} presets={workoutPresets} edit={editWorkout}
-          add={addWorkout} remove={remove} deletePreset={remove} favorites={strengthFavorites} removeFavorite={remove} focus={trainingFocus}/>}
-        {page === "progress" && <ProgressPage today={today} rows={weights} profile={profile} add={addWeight}
-          edit={editWeight} remove={remove} confirm={saveProfile}/>}
-        {page === "calendar" && <CalendarPage rows={store.rows} profile={profile} today={today} addFood={addFoodOnDate}/>}
-        {page === "settings" && <SettingsPage profile={profile} latest={latest} theme={theme} setTheme={themeChange} auth={auth}
+        {page === "training" && <div className="dashboard-column">
+          <TrainingCyclePanel rows={store.rows} today={today} settings={profile.trainingCycle} onSave={saveTrainingCycle}/>
+          <TrainingPage today={today} day={viewedDay} selectDay={selectDay} rows={workouts} presets={workoutPresets} edit={editWorkout}
+            add={addWorkout} remove={remove} deletePreset={remove} favorites={strengthFavorites} removeFavorite={remove} focus={trainingFocus}/>
+        </div>}
+        {page === "progress" && <ProgressPage today={today} rows={weights} records={store.rows} profile={profile} add={addWeight}
+          edit={editWeight} remove={remove} confirm={acknowledgeReview} confirmCalibration={saveCalibration}/>}
+        {page === "calendar" && <CalendarPage rows={store.rows} profile={profile} today={today} now={now} addFood={addFoodOnDate}
+          onFoodComplete={markFoodComplete}/>}
+        {page === "settings" && <SettingsPage profile={profile} latest={latest} today={today} theme={theme} setTheme={themeChange} auth={auth}
           store={store} providers={providers} save={saveProfile} exportData={exportRecords}
           clearSamples={async () => { await store.discardExamples(); notify("示例已移除，可以开始记录。"); }}
           hasSamples={hasSamples} message={notify}/>}

@@ -6,6 +6,7 @@ import { sleepClock, sleepDuration, sleepStamp, sleepSyncFreshness, sleepTrend, 
 import type { Profile, Row } from "../lib/model";
 import type { SleepView } from "../lib/use-sleep";
 import { HealthAdvice } from "./health-advice";
+import type { SaveTrainingCycle } from "./training-cycle";
 import { useLanguage } from "./language";
 import { CardHead, IconButton } from "./ui";
 
@@ -49,8 +50,8 @@ function SleepEmpty({ status }: Pick<SleepView, "status">) {
       (en ? "No synced sleep for this date yet." : "这一天暂无已同步睡眠。")}</p>;
 }
 
-export function SleepOverview({ view, day, today, rows, profile }: {
-  view: SleepView; day: string; today: string; rows: Row[]; profile: Profile;
+export function SleepOverview({ view, day, today, rows, profile, saveTrainingCycle }: {
+  view: SleepView; day: string; today: string; rows: Row[]; profile: Profile; saveTrainingCycle?: SaveTrainingCycle;
 }) {
   const { language } = useLanguage();
   const en = language === "en";
@@ -63,7 +64,7 @@ export function SleepOverview({ view, day, today, rows, profile }: {
       {night ? <SleepDetails night={night} stages={false}/> : <SleepEmpty status={view.status}/>}
       {view.status === "demo" && <p className="sleep-caption">{en ? "Sample data" : "模拟数据"}</p>}
     </section>
-    <HealthAdvice view={view} rows={rows} profile={profile} day={day} today={today}/>
+    <HealthAdvice view={view} rows={rows} profile={profile} day={day} today={today} training saveTrainingCycle={saveTrainingCycle}/>
   </div>;
 }
 

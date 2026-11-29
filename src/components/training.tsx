@@ -13,6 +13,8 @@ import { checkStrengthCounts, draftStrengthMove, fitsStrengthRecord, legacyStren
   StrengthEditor, strengthLimitText, type StrengthMoveDraft } from "./strength-editor";
 import { StrengthInsights } from "./strength-insights";
 import { Button, CardHead, Empty, ErrorText, Field, Icon, IconButton, Modal } from "./ui";
+import { saveWorkoutMeasurements, workoutMeasurementDraft, WorkoutMeasurementFields,
+  type WorkoutMeasurementDraft } from "./workout-measurements";
 
 // Keep source records intact until the user changes the exercise details.
 type StrengthWorkoutDraft = {
@@ -44,6 +46,9 @@ export function WorkoutModal({ today, date, initial, presets, detailed, history,
   const [note, setNote] = useState(existing?.note ?? "");
   const [strength, setStrength] = useState(() => workoutDraft(existing, detailed));
   const [muscles, setMuscles] = useState<Muscle[]>(existing?.muscles ?? []);
+  const initialMeasurements = useMemo(() => workoutMeasurementDraft(existing), [existing]);
+  const [measurements, setMeasurements] = useState(initialMeasurements);
+  const [measurementError, setMeasurementError] = useState("");
   const [template, setTemplate] = useState(false);
   const [templateName, setTemplateName] = useState("");
   const [presetApplied, setPresetApplied] = useState(false);
@@ -74,7 +79,7 @@ export function WorkoutModal({ today, date, initial, presets, detailed, history,
   const draftChanged = strength.edited || template || presetApplied || copiedDay !== ""
     || kind !== (existing?.kind ?? "strength") || day !== (existing?.day ?? date ?? today)
     || minute !== (existing?.minutes ? String(existing.minutes) : "") || note !== (existing?.note ?? "")
-    || muscles.join(",") !== (existing?.muscles ?? []).join(",");
+    || muscles.join(",") !== (existing?.muscles ?? []).join(",") || measurements !== initialMeasurements;
 
   function usePreset(preset: WorkoutPreset) {
     setKind(preset.kind);
@@ -82,6 +87,10 @@ export function WorkoutModal({ today, date, initial, presets, detailed, history,
     setNote(preset.note);
     setStrength(workoutDraft(preset));
     setMuscles(preset.muscles ?? []);
+    setMeasurements((before) => ({
+      ...workoutMeasurementDraft(preset), device: before.device, correction: before.correction,
+    }));
+    setMeasurementError("");
     setPresetApplied(true);
     setCopiedDay("");
     setError("");
@@ -119,16 +128,26 @@ export function WorkoutModal({ today, date, initial, presets, detailed, history,
     setError("");
   }
 
+  // Keep validation feedback current as the workout fields change.
+  function changeMeasurements(patch: Partial<WorkoutMeasurementDraft>) {
+    setMeasurements((before) => ({ ...before, ...patch }));
+    setMeasurementError("");
+    setError("");
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (busy) return;
     setError("");
+    setMeasurementError("");
     if (!isDay(day) || day > today) { setError("请选择今天或过去的日期。"); return; }
     if (kind === "strength" && !activeMoves.length && !strength.legacy.length && !muscles.length) {
       setError("请选择肌群或添加一个动作。");
       return;
     }
     if (detailed && template && !templateName.trim()) { setError("给模板填一个名称。"); return; }
+    const measurementResult = saveWorkoutMeasurements(measurements, t);
+    if ("error" in measurementResult) { setMeasurementError(measurementResult.error); return; }
     let strengthDetails = strength.saved;
     if (kind !== "strength" && (strength.saved || strength.edited)) strengthDetails = [];
     let savedFavorites: StrengthFavorite[] = [];
@@ -143,8 +162,9 @@ export function WorkoutModal({ today, date, initial, presets, detailed, history,
       minutes: minute ? Number(minute) : null, note: note.trim(),
       ...(kind === "strength" && muscles.length ? { muscles } : {}),
       ...(strengthDetails !== undefined ? { strengthDetails } : {}),
+      ...measurementResult.measurements,
     };
-    const workout = { ...details, day, time: existing?.time ?? Date.now() };
+    const workout = { ...details, ...measurementResult.session, day, time: existing?.time ?? Date.now() };
     const preset = detailed && template ? { ...details, name: templateName.trim() } : undefined;
     if (strengthDetails?.length && ((strength.edited || !initial) && !fitsStrengthRecord(workout)
       || (preset && !fitsStrengthRecord(preset)))) {
@@ -170,10 +190,10 @@ export function WorkoutModal({ today, date, initial, presets, detailed, history,
         <Field label={t("时长（分钟，选填）")}><input type="number" inputMode="numeric" min="1" max="600" value={minute}
           onChange={(event) => setMinute(event.target.value)} placeholder="45" aria-describedby="workout-duration-help"/></Field>
       </div>
-      <p className="fine" id="workout-duration-help">{t("消耗按训练时长估算。时长请扣除长时间等场或休息。")}</p>
-      <div className="segments wrap" role="group" aria-label={t("训练类型")}>{WORKOUT_KINDS.map((value) =>
+      <p className="fine" id="workout-duration-help">{t("时长请扣除长时间等场或休息。")}</p>
+      <div className="segments workout-kind-choices" role="group" aria-label={t("训练类型")}>{WORKOUT_KINDS.map((value) =>
         <button key={value} type="button" aria-pressed={kind === value} disabled={quickKeepsStrength && value !== "strength"}
-          onClick={() => setKind(value)}>{t(WORKOUT_LABELS[value])}</button>)}</div>
+          onClick={() => { setKind(value); setError(""); setMeasurementError(""); }}>{t(WORKOUT_LABELS[value])}</button>)}</div>
       {kind === "strength" && <>
         <div className="field">
           <span>{t("训练肌群")}</span>
@@ -208,8 +228,9 @@ export function WorkoutModal({ today, date, initial, presets, detailed, history,
         {detailed && !showLegacy && <StrengthEditor moves={strength.moves} change={changeMoves} history={past} catalog={catalog}
           favoriteIds={favoriteIds} defaultMuscle={muscles[0]} draftChanged={draftChanged} onViewHistory={onViewHistory}/>}
       </>}
+      <WorkoutMeasurementFields kind={kind} draft={measurements} change={changeMeasurements} error={measurementError}/>
       <Field label={t("训练备注（选填）")}><textarea rows={2} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)}
-        placeholder={t("例如坡度 10%，或今天最后一组的感觉")}/></Field>
+        placeholder={t("例如今天最后一组的感觉")}/></Field>
       {detailed && <label className="checkbox"><input type="checkbox" checked={template} onChange={(event) => setTemplate(event.target.checked)}/> {t("保存为训练模板")}</label>}
       {detailed && template && <Field label={t("模板名称")}><input value={templateName} required maxLength={65} placeholder={t("背部训练")}
         onChange={(event) => setTemplateName(event.target.value)}/></Field>}
