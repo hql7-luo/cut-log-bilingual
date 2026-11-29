@@ -1,6 +1,6 @@
 import { CATALOG } from "./catalog.ts";
 import { shiftDay, weekStart } from "./dates.ts";
-import { dailyTarget, DEFAULT_PROFILE, type Change, type Meal, type Profile, type Row, type StrengthMove, type Workout } from "./model.ts";
+import { DEFAULT_PROFILE, type Change, type Meal, type Profile, type Row, type StrengthMove, type Workout } from "./model.ts";
 import { fromSpec } from "./nutrition.ts";
 
 const sampleProfile = (today: string): Profile => ({
@@ -86,7 +86,7 @@ export function sampleRows(today: string): Row[] {
     eat(day, "lunch", "鸡胸肉（熟）", 130 + back % 3 * 25, "g");
     eat(day, "dinner", "炒牛肉", 1, "份");
     eat(day, "snack", "乳清蛋白粉", 1, "勺");
-    add({ kind: "food_day", id: day, payload: { day, target: dailyTarget(profile, "strength") } });
+    add({ kind: "food_day", id: day, payload: { day } });
   }
 
   const weights = [76.6, 76.5, 76.7, 76.3, 76.2, 76.3, 76.15, 76.2, 76.05, 75.95, 75.8, 75.85, 75.7, 75.8, 75.5, 75.4, 75.3, 75.35, 75];

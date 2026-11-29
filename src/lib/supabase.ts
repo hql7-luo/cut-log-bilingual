@@ -154,9 +154,16 @@ export async function pullRows(token: string, after: number) {
 }
 
 export type Mutation = Change & { key: string; expected: number };
+const measurementFields = ["intensity", "speedKph", "gradePercent", "distanceKm", "activityName",
+  "deviceCalories", "activeCaloriesOverride"] as const;
+
 export async function pushRow(token: string, change: Mutation) {
+  // Older clients omit these fields. Send explicit nulls when the current editor clears them.
+  const payload = change.payload && (change.kind === "workout" || change.kind === "workout_preset")
+    ? { ...Object.fromEntries(measurementFields.map((field) => [field, null])), ...change.payload }
+    : change.payload;
   const data = await request("/rest/v1/rpc/write_fitness_row", "POST", {
-    p_kind: change.kind, p_id: change.id, p_payload: change.payload, p_expected: change.expected, p_mutation: change.key,
+    p_kind: change.kind, p_id: change.id, p_payload: payload, p_expected: change.expected, p_mutation: change.key,
   }, token);
   return { applied: data.applied === true, row: data.row ? rowFrom(data.row) : null };
 }

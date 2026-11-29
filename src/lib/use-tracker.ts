@@ -2,21 +2,27 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { todayLA } from "./dates.ts";
-import { rowKey, type Change } from "./model.ts";
+import { rowKey, type Change, type Row } from "./model.ts";
 import { applyChanges, emptySnapshot, mergeRemote, updateSnapshot, usesVolatileStorage, visibleRows } from "./persistence.ts";
 import { CLOUD_ENABLED } from "./public-config.ts";
 import { authAction, authCallback, endSession, freshSession, isSessionStorageKey, pullRows, pushRow,
   readSession, saveSession, setPassword, type Session } from "./supabase.ts";
 
-export function useToday() {
-  const [today, setToday] = useState(todayLA);
+// The LA day and live energy estimate use the same clock.
+export function useTrackerClock() {
+  const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const update = () => setToday(todayLA());
+    const update = () => setNow(new Date());
     const timer = window.setInterval(update, 30_000);
     window.addEventListener("focus", update);
-    return () => { clearInterval(timer); window.removeEventListener("focus", update); };
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", update);
+      document.removeEventListener("visibilitychange", update);
+    };
   }, []);
-  return today;
+  return { today: todayLA(now), now };
 }
 
 export function useCloudAuth() {
@@ -195,9 +201,9 @@ export function useTracker(today: string, auth: ReturnType<typeof useCloudAuth>)
   const snapshot = ready ? state.data : emptySnapshot();
   const rows = useMemo(() => visibleRows(snapshot), [snapshot]);
 
-  async function save(changes: Change[]) {
+  async function save(changes: Change[] | ((rows: Row[]) => Change[])) {
     if (!ready) throw new Error("正在载入记录，请再试一次。");
-    await commit((before) => applyChanges(before, changes, isCloud));
+    await commit((before) => applyChanges(before, typeof changes === "function" ? changes(visibleRows(before)) : changes, isCloud));
     if (isCloud) void sync();
   }
 
