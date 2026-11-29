@@ -301,7 +301,7 @@ export function TrainingPage({ today, day, selectDay, rows, presets, edit, remov
       {favorites.length > 0 && <section className="card padded">
         <CardHead title={language === "en" ? "Favorite exercises" : "常用动作"} icon="star"/>
         {favorites.map((favorite) => <div className="history-row" key={favorite.id}>
-          <span>{[t(favorite.payload.name), favorite.payload.variant].filter(Boolean).join(" · ")}</span>
+          <span>{[t(favorite.payload.name), t(favorite.payload.variant)].filter(Boolean).join(" · ")}</span>
           <IconButton icon="trash" label={language === "en" ? `Remove ${t(favorite.payload.name)} from favorites` : `移除常用动作 ${favorite.payload.name}`}
             onClick={() => removeFavorite(favorite)}/>
         </div>)}

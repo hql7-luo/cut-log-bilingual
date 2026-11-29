@@ -8,7 +8,7 @@ import { downloadCsv } from "../lib/export";
 import { DEFAULT_PROFILE, makeId, recordsOf, type Activity, type Change,
   type FoodDraft, type LogRow, type Meal, type Profile, type Row } from "../lib/model";
 import { foodTotals, normalize, sum, whole } from "../lib/nutrition";
-import { CLOUD_ENABLED } from "../lib/public-config";
+import { CLOUD_ENABLED, DEMO_EDITION } from "../lib/public-config";
 import { strengthEntries } from "../lib/strength";
 import { pullSleepExport } from "../lib/supabase";
 import { useCloudAuth, useToday, useTracker } from "../lib/use-tracker";
@@ -45,8 +45,8 @@ function mountName() {
 }
 
 function Brand() {
-  return <a className="brand" href="#today" aria-label="日衡 · DayBaseline">
-    <span className="brand-icon" aria-hidden="true"><i/></span><strong>日衡 <span>· DayBaseline</span></strong>
+  return <a className="brand" href="#today" aria-label="DayBaseline">
+    <span className="brand-icon" aria-hidden="true"><i/></span><strong>DayBaseline</strong>
   </a>;
 }
 
@@ -274,7 +274,7 @@ function Tracker() {
       <nav aria-label={t("主导航")}>{nav.map(({ id, label, icon }) =>
         <a href={`#${id}`} key={id} aria-current={page === id ? "page" : undefined}><Icon name={icon}/><span>{id === "sleep" && language === "en" ? "Sleep" : t(label)}</span></a>)}</nav>
       <div className="sidebar-bottom">
-        <LanguageSwitch/>
+        {!DEMO_EDITION && <LanguageSwitch/>}
         <button type="button" className="sidebar-theme" onClick={() => themeChange(theme === "dark" ? "light" : "dark")}>
           <Icon name={theme === "dark" ? "sun" : "moon"} size={18}/>{theme === "dark" ? t("浅色模式") : t("深色模式")}
         </button>
@@ -282,7 +282,7 @@ function Tracker() {
     </aside>
     <header className="mobile-bar"><Brand/>
       <div className="inline-actions">
-        <LanguageSwitch/>
+        {!DEMO_EDITION && <LanguageSwitch/>}
         <button type="button" className="icon-button" aria-label={theme === "dark" ? t("切换浅色") : t("切换深色")}
           onClick={() => themeChange(theme === "dark" ? "light" : "dark")}><Icon name={theme === "dark" ? "sun" : "moon"}/></button>
       </div>
