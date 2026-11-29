@@ -1,3 +1,72 @@
+/* Keep workout types and measurement fields easy to use in the narrow dialog. */
+.workout-kind-choices {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.workout-kind-choices button {
+  min-height: 44px;
+  min-width: 0;
+  padding-inline: 4px;
+  white-space: normal;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.workout-movement-fields,
+.workout-device-fields {
+  align-items: end;
+}
+
+.workout-calorie-fields {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.workout-calorie-fields .checkbox {
+  min-height: 44px;
+}
+
+.workout-calorie-fields .checkbox input {
+  flex: 0 0 17px;
+}
+
+.workout-device-fields > .field:last-child {
+  grid-column: 1 / -1;
+}
+
+.workout-measurement-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0 0 8px 41px;
+  color: var(--muted);
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.workout-measurement-summary > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 5px;
+  min-width: 0;
+}
+
+.workout-measurement-summary dt {
+  color: var(--soft);
+  font-weight: 620;
+}
+
+.workout-measurement-summary dd {
+  margin: 0;
+  min-width: 0;
+}
+
 /* Compact exercise cards in the training dialog use the same tokens as the log. */
 .strength-editor,
 .strength-editor-picker,
