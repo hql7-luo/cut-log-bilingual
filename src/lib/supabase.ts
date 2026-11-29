@@ -1,5 +1,6 @@
 import { CLOUD_ENABLED, SUPABASE_KEY, SUPABASE_URL } from "./public-config.ts";
 import type { Change, Row } from "./model.ts";
+import type { Night, SleepData, SleepReport, SleepSyncSummary } from "./sleep.ts";
 
 // Supabase Auth and PostgREST use their documented HTTPS endpoints.
 export type Person = { id: string; email?: string; email_confirmed_at?: string };
@@ -29,15 +30,16 @@ class CloudError extends Error {
   }
 }
 
-async function request(path: string, method: string, body?: unknown, token?: string) {
+async function request(path: string, method: string, body?: unknown, token?: string, signal?: AbortSignal) {
   if (!CLOUD_ENABLED) throw new Error("尚未配置 Supabase。");
+  const timeout = AbortSignal.timeout(12_000);
   const response = await fetch(SUPABASE_URL + path, {
     method,
     headers: { apikey: SUPABASE_KEY, ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store",
-    signal: AbortSignal.timeout(12_000),
+    signal: signal && typeof AbortSignal.any === "function" ? AbortSignal.any([signal, timeout]) : timeout,
   });
   const json = await response.json().catch(() => ({}));
   if (!response.ok) throw new CloudError(response.status, json.error_code ?? json.code ?? "");
@@ -157,4 +159,56 @@ export async function pushRow(token: string, change: Mutation) {
     p_kind: change.kind, p_id: change.id, p_payload: change.payload, p_expected: change.expected, p_mutation: change.key,
   }, token);
   return { applied: data.applied === true, row: data.row ? rowFrom(data.row) : null };
+}
+
+const nightColumns = "day,start_at,end_at,asleep_minutes,core_minutes,deep_minutes,rem_minutes,awake_minutes,resting_hr,hrv_ms,observed_at";
+const reportColumns = "kind,day,summary,advice,trend_30,coverage_days,observed_at";
+
+// The chart requests only the signed-in account's selected dates.
+export async function pullSleep(token: string, from: string, to: string, signal?: AbortSignal): Promise<SleepData> {
+  const days = `(day.gte.${from},day.lte.${to})`;
+  const nights = new URLSearchParams({ select: nightColumns, and: days, order: "day.asc", limit: "30" });
+  const reports = new URLSearchParams({ select: reportColumns, and: days, order: "day.desc", limit: "38" });
+  const [nightRows, reportRows] = await Promise.all([
+    request(`/rest/v1/daybaseline_sleep?${nights}`, "GET", undefined, token, signal),
+    request(`/rest/v1/daybaseline_reports?${reports}`, "GET", undefined, token, signal),
+  ]);
+  if (!Array.isArray(nightRows) || !Array.isArray(reportRows)) throw new Error("无法读取睡眠数据。");
+  return { nights: nightRows, reports: reportRows };
+}
+
+// Walk each owner's rows by their stable keys, including both report kinds on the same date.
+async function pullSleepPages<T extends Night | SleepReport>(token: string, table: string, columns: string, order: string): Promise<T[]> {
+  const query = new URLSearchParams({ select: columns, order, limit: "300" });
+  const rows: T[] = [];
+  for (;;) {
+    const page = await request(`/rest/v1/${table}?${query}`, "GET", undefined, token);
+    if (!Array.isArray(page)) throw new Error("无法读取睡眠导出数据。");
+    const last = page.at(-1) as T | undefined;
+    if (!last) return rows;
+    rows.push(...page);
+    if ("kind" in last) query.set("or", `(day.gt.${last.day},and(day.eq.${last.day},kind.gt.${last.kind}))`);
+    else query.set("day", `gt.${last.day}`);
+  }
+}
+
+export async function pullSleepExport(token: string): Promise<SleepData> {
+  const [nights, reports] = await Promise.all([
+    pullSleepPages<Night>(token, "daybaseline_sleep", nightColumns, "day.asc"),
+    pullSleepPages<SleepReport>(token, "daybaseline_reports", reportColumns, "day.asc,kind.asc"),
+  ]);
+  return { nights, reports };
+}
+
+// Account-wide receipt and coverage do not depend on the selected chart dates.
+export async function pullSleepStatus(token: string, signal?: AbortSignal): Promise<SleepSyncSummary> {
+  const rows = await request("/rest/v1/rpc/daybaseline_sleep_status", "GET", undefined, token, signal);
+  if (!Array.isArray(rows) || rows.length !== 1 || !rows[0]) throw new Error("无法读取睡眠同步状态。");
+  return rows[0];
+}
+
+// Credential operations use the signed-in owner's session.
+export async function sleepCredential(token: string, action: "status" | "create" | "revoke"):
+  Promise<{ expires_at: string | null; token?: string }> {
+  return request("/rest/v1/rpc/daybaseline_sleep_credential", "POST", { p_action: action }, token);
 }

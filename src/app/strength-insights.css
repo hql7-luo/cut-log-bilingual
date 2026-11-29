@@ -1,0 +1,98 @@
+/* Strength charts share the dashboard's surfaces and type scale. */
+.strength-insights { container-type: inline-size; min-width: 0; scroll-margin-top: 12px; }
+.strength-insights .segments button, .strength-insights .field select { min-height: 44px; }
+.strength-insights .segments button { min-width: 0; flex-basis: 0; white-space: normal; line-height: 1.2; }
+.strength-insights .field select { text-overflow: ellipsis; }
+.strength-filter-row { display: grid; grid-template-columns: minmax(0, .74fr) minmax(0, 1.26fr); gap: 9px; margin-block: 12px 9px; }
+.strength-filter-row > :only-child { grid-column: 1 / -1; }
+.strength-view { display: grid; gap: 12px; min-width: 0; margin-top: 14px; }
+.strength-metrics { display: grid; gap: 9px; }
+.strength-empty { padding: 14px 12px; border: 1px solid var(--border); border-radius: 10px; color: var(--muted); font-size: .875rem; }
+
+/* Session values wrap independently of the day labels on narrow cards. */
+.strength-compare dl, .strength-frequency { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.strength-compare dl > div, .strength-frequency > div { padding: 9px 10px; background: var(--inset); border: 1px solid var(--border); border-radius: 9px; }
+.strength-compare dt, .strength-frequency dt { color: var(--soft); font-size: .8125rem; font-weight: 640; }
+.strength-compare dd, .strength-frequency dd { margin: 3px 0 0; color: var(--muted); font-size: .775rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.strength-compare .strength-compare-value, .strength-frequency dd { color: var(--text); font-size: .8875rem; font-weight: 680; }
+.strength-compare > p { margin-top: 4px; }
+.strength-frequency { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.strength-frequency[data-single="true"] { grid-template-columns: minmax(0, 1fr); }
+.strength-frequency > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; column-gap: 5px; padding: 6px 8px; }
+.strength-frequency dd { margin: 0; }
+.strength-frequency dd small { color: var(--muted); font-size: .7rem; font-weight: 550; }
+.strength-record { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px 10px;
+  background: var(--inset); border: 1px solid var(--border); border-radius: 9px; }
+.strength-record svg { color: var(--amber); }
+.strength-record span, .strength-record time { color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums; }
+.strength-record strong { display: block; color: var(--text); font-size: .875rem; overflow-wrap: anywhere; }
+
+/* Independent marks preserve the gaps between actual observations. */
+.strength-figure { min-width: 0; padding: 10px 10px 8px; border: 1px solid var(--border); border-radius: 11px; font-variant-numeric: tabular-nums; }
+.strength-figure-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 3px 8px; }
+.strength-figure-head h3 { margin: 0; font-size: .9375rem; font-weight: 690; }
+.strength-figure-head small { color: var(--muted); white-space: nowrap; }
+.strength-plot-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 3px; margin-bottom: 9px; }
+.strength-plot-y, .strength-plot-track, .strength-plot-dates { position: relative; }
+.strength-plot-y { margin-block: 22px; text-align: right; font-size: .72rem; }
+.strength-plot-y span, .strength-plot-dates span { position: absolute; color: var(--muted); font-size: .72rem; line-height: 1.1; white-space: nowrap; }
+.strength-plot-y span { right: 0; transform: translateY(-50%); }
+.strength-plot-track { grid-column: 2; isolation: isolate; height: 118px; height: clamp(102px, 28cqi, 152px); margin: 22px; }
+.strength-plot-guide { position: absolute; inset-inline: 0; border-top: 1px solid var(--border); pointer-events: none; }
+.strength-plot-dates { grid-column: 2; min-height: 14px; margin-inline: 22px; }
+.strength-plot-dates [data-align="middle"] { transform: translateX(-50%); }
+.strength-plot-dates [data-align="end"] { transform: translateX(-100%); }
+.strength-plot-bar { position: absolute; bottom: 0; min-height: 2px; transform: translateX(-50%);
+  border-radius: 3px 3px 1px 1px; background: color-mix(in srgb, var(--accent) 62%, var(--panel)); pointer-events: none; }
+.strength-plot-bar[data-active="true"] { background: var(--accent); z-index: 1; }
+.strength-plot-point { position: absolute; display: grid; place-items: center; width: 44px; height: 44px; transform: translate(-50%, -50%);
+  padding: 0; border-radius: 50%; background: transparent; z-index: 2; }
+.strength-plot-point > span { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--panel); }
+.strength-plot-point[aria-current], .strength-plot-point:focus-visible { z-index: 3; }
+.strength-plot-point[aria-current] > span { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--accent); }
+.strength-plot-point:focus-visible { outline-offset: -4px; }
+.strength-bar-point:not([aria-current]):not(:focus-visible) > span { visibility: hidden; }
+.strength-readout { display: grid; align-items: center; min-height: 44px; border-radius: 8px; padding: 5px 10px; background: var(--inset); text-align: center; }
+.strength-readout[data-multiple="true"] { grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 3px; padding: 0; }
+.strength-readout > div { display: grid; gap: 1px; min-width: 0; padding-block: 4px; overflow-wrap: anywhere; }
+.strength-readout span, .strength-readout small { color: var(--muted); font-size: .745rem; }
+.strength-readout strong { color: var(--accent-text); font-size: .875rem; }
+.strength-readout .strength-step { min-width: 44px; min-height: 44px; border-color: transparent; background: transparent; }
+.strength-readout .strength-step:hover:not(:disabled) { background: var(--hover); }
+.strength-back svg { transform: rotate(180deg); }
+
+/* The lists expose full dates and set details without chart interaction. */
+.strength-disclosure { min-width: 0; }
+.strength-view > .strength-disclosure { border-top: 1px solid var(--border); }
+.strength-paired { border-bottom: 1px solid var(--border); }
+.strength-pair-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.strength-pair-lists > div > p { padding-left: 8px; }
+.strength-disclosure summary { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px;
+  padding: 6px 20px 6px 2px; color: var(--soft); list-style: none; cursor: pointer; font-size: .85rem; font-weight: 650; touch-action: manipulation; }
+.strength-disclosure summary::-webkit-details-marker { display: none; }
+.strength-disclosure summary::after { content: ""; position: absolute; right: 5px; top: 50%; width: 6px; height: 6px;
+  border-bottom: 1.5px solid currentColor; border-right: 1.5px solid currentColor; transform: translateY(-70%) rotate(45deg); }
+.strength-disclosure [open] > summary::after, .strength-disclosure[open] > summary::after { transform: translateY(-25%) rotate(225deg); }
+.strength-disclosure summary:hover { color: var(--accent-text); }
+.strength-disclosure summary small, .strength-session-list summary span { color: var(--muted); font-weight: 550; }
+.strength-session-list summary span { text-align: right; overflow-wrap: anywhere; }
+.strength-session-list details + details, .strength-data-list li + li { border-top: 1px solid var(--border); }
+.strength-data-list { margin: 0; padding: 0; list-style: none; }
+.strength-data-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2px 8px; padding: 6px 2px; font-size: .8125rem; overflow-wrap: anywhere; }
+.strength-data-list strong { text-align: right; }
+.strength-data-list :is(span, small) { color: var(--muted); }
+.strength-data-list small { grid-column: 1 / -1; }
+.strength-set-list { padding: 0 8px 9px; color: var(--soft); font-size: .8125rem; overflow-wrap: anywhere; }
+.strength-set-list > div + div { margin-top: 7px; }
+.strength-set-list ol { margin: 0; padding-inline-start: 20px; list-style: decimal; }
+.strength-set-list li + li { margin-top: 4px; }
+.strength-set-list li small { color: var(--muted); margin-inline-start: 6px; }
+.strength-set-list li p { color: var(--muted); }
+.strength-insights .strength-more { min-height: 44px; }
+.strength-all { justify-self: start; }
+
+@container (max-width: 335px) {
+  .strength-filter-row { grid-template-columns: minmax(0, 1fr); gap: 7px; }
+  .strength-plot-years [data-align="middle"] { display: none; }
+  .strength-plot-years span { font-size: .6875rem; }
+}

@@ -165,6 +165,12 @@ html[lang="en"] .calendar-day span { white-space: normal; text-align: center; ov
 .button.danger { color: var(--danger); }
 .icon-button { width: 38px; height: 38px; padding: 0; display: inline-grid; place-items: center; flex: 0 0 auto; border-radius: 8px; color: var(--muted); }
 .icon-button:hover { background: var(--hover); color: var(--text); }
+/* Match the arrow buttons to the date picker's touch target. */
+.icon-button.date-step {
+  width: 44px; height: 44px; color: var(--accent-text); border: 1px solid var(--border); background: var(--inset);
+}
+.icon-button.date-step:hover:not(:disabled) { background: var(--hover); }
+.date-step-back svg { transform: rotate(180deg); }
 .text-link { color: var(--accent-text); font-size: .875rem; font-weight: 650; text-underline-offset: 4px; }
 .text-link:hover { text-decoration: underline; }
 .fine { color: var(--muted); font-size: .8125rem; line-height: 1.6; }
@@ -270,6 +276,12 @@ progress::-moz-progress-bar { background: var(--macro,var(--accent)); border-rad
 .workout-exercises { display: grid; gap: 4px; }
 .workout-exercises li { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 8px; }
 .workout-exercises strong { color: var(--soft); }
+.workout-set-summary { display: grid; gap: 8px; margin: 4px 0 12px 41px; }
+.workout-set-summary > div { min-width: 0; padding: 8px 10px; border-radius: 9px; background: var(--inset); overflow-wrap: anywhere; }
+.workout-set-summary strong { display: block; color: var(--soft); font-size: .875rem; }
+.workout-set-summary small { color: var(--muted); font-size: .75rem; }
+.workout-set-summary ul { display: flex; flex-wrap: wrap; gap: 3px 12px; margin-top: 5px; color: var(--muted); font-size: .8rem; }
+.food-day-review { margin-top: 10px; align-items: center; }
 .log-line .icon-button, .workout-line .icon-button { opacity: .78; }
 .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-height: 123px; gap: 9px; padding: 15px 8px; }
 .empty p { color: var(--muted); font-size: .875rem; }
@@ -464,3 +476,52 @@ html[lang="en"] .food-tabs button { min-width: 0; padding-inline: 4px; white-spa
 }
 
 .storage-notice { margin-bottom: 13px; }
+
+/* A consistent sleep view for the phone and desktop. */
+.brand { gap: 8px; }
+.brand strong { letter-spacing: -.02em; font-size: clamp(.89rem, 3.35vw, 1.13rem); }
+.brand strong span { color: var(--muted); font-weight: 600; }
+.brand-icon { width: 32px; height: 32px; background: #193951; color: #fff; border-color: #193951; flex: none; }
+.brand-icon i { display: block; position: relative; width: 18px; height: 12px; border-bottom: 2px solid #bdeae0; }
+.brand-icon i::before { content: ""; position: absolute; width: 11px; height: 6px; border: 2px solid #bdeae0; border-bottom: 0; border-radius: 10px 10px 0 0; bottom: 3px; left: 3px; }
+.bottom-nav { grid-template-columns: repeat(7, minmax(0, 1fr)); padding-inline: 4px; }
+.bottom-nav a { font-size: clamp(.63rem, 2.5vw, .8125rem); }
+.sleep-page, .sleep-grid { display: grid; gap: 13px; min-width: 0; }
+.overview-health { margin-bottom: 13px; }
+.sleep-grid > section, .sleep-trend, .sleep-report { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.sleep-grid .card-head, .sleep-trend .card-head { flex-wrap: wrap; }
+.sleep-number { font-size: clamp(1.7rem, 6vw, 2.6rem); font-weight: 750; line-height: 1.13; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
+.sleep-details, .sleep-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.sleep-details dt, .sleep-metrics dt, .sleep-caption { font-size: .84rem; color: var(--muted); }
+.sleep-details dd, .sleep-metrics dd { margin: 0; font-weight: 675; font-variant-numeric: tabular-nums; }
+.sleep-date, .sleep-period { min-height: 34px; border: 1px solid var(--border); border-radius: 8px; background: var(--inset); color: var(--text); font-size: .85rem; }
+.sleep-date { padding: 3px 8px; }
+.sleep-period { padding: 3px; display: flex; }
+.sleep-period button { padding: 3px 8px; min-height: 29px; border-radius: 5px; }
+.sleep-period button[aria-pressed="true"] { background: var(--panel); color: var(--accent-text); font-weight: 700; }
+.sleep-stages { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.sleep-stages > div { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; padding: 8px; border-radius: 8px; background: var(--inset); font-size: .852rem; }
+.sleep-stages i { width: 8px; height: 8px; border-radius: 50%; background: var(--blue); }
+.sleep-stages i.deep { background: var(--violet); }
+.sleep-stages i.rem { background: var(--good); }
+.sleep-stages i.awake { background: var(--amber); }
+.sleep-vitals { border-top: 1px solid var(--border); padding-top: 10px; }
+.sleep-metrics > div { padding: 8px; background: var(--inset); border-radius: 8px; }
+.sleep-bars { display: grid; gap: 2px; height: 114px; border-bottom: 1px solid var(--border); }
+.sleep-bars button { display: flex; align-items: end; justify-content: center; min-width: 0; border-radius: 4px; padding: 0 1px; }
+.sleep-bars button:hover { background: var(--hover); }
+.sleep-bars button > span { display: block; width: 73%; max-width: 30px; border-radius: 4px 4px 0 0; background: var(--blue); }
+.sleep-bars .empty-night > span { background: var(--track); }
+.sleep-bars [aria-current="date"] > span { background: var(--accent); }
+.sleep-axis { display: flex; justify-content: space-between; font-size: .82rem; color: var(--muted); }
+.health-facts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.health-facts li { font-size: .8rem; color: var(--muted); background: var(--inset); border-radius: 6px; padding: 3px 6px; }
+.muse-advice { border-left: 2px solid var(--accent); padding-left: 10px; }
+.muse-advice span { font-size: .82rem; color: var(--accent-text); font-weight: 700; }
+.sleep-report p { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (min-width: 690px) {
+  .sleep-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sleep-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .sleep-bars { gap: 5px; height: 133px; }
+}
+.sleep-key { width: 100%; padding: 7px; border: 1px solid var(--border); border-radius: 8px; background: var(--inset); }

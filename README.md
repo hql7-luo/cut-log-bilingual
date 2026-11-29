@@ -1,49 +1,42 @@
-# Cut Log
+# 日衡 · DayBaseline
 
-Cut Log is a mobile-first food, workout, and weight tracker in English and Simplified Chinese. Type a meal in your own words, review the portions, and see your nutrition and training alongside your weight trend.
+日衡是支持中英文的个人健康记录工具，在手机和电脑上追踪饮食、睡眠、训练和体重。打开总览即可查看最值得留意的趋势和下一步建议。
 
-## Try it
+[体验公开演示](https://hql7-luo.github.io/demos/cut-log/) · [查看部署指南](docs/deployment.md)
 
-Install Node.js 22 or newer and run the commands below.
+## 功能
+
+| 页面 | 可以做什么 |
+| --- | --- |
+| 总览 | 切换日期，查看昨夜睡眠、营养、体重与当日训练摘要。确认全天饮食记全后，在消耗可估算的日期显示热量缺口。 |
+| 饮食 | 用中英文描述一餐，核对份量、营养与来源后保存。支持手动录入、餐次复制和常用食物。 |
+| 睡眠 | 查看时长、入睡起床时间、阶段估算，以及近 7 天和 30 天趋势。私人部署可以接收 Muse 的 Apple Health 摘要与报告。 |
+| 训练 | 快速记类型和时长，也可逐组输入重量和次数。支持上次记录、复制、常用动作、lb/kg 双显、个人最佳和训练趋势。 |
+| 进度与日历 | 查看体重、已记录饮食与可比较日期的热量差。从日历打开历史记录。 |
+| 综合建议 | 浏览器根据当天、近 7 天和近 30 天的数据给出建议。展开可核对时间范围、记录覆盖与计算依据。 |
+| 设置 | 调整目标和主题，导出 CSV。私人部署可通过账号同步手机和电脑。 |
+
+公开演示从模拟数据启动。手动新增的记录保存在当前浏览器。可在「设置」移除示例后开始空白记录。热量消耗和睡眠阶段使用估算值，饮食目标由用户设置。
+
+## 本地运行
+
+使用 Node.js 22 或更新版本。
 
 ```sh
 npm install
 npm run dev
 ```
 
-Open [English](http://localhost:3000/?lang=en) or [简体中文](http://localhost:3000/?lang=zh). On mobile, the language switch is at the top. On desktop, it is in the sidebar. Your choice stays on the device, and the two interfaces share the same records.
+打开 [简体中文](http://localhost:3000/?lang=zh) 或 [English](http://localhost:3000/?lang=en)。运行 `npm run build:demo` 可生成单文件 `demo.html`。
 
-Try **Log Food** with “For lunch I had 200 g of rice and two eggs.” Choose **Parse and preview**, check the amounts, and save the meal. To start with an empty journal, open **Settings → Clear demo data and start logging**. Use **Settings → Profile** and **Nutrition and Weight Goals** to enter your own information and targets.
-
-For a standalone browser demo, run `npm run build:demo` and open `demo.html`. Local logging works without a cloud account.
-
-## What you can track
-
-- **Meals.** Parse English or Chinese text, adjust portions, search the built-in food list, or enter a package label. Save frequent foods for reuse. Dictation is available when the browser supports it.
-- **Workouts.** Track strength sets and reps, basketball, and cardio. Reuse workout templates and review exercise history.
-- **Daily energy.** Compare logged intake with a calorie budget and estimated expenditure. Logged training always counts. Activity selection sets the intake target and can fill in unlogged durations for today's preview. Open the burn breakdown for the daily baseline and individual activity estimates.
-- **Progress.** View daily details and weekly, monthly, or quarterly calorie summaries. Track weight trends, export CSV, and review goal adjustments before applying them.
-
-Food portions and energy expenditure are estimates. Log dates currently use Pacific Time. The initial nutrition and training targets are examples.
-
-## Optional cloud setup
-
-To host Cut Log, deploy the source as a Next.js project. Set environment variables from [.env.example](.env.example) in your host's settings, or copy the file to `.env.local` for local development.
-
-| Feature | Setup |
-| --- | --- |
-| Email accounts and device sync | Run [supabase/schema.sql](supabase/schema.sql) in your Supabase project. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Set the app URL and allowed redirects in Supabase Authentication. |
-| Online USDA FoodData Central search | Configure sync and set `USDA_API_KEY` on the server. |
-| Online text parsing | Configure sync and set `AI_API_KEY`, `AI_MODEL`, and optionally `AI_BASE_URL` for a compatible HTTPS provider. |
-| Meal photo analysis | Configure sync and set `AI_API_KEY` and `AI_VISION_MODEL`. The configured vision provider receives the photo. |
-| Meal and workout API | Follow the [API and connector guide](docs/agent-api.md) to enable the service and issue a scoped credential. |
-
-Each signed-in account has its own cloud records. Guest records stay in their browser. Images sent for analysis become editable meal drafts. Saving a meal writes the confirmed food data. Keep provider and connector keys in server or connector settings.
-
-## Checks
+## 验证与维护
 
 ```sh
 npm run check
 npm test
 npm run build
 ```
+
+`src` 包含网页和共享计算，`supabase` 包含私人部署可选的迁移。`.env.example` 提供配置模板。正式环境的键值应保存在部署平台的环境变量或连接器凭据栏。
+
+[部署与维护](docs/deployment.md) · [Muse 睡眠接入](docs/sleep-sync.md) · [饮食与训练 API](docs/agent-api.md)
