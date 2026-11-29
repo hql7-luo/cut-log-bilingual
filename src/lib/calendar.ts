@@ -1,7 +1,7 @@
 import { compactDay, dayIndex, monthTitle, shiftDay, weekStart } from "./dates.ts";
 import type { Language } from "./locale.ts";
-import { activityFor, dailyTarget, energyEstimate, recordsOf, type Activity, type Profile, type Row, type Workout, type WorkoutKind } from "./model.ts";
-import { foodTotals } from "./nutrition.ts";
+import { activityFor, dailyTarget, energyEstimate, recordsOf, type Activity, type Nutrition, type Profile, type Row, type Workout, type WorkoutKind } from "./model.ts";
+import { foodTotals, NUTRIENTS, sum } from "./nutrition.ts";
 
 export const CALENDAR_VIEWS = ["week", "month", "quarter"] as const;
 export type CalendarView = typeof CALENDAR_VIEWS[number];
@@ -55,7 +55,10 @@ const ACTIVITY_WORKOUTS: Record<Activity, SelectableWorkout[]> = {
 
 // Start with a low-activity day and add only exercise energy above rest.
 function estimateDayEnergy(profile: Profile, workouts: Workout[], selectedActivity?: Activity) {
-  const baseline = energyEstimate({ ...profile, level: "low" })?.tdee ?? null;
+  const validProfile = (profile.sex === "male" || profile.sex === "female") &&
+    [profile.age, profile.height, profile.weight].every((value) => value !== null && Number.isFinite(value) && value > 0);
+  const estimate = validProfile ? energyEstimate({ ...profile, level: "low" })?.tdee ?? null : null;
+  const baseline = estimate !== null && Number.isFinite(estimate) && estimate > 0 ? estimate : null;
   const selected = selectedActivity === undefined ? null : ACTIVITY_WORKOUTS[selectedActivity];
   const duration = new Map<WorkoutKind, number>();
   const untimed = new Map<WorkoutKind, number>();
@@ -83,18 +86,30 @@ function estimateDayEnergy(profile: Profile, workouts: Workout[], selectedActivi
   }));
   const training = Math.round(trainingDetails.reduce((total, { kcal }) => total + kcal, 0));
   const missingDuration = Array.from(untimed.values()).reduce((total, count) => total + count, 0);
+  const total = baseline === null ? null : baseline + training;
   return { baseline, training, trainingDetails, missingDuration, assumed, fromSelection: assumed.length > 0,
-    total: baseline === null ? null : baseline + training };
+    total: Number.isFinite(total) ? total : null };
 }
 
-// Use the same daily budget as the dashboard and count only recorded days in period totals.
+// Zero is a valid nutrient amount. Missing and non-finite values are unusable.
+function validNutrition(value: Nutrition | null | undefined): value is Nutrition {
+  return value != null && NUTRIENTS.every((key) => Number.isFinite(value[key]) && value[key] >= 0);
+}
+
+// Track unusable food entries alongside valid totals, so they cannot disappear from the completeness check.
 export function calendarStats(rows: Row[], profile: Profile, start: string, end: string, today: string) {
-  const intake = new Map<string, number>();
+  const intake = new Map<string, { nutrition: Nutrition | null; uncomputed: number }>();
   for (const { payload } of recordsOf(rows, "food")) {
     if (payload.day < start || payload.day > end || payload.day > today) continue;
+    const entry = intake.get(payload.day) ?? { nutrition: null, uncomputed: 0 };
     const total = foodTotals(payload)?.total;
-    if (total) intake.set(payload.day, (intake.get(payload.day) ?? 0) + total.kcal);
+    const combined = total && entry.nutrition ? sum([entry.nutrition, total]) : total;
+    if (validNutrition(combined)) entry.nutrition = combined;
+    else entry.uncomputed += 1;
+    intake.set(payload.day, entry);
   }
+  const foodDays = new Map(recordsOf(rows, "food_day").filter(({ payload }) => payload.day <= today)
+    .map(({ payload }) => [payload.day, payload.target]));
   const workouts = new Map<string, Workout[]>();
   for (const { payload } of recordsOf(rows, "workout")) {
     if (payload.day < start || payload.day > end) continue;
@@ -115,24 +130,37 @@ export function calendarStats(rows: Row[], profile: Profile, start: string, end:
     const dayWorkouts = workouts.get(day) ?? [];
     const selection = manual.get(day);
     const activity = selection ?? activityFor(dayWorkouts);
-    const target = dailyTarget(profile, activity).kcal;
-    const kcal = intake.get(day) ?? null;
+    const savedTarget = foodDays.get(day);
+    const targetSaved = validNutrition(savedTarget) && savedTarget.kcal > 0;
+    const nutritionTarget = targetSaved ? savedTarget : dailyTarget(profile, activity);
+    const target = nutritionTarget.kcal;
+    const food = intake.get(day);
+    const nutritionIntake = food?.nutrition ?? null;
+    const kcal = nutritionIntake?.kcal ?? null;
+    const uncomputedFood = food?.uncomputed ?? 0;
+    const foodMarked = foodDays.has(day);
+    const foodComplete = foodMarked && kcal !== null && uncomputedFood === 0;
     // A selection can add planned activity today. Logged workouts always count.
     const energy = day <= today ? estimateDayEnergy({ ...profile, weight }, dayWorkouts, day === today ? selection : undefined) : null;
     const expenditure = energy?.total ?? null;
-    const shortfall = expenditure === null || kcal === null ? null : expenditure - kcal;
-    return { day, activity, kcal, target, energy, expenditure, shortfall, overTarget: kcal !== null && Math.round(kcal) > target };
+    const shortfall = foodComplete && expenditure !== null && energy?.missingDuration === 0 && !energy.fromSelection
+      ? expenditure - kcal : null;
+    return { day, activity, kcal, target, nutritionIntake, nutritionTarget, targetSaved, foodMarked, foodComplete, uncomputedFood,
+      energy, expenditure, shortfall, overTarget: kcal !== null && Math.round(kcal) > target };
   });
+  // Intake and budgets cover logged dates. Energy balance totals use comparable dates only.
   const recorded = days.filter(({ kcal }) => kcal !== null);
+  const comparable = days.filter(({ shortfall }) => shortfall !== null);
   const consumed = recorded.reduce((total, day) => total + (day.kcal ?? 0), 0);
   const target = recorded.reduce((total, day) => total + day.target, 0);
-  const expenditure = recorded.length && recorded.every((day) => day.expenditure !== null)
-    ? recorded.reduce((total, day) => total + (day.expenditure ?? 0), 0) : null;
   return {
     days, recorded: recorded.length, elapsed: days.filter(({ day }) => day <= today).length,
+    marked: days.filter(({ foodMarked }) => foodMarked).length, comparable: comparable.length,
     overTarget: recorded.filter((day) => day.overTarget).length,
     missingDuration: recorded.reduce((total, day) => total + (day.energy?.missingDuration ?? 0), 0),
-    consumed, target, expenditure, shortfall: expenditure === null ? null : expenditure - consumed,
+    consumed, target,
+    expenditure: comparable.length ? comparable.reduce((total, day) => total + (day.expenditure ?? 0), 0) : null,
+    shortfall: comparable.length ? comparable.reduce((total, day) => total + (day.shortfall ?? 0), 0) : null,
   };
 }
 
