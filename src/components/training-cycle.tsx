@@ -224,6 +224,7 @@ function CheckInForm({ day, before, onSave, close }: { day: string; before: Trai
 // Show dates and sample coverage behind the short recommendation.
 function RecommendationEvidence({ result }: { result: TrainingAdvice }) {
   const { en, copy, muscles } = useCycleLabels();
+  const { t } = useLanguage();
   const { week, month, muscleDates, basketball, cardio, workload, sleep, nutrition } = result.evidence;
   const fmt = new Intl.NumberFormat(en ? "en-US" : "zh-CN", { maximumFractionDigits: 1 });
   const strengthDays = copy(`近 7 天 ${week} 天 · 近 30 天 ${month} 天`, `${week} days in the last 7 · ${month} in the last 30`);
@@ -249,7 +250,7 @@ function RecommendationEvidence({ result }: { result: TrainingAdvice }) {
       {metric(copy("近 7 天已记录的正式组", "Logged working sets in the last 7 days"), workload.recent.sets === null
         ? copy("暂无记录", "No log") : <>{workload.recent.sets}{workload.recent.volume !== null &&
           <small>{copy("已记录负重训练量", "Logged load volume")} {fmt.format(workload.recent.volume)} kg × {copy("次数", "reps")}</small>}</>)}
-      {workload.weaker && metric(copy("近期同动作表现下降", "Recent dip on the same exercise"), workload.weaker)}
+      {workload.weaker && metric(copy("近期同动作表现下降", "Recent dip on the same exercise"), t(workload.weaker))}
       {metric(copy("当天睡眠", "Sleep that day"), <>{sleep.minutes === null ? copy("暂无记录", "No log") : sleepDuration(Math.round(sleep.minutes), en)}
         <small>{copy(`近 7 天记录 ${sleep.recorded} 晚`, `${sleep.recorded} nights logged in the last 7`)}</small></>)}
       {metric(copy("静息心率", "Resting heart rate"), vital(sleep.heartRate, "bpm"))}
