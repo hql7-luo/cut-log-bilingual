@@ -1,5 +1,5 @@
 import { makeId, rowKey, type Change, type Row } from "./model.ts";
-import { sampleRows } from "./sample.ts";
+import { sampleRows, sampleStrengthRows } from "./sample.ts";
 import type { Mutation } from "./supabase.ts";
 
 export type Snapshot = {
@@ -8,14 +8,27 @@ export type Snapshot = {
   conflicts: Record<string, Row | null>;
   cursor: number;
   pulled: boolean;
+  sampleVersion?: number;
 };
 
 export const emptySnapshot = (): Snapshot => ({ rows: {}, pending: [], conflicts: {}, cursor: 0, pulled: false });
 
 export function initialSnapshot(scope: string, today: string) {
   const snapshot = emptySnapshot();
-  if (scope === "guest") for (const row of sampleRows(today)) snapshot.rows[rowKey(row)] = row;
+  if (scope === "guest") {
+    for (const row of sampleRows(today)) snapshot.rows[rowKey(row)] = row;
+    snapshot.sampleVersion = 2;
+  }
   return snapshot;
+}
+
+// Refresh old example-only sessions once. Keep real entries and cleared demos as they are.
+function updateExamples(saved: Snapshot, scope: string, today: string): Snapshot {
+  if (scope !== "guest" || saved.sampleVersion === 2 || !Object.values(saved.rows).some((row) => row.sample)
+    || Object.values(saved.rows).some((row) => !row.sample)) return saved;
+  const rows = { ...saved.rows };
+  for (const row of sampleStrengthRows(today)) rows[rowKey(row)] ??= row;
+  return { ...saved, rows, sampleVersion: 2 };
 }
 
 export function visibleRows(snapshot: Snapshot) {
@@ -83,7 +96,7 @@ export async function updateSnapshot(scope: string, today: string, change: (befo
       let next: Snapshot;
       request.onsuccess = () => {
         try {
-          next = change(request.result ?? initialSnapshot(scope, today));
+          next = change(updateExamples(request.result ?? initialSnapshot(scope, today), scope, today));
           if (next !== request.result) table.put(next, scope);
         } catch (error) { tx.abort(); reject(error); }
       };
@@ -97,13 +110,14 @@ export async function updateSnapshot(scope: string, today: string, change: (befo
     try {
       const key = storageKey(scope);
       const raw = localStorage.getItem(key);
-      const next = change(raw ? JSON.parse(raw) : memory.get(scope) ?? initialSnapshot(scope, today));
+      const before = raw ? JSON.parse(raw) : memory.get(scope) ?? initialSnapshot(scope, today);
+      const next = change(updateExamples(before, scope, today));
       localStorage.setItem(key, JSON.stringify(next));
       memory.set(scope, next);
       return next;
     } catch {
       volatileStorage = true;
-      const next = change(memory.get(scope) ?? initialSnapshot(scope, today));
+      const next = change(updateExamples(memory.get(scope) ?? initialSnapshot(scope, today), scope, today));
       memory.set(scope, next);
       return next;
     }

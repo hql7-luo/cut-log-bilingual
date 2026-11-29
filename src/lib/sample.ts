@@ -1,7 +1,43 @@
 import { CATALOG } from "./catalog.ts";
 import { shiftDay, weekStart } from "./dates.ts";
-import type { Change, Meal, Row, Workout } from "./model.ts";
+import { dailyTarget, DEFAULT_PROFILE, type Change, type Meal, type Profile, type Row, type StrengthMove, type Workout } from "./model.ts";
 import { fromSpec } from "./nutrition.ts";
+
+const sampleProfile = (today: string): Profile => ({
+  ...DEFAULT_PROFILE, age: 29, height: 175, weight: 75, goalWeight: 70, goalDay: shiftDay(today, 120),
+  calories: { rest: 1900, strength: 2050, basketball: 2200, both: 2350 }, protein: 140, fat: 60, sleepGoalMinutes: 450,
+});
+
+// Use fictional sessions with enough dates and comparable sets to exercise the charts.
+export function sampleStrengthRows(today: string): Row[] {
+  const rows: Row[] = [];
+  for (let week = 11; week >= 0; week--) {
+    for (const pair of [false, true]) {
+      const day = shiftDay(today, -week * 7 - (pair ? 3 : 1));
+      const press: StrengthMove = {
+        exerciseId: "demo-db-press", name: "哑铃卧推", muscle: "chest", mode: "dumbbell", variant: "平板", dumbbells: 2,
+        sets: [{ weight: 15, unit: "kg", reps: 10, warmup: true }, {
+          weight: week > 7 ? 45 : week > 2 ? 50 : 55, unit: "lb", reps: 6 + (11 - week) % 4,
+        }, { weight: week > 4 ? 20 : 22.7, unit: "kg", reps: 8 + week % 3 }],
+      };
+      const pull: StrengthMove = {
+        exerciseId: "demo-lat-pulldown", name: "高位下拉", muscle: "back", mode: "machine", variant: "宽握",
+        sets: [{ weight: week > 7 ? 35 : week > 3 ? 40 : 45, unit: "kg", reps: 8 + (11 - week) % 3 },
+          { weight: week > 7 ? 35 : 40, unit: "kg", reps: 9 + week % 4 }],
+      };
+      const lower: StrengthMove = {
+        exerciseId: "demo-leg-press", name: "倒蹬机", muscle: "legs", mode: "machine", variant: "45°",
+        sets: [{ weight: week > 5 ? 130 : 145, unit: "lb", reps: 8 + week % 4 },
+          { weight: week > 6 ? 55 : 60, unit: "kg", reps: 10 + week % 3 }],
+      };
+      rows.push({ kind: "workout", id: `example-strength-${day}`, revision: 0, cursor: 0, sample: true, payload: {
+        kind: "strength", day, time: 0, minutes: pair ? 42 : 48, note: "", exercises: [],
+        strengthDetails: pair ? [pull, lower] : [press, pull],
+      } });
+    }
+  }
+  return rows;
+}
 
 // Example rows are visibly marked and stay separate from synced personal records.
 export function sampleRows(today: string): Row[] {
@@ -40,10 +76,23 @@ export function sampleRows(today: string): Row[] {
     day: shiftDay(monday, 2), kind: "basketball", exercises: [], minutes: 65, note: "", time: 0,
   } });
 
+  const profile = sampleProfile(today);
+  add({ kind: "profile", id: "personal", payload: profile });
+  for (const back of [3, 4, 6, 8, 10, 13, 17, 19, 23, 27]) {
+    const day = shiftDay(today, -back);
+    eat(day, "breakfast", "燕麦片（干）", 80, "g");
+    eat(day, "breakfast", "鸡蛋", 3, "个");
+    eat(day, "lunch", "白米饭", 2, "碗");
+    eat(day, "lunch", "鸡胸肉（熟）", 130 + back % 3 * 25, "g");
+    eat(day, "dinner", "炒牛肉", 1, "份");
+    eat(day, "snack", "乳清蛋白粉", 1, "勺");
+    add({ kind: "food_day", id: day, payload: { day, target: dailyTarget(profile, "strength") } });
+  }
+
   const weights = [76.6, 76.5, 76.7, 76.3, 76.2, 76.3, 76.15, 76.2, 76.05, 75.95, 75.8, 75.85, 75.7, 75.8, 75.5, 75.4, 75.3, 75.35, 75];
   for (let i = 0; i < weights.length; i++) {
     const day = shiftDay(today, (i - weights.length + 1) * 2);
     add({ kind: "weight", id: day, payload: { day, kg: weights[i] } });
   }
-  return rows;
+  return [...rows, ...sampleStrengthRows(today)];
 }
