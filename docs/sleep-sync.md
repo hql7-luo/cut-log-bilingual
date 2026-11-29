@@ -1,4 +1,4 @@
-# 日衡 · DayBaseline 的 Muse 睡眠接入
+# DayBaseline sleep sync with Muse
 
 The private deployment imports nightly Apple Health summaries and Muse reports. The public demo uses synthetic data and works without an account. Food budgets and training logs continue to follow the user's settings and records.
 
