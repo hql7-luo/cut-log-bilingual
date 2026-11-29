@@ -1,10 +1,10 @@
-# 日衡 · DayBaseline 饮食与训练 API
+# DayBaseline food and workout API
 
 The hosted app exposes an optional HTTPS API for a connector to log meals or workouts to a specific account. Start with [the OpenAPI definition](../public/food-records.openapi.json). Replace https://example.com in the definition with your deployment URL before importing it.
 
 ## Setup
 
-1. Create or sign in to the 日衡 · DayBaseline account you want the connector to use. Copy its user UUID from Supabase Authentication.
+1. Create or sign in to the DayBaseline account you want the connector to use. Copy its user UUID from Supabase Authentication.
 2. Run `supabase/schema.sql` and `supabase/agent.sql` in your Supabase project. Set `FITNESS_AGENT_ENABLED=1` on the server and redeploy.
 3. Generate a separate credential for each connector.
 
@@ -74,10 +74,10 @@ The stdio bridge forwards calls to the same REST API. Configure a compatible cli
 ```json
 {
   "mcp_servers": {
-    "cut-log": {
+    "daybaseline": {
       "transport": "stdio",
       "command": "node",
-      "args": ["/path/to/cut-log/scripts/mcp-stdio.mjs"],
+      "args": ["/path/to/daybaseline/scripts/mcp-stdio.mjs"],
       "env": {
         "CUT_LOG_URL": "<deployment-url>",
         "CUT_LOG_TOKEN": "<connector-token>"

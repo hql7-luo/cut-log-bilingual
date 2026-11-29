@@ -1,7 +1,9 @@
 // English UI labels and messages. Record values stay in their original form.
 export const ENGLISH: Readonly<Record<string, string>> = {
-  "减脂日志": "Cut Log",
-  "减脂日志首页": "Cut Log home",
+  "减脂日志": "DayBaseline",
+  "减脂日志首页": "DayBaseline home",
+  "平板": "Flat",
+  "宽握": "Wide grip",
   "总览": "Today",
   "今日总览": "Daily Overview",
   "{0} 总览": "Overview · {0}",
@@ -110,6 +112,7 @@ export const ENGLISH: Readonly<Record<string, string>> = {
   "{0} 分钟": "{0} min",
   "已记录": "Logged",
   "{0} 组 × {1} 次": "{0} sets × {1} reps",
+  "{0} 次": "{0} reps",
   "按所选活动和已记有氧预估消耗。": "Burn uses the selected activity and logged cardio.",
   "暂无时长，暂按{0}估算。": "Using {0} as a duration estimate.",
   "{0} {1} 分钟": "{0}: {1} min",
@@ -399,6 +402,7 @@ export const ENGLISH: Readonly<Record<string, string>> = {
   "本地食物库可用": "Local food list available",
   "iPhone 用 Safari 打开，点「分享」，再选择「添加到主屏幕」。": "On iPhone, open in Safari, tap Share, then Add to Home Screen.",
   "卧推": "Bench press",
+  "哑铃卧推": "Dumbbell bench press",
   "上斜哑铃卧推": "Incline dumbbell press",
   "夹胸": "Chest fly",
   "高位下拉": "Lat pulldown",

@@ -1,16 +1,17 @@
 import type { Metadata, Viewport } from "next";
 import { ServiceWorker } from "../components/service-worker";
+import { DEMO_EDITION } from "../lib/public-config";
 import "./globals.css";
 import "./training-editor.css";
 import "./strength-insights.css";
 import "./health-advice.css";
 
 export const metadata: Metadata = {
-  title: "日衡 · DayBaseline",
+  title: "DayBaseline",
   description: "Sleep, nutrition, training and weight in one daily view.",
-  manifest: "/manifest.webmanifest",
+  manifest: DEMO_EDITION ? "/manifest.en.webmanifest" : "/manifest.webmanifest",
   icons: { icon: "/icon-192.png", apple: "/apple-touch-icon.png" },
-  appleWebApp: { capable: true, statusBarStyle: "default", title: "日衡 · DayBaseline" },
+  appleWebApp: { capable: true, statusBarStyle: "default", title: "DayBaseline" },
 };
 
 export const viewport: Viewport = {
@@ -21,7 +22,7 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="zh-CN" data-theme="light" suppressHydrationWarning>
+  return <html lang={DEMO_EDITION ? "en" : "zh-CN"} data-theme="light" suppressHydrationWarning>
     <body>{children}<ServiceWorker/></body>
   </html>;
 }

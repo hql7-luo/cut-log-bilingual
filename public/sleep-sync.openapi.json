@@ -1,7 +1,7 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "日衡 · DayBaseline · Sleep Sync",
+    "title": "DayBaseline · Sleep Sync",
     "version": "1.0.0",
     "description": "Import nightly sleep and Muse summaries into the authenticated private account."
   },
