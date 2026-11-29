@@ -1,13 +1,16 @@
 import type { Metadata, Viewport } from "next";
 import { ServiceWorker } from "../components/service-worker";
 import "./globals.css";
+import "./training-editor.css";
+import "./strength-insights.css";
+import "./health-advice.css";
 
 export const metadata: Metadata = {
-  title: "Cut Log · 减脂日志",
-  description: "Track meals, workouts, and weight in English or Chinese.",
+  title: "日衡 · DayBaseline",
+  description: "Sleep, nutrition, training and weight in one daily view.",
   manifest: "/manifest.webmanifest",
   icons: { icon: "/icon-192.png", apple: "/apple-touch-icon.png" },
-  appleWebApp: { capable: true, statusBarStyle: "default", title: "减脂日志" },
+  appleWebApp: { capable: true, statusBarStyle: "default", title: "日衡 · DayBaseline" },
 };
 
 export const viewport: Viewport = {
