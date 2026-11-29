@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "DayBaseline · Food and Workouts",
+    "title": "Cut Log · Food and Workouts",
     "version": "1.1.0",
     "description": "Read and write nutrition totals and append authorized workouts. Store the bearer token in secure connector credentials."
   },
@@ -510,8 +510,8 @@
     "/api/v1/workouts": {
       "post": {
         "operationId": "createWorkout",
-        "summary": "Log one strength or cardio session",
-        "description": "Requires workout creation permission. A strength session can state only muscle groups. Reuse the same key if the request is retried.",
+        "summary": "Log one completed workout",
+        "description": "Requires workout creation permission. Log only a completed workout the user asks to record. A strength session can state only muscle groups. Omit unknown values, ask about ambiguous units and report the saved measurements. Record device readings as provided. Set active_calories_override only after the user explicitly requests that value as the session's active calories. Reuse the same key if the request is retried.",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -557,7 +557,24 @@
                 "basketball": {
                   "value": {
                     "kind": "basketball",
-                    "minutes": 45
+                    "minutes": 45,
+                    "intensity": "moderate"
+                  }
+                },
+                "inclineWalk": {
+                  "value": {
+                    "kind": "incline",
+                    "minutes": 30,
+                    "speed_kph": 5,
+                    "grade_percent": 10
+                  }
+                },
+                "runWithDeviceReading": {
+                  "value": {
+                    "kind": "running",
+                    "minutes": 28,
+                    "distance_km": 5,
+                    "device_calories": { "kcal": 410, "source": "Apple Watch", "kind": "total" }
                   }
                 }
               }
@@ -959,14 +976,7 @@
             "description": "Defaults to the current Los Angeles date"
           },
           "kind": {
-            "type": "string",
-            "enum": [
-              "strength",
-              "basketball",
-              "incline",
-              "treadmill",
-              "other"
-            ]
+            "$ref": "#/components/schemas/WorkoutKind"
           },
           "muscles": {
             "type": "array",
@@ -1001,9 +1011,40 @@
           "note": {
             "type": "string",
             "maxLength": 500
-          }
+          },
+          "intensity": { "$ref": "#/components/schemas/WorkoutIntensity" },
+          "speed_kph": { "$ref": "#/components/schemas/WorkoutSpeed" },
+          "grade_percent": { "$ref": "#/components/schemas/WorkoutGrade" },
+          "distance_km": { "$ref": "#/components/schemas/WorkoutDistance" },
+          "device_calories": { "$ref": "#/components/schemas/WorkoutDeviceCalories" },
+          "active_calories_override": { "$ref": "#/components/schemas/WorkoutCalorieOverride" },
+          "activity_name": { "$ref": "#/components/schemas/WorkoutActivityName" }
         }
       },
+      "WorkoutKind": {
+        "type": "string",
+        "enum": ["strength", "basketball", "running", "incline", "cycling", "walking", "treadmill", "other"]
+      },
+      "WorkoutIntensity": { "type": "string", "enum": ["light", "moderate", "vigorous"] },
+      "WorkoutSpeed": { "type": "number", "exclusiveMinimum": 0, "maximum": 50, "description": "Recorded speed in km/h." },
+      "WorkoutGrade": { "type": "number", "minimum": -30, "maximum": 40, "description": "Percent grade. Use 10 for a 10% incline." },
+      "WorkoutDistance": { "type": "number", "exclusiveMinimum": 0, "maximum": 300, "description": "Recorded distance in kilometers." },
+      "WorkoutDeviceCalories": {
+        "type": "object",
+        "description": "Device reading kept for reference. Use unknown if the device's active/total classification was not supplied.",
+        "required": ["kcal", "source", "kind"],
+        "additionalProperties": false,
+        "properties": {
+          "kcal": { "type": "number", "minimum": 0, "maximum": 5000 },
+          "source": { "type": "string", "minLength": 1, "maxLength": 100, "examples": ["Apple Watch", "treadmill"] },
+          "kind": { "type": "string", "enum": ["active", "total", "unknown"] }
+        }
+      },
+      "WorkoutCalorieOverride": {
+        "type": "number", "minimum": 0, "maximum": 5000,
+        "description": "Explicit replacement for the estimated active calories of this session. Use only at the user's explicit request."
+      },
+      "WorkoutActivityName": { "type": "string", "minLength": 1, "maxLength": 100, "description": "Custom activity name." },
       "WorkoutExercise": {
         "type": "object",
         "required": [
@@ -1067,14 +1108,7 @@
             "type": "string"
           },
           "kind": {
-            "type": "string",
-            "enum": [
-              "strength",
-              "basketball",
-              "incline",
-              "treadmill",
-              "other"
-            ]
+            "$ref": "#/components/schemas/WorkoutKind"
           },
           "date": {
             "type": "string",
@@ -1082,7 +1116,16 @@
           },
           "replayed": {
             "type": "boolean"
-          }
+          },
+          "revision": { "type": "integer", "minimum": 1 },
+          "minutes": { "type": "integer", "minimum": 1, "maximum": 600 },
+          "intensity": { "$ref": "#/components/schemas/WorkoutIntensity" },
+          "speed_kph": { "$ref": "#/components/schemas/WorkoutSpeed" },
+          "grade_percent": { "$ref": "#/components/schemas/WorkoutGrade" },
+          "distance_km": { "$ref": "#/components/schemas/WorkoutDistance" },
+          "device_calories": { "$ref": "#/components/schemas/WorkoutDeviceCalories" },
+          "active_calories_override": { "$ref": "#/components/schemas/WorkoutCalorieOverride" },
+          "activity_name": { "$ref": "#/components/schemas/WorkoutActivityName" }
         }
       }
     }
