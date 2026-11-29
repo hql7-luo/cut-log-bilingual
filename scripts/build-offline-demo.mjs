@@ -25,9 +25,16 @@ const style = (await Promise.all(cssFiles.map((name) => readFile(path.join(proje
   .join("\n").replace(/^@import .*?;$/gm, "");
 const icon = await readFile(path.join(project, "public/icon-192.png"));
 const script = bundle.outputFiles[0].text.replace(/<\/script/gi, "<\\/script");
-const html = `<!doctype html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8">
+const demoUrl = "https://hql7-luo.github.io/demos/daybaseline/";
+const socialImage = "https://hql7-luo.github.io/assets/projects/daybaseline/social-preview.png";
+const description = "Explore a daily view of nutrition, sleep, strength training, and weight with fictional data.";
+const html = `<!doctype html><html lang="en" data-theme="light"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>日衡 · DayBaseline</title><link rel="icon" href="data:image/png;base64,${icon.toString("base64")}">
+<title>DayBaseline</title>
+<meta name="description" content="${description}"><link rel="canonical" href="${demoUrl}">
+<meta property="og:title" content="DayBaseline Demo"><meta property="og:description" content="${description}">
+<meta property="og:type" content="website"><meta property="og:url" content="${demoUrl}"><meta property="og:image" content="${socialImage}">
+<meta name="twitter:card" content="summary_large_image"><link rel="icon" href="data:image/png;base64,${icon.toString("base64")}">
 <style>@layer theme,base,components,utilities;@layer base{${reset}}\n${style}</style></head>
 <body><div id="root"></div><script>${script}</script></body></html>`;
 await writeFile(path.join(project, "demo.html"), html);
