@@ -1,0 +1,78 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "日衡 · DayBaseline · Sleep Sync",
+    "version": "1.0.0",
+    "description": "Import nightly sleep and Muse summaries into the authenticated private account."
+  },
+  "servers": [{"url": "https://example.com"}],
+  "security": [{"sleepBearer": []}],
+  "paths": {
+    "/api/v1/sleep-sync": {
+      "post": {
+        "operationId": "syncSleep",
+        "summary": "Import a batch of sleep summaries and reports",
+        "description": "Use the same observed_at and payload for retries. Omit nights without a sample.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Batch"}}}
+        },
+        "responses": {
+          "200": {"description": "Number of nights and reports inserted or updated, zero on replay"},
+          "401": {"description": "Invalid, expired or revoked sleep key"},
+          "403": {"description": "Missing sleep scope"},
+          "413": {"description": "Request too large"},
+          "422": {"description": "Invalid batch. Nothing was saved"},
+          "429": {"description": "Rate limited"},
+          "503": {"description": "The private endpoint is unavailable"}
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {"sleepBearer": {"type": "http", "scheme": "bearer"}},
+    "schemas": {
+      "Batch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["observed_at"],
+        "properties": {
+          "observed_at": {"type": "string", "format": "date-time"},
+          "nights": {"type": "array", "maxItems": 31, "items": {"$ref": "#/components/schemas/Night"}},
+          "reports": {"type": "array", "maxItems": 8, "items": {"$ref": "#/components/schemas/Report"}}
+        }
+      },
+      "Night": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["start_at", "end_at", "asleep_minutes"],
+        "properties": {
+          "start_at": {"type": "string", "format": "date-time"},
+          "end_at": {"type": "string", "format": "date-time"},
+          "asleep_minutes": {"type": "integer", "minimum": 1, "maximum": 1200},
+          "core_minutes": {"$ref": "#/components/schemas/StageMinutes"},
+          "deep_minutes": {"$ref": "#/components/schemas/StageMinutes"},
+          "rem_minutes": {"$ref": "#/components/schemas/StageMinutes"},
+          "awake_minutes": {"$ref": "#/components/schemas/StageMinutes"},
+          "unspecified_minutes": {"$ref": "#/components/schemas/StageMinutes"},
+          "resting_hr": {"type": "number", "minimum": 1, "maximum": 300, "nullable": true},
+          "hrv_ms": {"type": "number", "minimum": 0.1, "maximum": 1000, "nullable": true}
+        }
+      },
+      "StageMinutes": {"type": "integer", "minimum": 0, "maximum": 1200, "nullable": true},
+      "Report": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "day", "summary", "advice"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["daily", "weekly"]},
+          "day": {"type": "string", "format": "date"},
+          "summary": {"type": "string", "maxLength": 3500},
+          "advice": {"type": "string", "maxLength": 500},
+          "trend_30": {"type": "string", "nullable": true, "maxLength": 1800},
+          "coverage_days": {"type": "integer", "nullable": true, "minimum": 0, "maximum": 7}
+        }
+      }
+    }
+  }
+}
