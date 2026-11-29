@@ -1,35 +1,34 @@
-# 日衡 · DayBaseline
+# DayBaseline
 
-日衡是支持中英文的个人健康记录工具，在手机和电脑上追踪饮食、睡眠、训练和体重。打开总览即可查看最值得留意的趋势和下一步建议。
+DayBaseline is a personal health and fitness analytics platform. It brings nutrition, sleep, strength training, and weight together so a daily log can inform longer-term decisions.
 
-[体验公开演示](https://hql7-luo.github.io/demos/cut-log/) · [查看部署指南](docs/deployment.md)
+[Live demo](https://hql7-luo.github.io/demos/daybaseline/) · [Portfolio case study](https://hql7-luo.github.io/projects/daybaseline.html) · [Deployment guide](docs/deployment.md)
 
-## 功能
+## Features
 
-| 页面 | 可以做什么 |
+| Area | What it does |
 | --- | --- |
-| 总览 | 切换日期，查看昨夜睡眠、营养、体重与当日训练摘要。确认全天饮食记全后，在消耗可估算的日期显示热量缺口。 |
-| 饮食 | 用中英文描述一餐，核对份量、营养与来源后保存。支持手动录入、餐次复制和常用食物。 |
-| 睡眠 | 查看时长、入睡起床时间、阶段估算，以及近 7 天和 30 天趋势。私人部署可以接收 Muse 的 Apple Health 摘要与报告。 |
-| 训练 | 快速记类型和时长，也可逐组输入重量和次数。支持上次记录、复制、常用动作、lb/kg 双显、个人最佳和训练趋势。 |
-| 进度与日历 | 查看体重、已记录饮食与可比较日期的热量差。从日历打开历史记录。 |
-| 综合建议 | 浏览器根据当天、近 7 天和近 30 天的数据给出建议。展开可核对时间范围、记录覆盖与计算依据。 |
-| 设置 | 调整目标和主题，导出 CSV。私人部署可通过账号同步手机和电脑。 |
+| Daily overview | Review sleep, nutrition, weight, and the day's workouts. Browse earlier dates and check the evidence behind suggestions. |
+| Nutrition | Enter meals in natural language or by hand, review portions and nutrition, and reuse saved foods. Mark a complete day to compare intake with estimated expenditure. |
+| Sleep | Browse duration, estimated stages, timing, and 7- and 30-day trends. An optional private deployment can import authorized Apple Health summaries through Muse. |
+| Training | Log a workout in seconds or record individual sets. Copy recent work, switch between lb and kg, and review personal records, load, reps, volume, and frequency. |
+| Progress | Review weight trends, filter history in the calendar, and export records to CSV. |
+| Health insights | Compare the records available for 1, 7, and 30 days. Each suggestion includes the underlying period and coverage. |
 
-公开演示从模拟数据启动。手动新增的记录保存在当前浏览器。可在「设置」移除示例后开始空白记录。热量消耗和睡眠阶段使用估算值，饮食目标由用户设置。
+The public demo opens in English with fictional records. Work you enter in the demo stays in your browser. Use Settings to clear the sample records and try an empty journal. Calorie burn and sleep stages are estimates.
 
-## 本地运行
+## Run locally
 
-使用 Node.js 22 或更新版本。
+Use Node.js 22 or later.
 
 ```sh
 npm install
 npm run dev
 ```
 
-打开 [简体中文](http://localhost:3000/?lang=zh) 或 [English](http://localhost:3000/?lang=en)。运行 `npm run build:demo` 可生成单文件 `demo.html`。
+Open [localhost:3000](http://localhost:3000/) for the browser app. Run `npm run build:demo` to build the self-contained `demo.html`.
 
-## 验证与维护
+## Verify changes
 
 ```sh
 npm run check
@@ -37,6 +36,6 @@ npm test
 npm run build
 ```
 
-`src` 包含网页和共享计算，`supabase` 包含私人部署可选的迁移。`.env.example` 提供配置模板。正式环境的键值应保存在部署平台的环境变量或连接器凭据栏。
+App code lives in `src/`. The optional private Supabase deployment uses the migrations in `supabase/`. [.env.example](.env.example) documents configuration fields. Keep real deployment settings and connector credentials in their respective private environments.
 
-[部署与维护](docs/deployment.md) · [Muse 睡眠接入](docs/sleep-sync.md) · [饮食与训练 API](docs/agent-api.md)
+[Deployment and maintenance](docs/deployment.md) · [Muse sleep integration](docs/sleep-sync.md) · [Food and workout API](docs/agent-api.md)
