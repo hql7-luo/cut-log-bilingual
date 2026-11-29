@@ -25,7 +25,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.lang = language === "en" ? "en" : "zh-CN";
-    const title = translate(language, "减脂日志");
+    const title = "日衡 · DayBaseline";
     document.title = title;
     document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute("content", title);
     document.querySelector('link[rel="manifest"]')?.setAttribute("href", language === "en" ? "/manifest.en.webmanifest" : "/manifest.webmanifest");
