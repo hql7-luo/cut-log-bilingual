@@ -1,8 +1,19 @@
-import { dayIndex, shiftDay, weekStart } from "./dates.ts";
-import { MUSCLES, workoutMuscles, type Muscle, type Profile, type Workout } from "./model.ts";
+import { dayIndex, isDay, shiftDay, weekStart } from "./dates.ts";
+import { MUSCLES, recordsOf, workoutMuscles, type Muscle, type Profile, type Row, type Workout } from "./model.ts";
 
 export type WeighIn = { day: string; kg: number };
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
+
+// Keep one valid measurement per date, choosing the latest revision of imported duplicates.
+export function datedWeighIns(rows: Row[]): WeighIn[] {
+  const dates = new Map<string, WeighIn>();
+  const records = recordsOf(rows, "weight").sort((a, b) => b.cursor - a.cursor || b.revision - a.revision);
+  for (const { payload } of records) {
+    const { day, kg } = payload;
+    if (!dates.has(day) && isDay(day) && Number.isFinite(kg) && kg > 0) dates.set(day, payload);
+  }
+  return [...dates.values()].sort((a, b) => a.day.localeCompare(b.day));
+}
 
 function windowStats(rows: WeighIn[], end: string) {
   const start = shiftDay(end, -6);

@@ -1,5 +1,6 @@
 import { isDay, todayLA } from "./dates.ts";
-import { MEALS, MUSCLES, WORKOUT_KINDS, type Exercise, type FoodLog, type Meal, type Muscle, type Nutrition } from "./model.ts";
+import { MEALS, MUSCLES, WORKOUT_KINDS, WORKOUT_MEASUREMENT_LIMITS, type Exercise, type FoodLog, type Meal,
+  type Muscle, type Nutrition, type WorkoutMeasurements } from "./model.ts";
 import { foodTotals, round } from "./nutrition.ts";
 
 export const AGENT_TOKEN = /^cut_[A-Za-z0-9_-]{43}$/;
@@ -118,15 +119,75 @@ function workoutArray(value: unknown, max: number, field: string) {
   return value;
 }
 
-function workoutInteger(value: unknown, max: number, field: string) {
+export function workoutInteger(value: unknown, max: number, field: string) {
   if (typeof value !== "number" || !Number.isInteger(value)) throw new AgentInputError("invalid_field", `Invalid ${field}.`);
   return valueIn(value, 1, max, field);
 }
 
+export function agentWorkoutKind(value: unknown) {
+  const kind = WORKOUT_KINDS.find((choice) => choice === value);
+  if (!kind) throw new AgentInputError("invalid_workout_kind", `Use one of ${WORKOUT_KINDS.join(", ")}.`);
+  return kind;
+}
+
+// Preserve the recorded precision of these measurements.
+function workoutNumber(value: unknown, field: string, min: number, max: number, exclusiveMin = false) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max || (exclusiveMin && value === min)) {
+    throw new AgentInputError("invalid_field", `Invalid ${field}.`);
+  }
+  return value;
+}
+
+function workoutLabel(value: unknown, field: string) {
+  if (typeof value !== "string" || /[\u0000-\u001f\u007f-\u009f]/.test(value)) {
+    throw new AgentInputError("invalid_field", `Invalid ${field}.`);
+  }
+  const label = value.trim();
+  if (!label || Array.from(label).length > WORKOUT_MEASUREMENT_LIMITS.textLength) {
+    throw new AgentInputError("invalid_field", `Invalid ${field}.`);
+  }
+  return label;
+}
+
+function workoutDeviceCalories(value: unknown) {
+  const device = object(value);
+  const { kcal, source, kind } = device;
+  if ((kind !== "active" && kind !== "total" && kind !== "unknown")
+    || Object.keys(device).some((field) => !["kcal", "source", "kind"].includes(field))) {
+    throw new AgentInputError("invalid_field", "Use a device calorie reading with kcal, source and kind (active, total or unknown).");
+  }
+  return { kcal: workoutNumber(kcal, "device_calories.kcal", 0, WORKOUT_MEASUREMENT_LIMITS.kcal),
+    source: workoutLabel(source, "device_calories.source"), kind };
+}
+
+const workoutMeasurements = {
+  intensity(value: unknown) {
+    if (value !== "light" && value !== "moderate" && value !== "vigorous") {
+      throw new AgentInputError("invalid_field", "Use light, moderate or vigorous for intensity.");
+    }
+    return value;
+  },
+  speed_kph: (value: unknown) => workoutNumber(value, "speed_kph", 0, WORKOUT_MEASUREMENT_LIMITS.speedKph, true),
+  grade_percent: (value: unknown) => workoutNumber(value, "grade_percent", WORKOUT_MEASUREMENT_LIMITS.gradePercent.min,
+    WORKOUT_MEASUREMENT_LIMITS.gradePercent.max),
+  distance_km: (value: unknown) => workoutNumber(value, "distance_km", 0, WORKOUT_MEASUREMENT_LIMITS.distanceKm, true),
+  device_calories: workoutDeviceCalories,
+  active_calories_override: (value: unknown) => workoutNumber(value, "active_calories_override", 0, WORKOUT_MEASUREMENT_LIMITS.kcal),
+  activity_name: (value: unknown) => workoutLabel(value, "activity_name"),
+};
+export const WORKOUT_MEASUREMENT_FIELDS = Object.keys(workoutMeasurements);
+
+export function normalizeWorkoutMeasurements(body: Record<string, unknown>) {
+  const result: Record<string, unknown> = {};
+  for (const [field, normalize] of Object.entries(workoutMeasurements)) {
+    if (body[field] != null) result[field] = normalize(body[field]);
+  }
+  return result;
+}
+
 export function normalizeAgentWorkout(value: unknown, today = todayLA()) {
   const body = object(value);
-  const kind = WORKOUT_KINDS.find((choice) => choice === body.kind);
-  if (!kind) throw new AgentInputError("invalid_workout_kind", "Use strength, basketball, incline, treadmill or other.");
+  const kind = agentWorkoutKind(body.kind);
   const muscles = [...new Set(workoutArray(body.muscles, 6, "muscles").map(workoutMuscle))];
   const exercises: Exercise[] = workoutArray(body.exercises, 30, "exercises").map((value) => {
     const move = object(value);
@@ -137,11 +198,11 @@ export function normalizeAgentWorkout(value: unknown, today = todayLA()) {
   });
   const hasStrengthDetails = muscles.length > 0 || exercises.length > 0;
   if ((kind === "strength") !== hasStrengthDetails) {
-    throw new AgentInputError("invalid_workout_details", "Strength requires at least one muscle group or exercise. Cardio takes minutes and notes.");
+    throw new AgentInputError("invalid_workout_details", "Strength requires at least one muscle group or exercise. Use those fields only for strength.");
   }
   return { date: agentDate(body.date ?? today, today), kind, muscles, exercises,
     minutes: body.minutes == null ? null : workoutInteger(body.minutes, 600, "minutes"),
-    note: body.note == null ? "" : text(body.note, "note", 500, true) };
+    note: body.note == null ? "" : text(body.note, "note", 500, true), ...normalizeWorkoutMeasurements(body) };
 }
 
 export function agentRevision(header: string | null) {
@@ -166,5 +227,19 @@ export function apiFoodRow({ id, revision, payload }: { id?: string; revision?: 
     estimated_portion: payload.estimatedPortion,
     ...(macros?.bounds ? { range: { low: convert(macros.bounds.low), high: convert(macros.bounds.high) } } : {}),
     note: payload.note,
+  };
+}
+
+// Expose observations and the override as separate values.
+export function apiWorkoutMeasurements(payload: WorkoutMeasurements) {
+  const device = payload.deviceCalories;
+  return {
+    intensity: payload.intensity ?? undefined,
+    speed_kph: payload.speedKph ?? undefined,
+    grade_percent: payload.gradePercent ?? undefined,
+    distance_km: payload.distanceKm ?? undefined,
+    device_calories: device == null ? undefined : { kcal: device.kcal, source: device.source, kind: device.kind },
+    active_calories_override: payload.activeCaloriesOverride ?? undefined,
+    activity_name: payload.activityName ?? undefined,
   };
 }

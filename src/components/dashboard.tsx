@@ -1,39 +1,47 @@
 import { useLanguage } from "./language";
-import { ACTIVITIES, ACTIVITY_LABELS, MEALS, MEAL_LABELS, MUSCLE_LABELS, WORKOUT_LABELS, workoutMuscles,
-  type Activity, type LogRow, type Meal, type Profile, type Workout } from "../lib/model";
+import { MEALS, MEAL_LABELS, MUSCLE_LABELS, WORKOUT_LABELS, workoutMuscles,
+  type LogRow, type Meal, type Profile, type Row, type Workout } from "../lib/model";
 import { foodTotals, MACROS, NUTRIENT_LABEL, number, portionText, sourceLabel, sum, whole } from "../lib/nutrition";
 import type { CalendarDayStats } from "../lib/calendar";
 import { compactDay } from "../lib/dates";
+import { estimateWorkoutEnergy, type WorkoutEnergy } from "../lib/energy";
 import { dualWeight, loadNames, workoutStrength } from "../lib/strength";
-import { translate, type Language, type Translate } from "../lib/locale";
+import { translate, type Language } from "../lib/locale";
 import { trend } from "../lib/trends";
+import { BalanceAverages, balanceKind, energyCopy, EnergyMeasures, historyBalance, IntakeSuggestion, intakeStatus } from "./energy-balance";
 import { Button, CardHead, Empty, Icon, IconButton, type IconName } from "./ui";
 import { WeightPlot } from "./weight-plot";
+import { WorkoutMeasurementsSummary } from "./workout-measurements";
 
 const mealIcons: Record<Meal, IconName> = { breakfast: "coffee", lunch: "bowl", dinner: "moon", snack: "snack" };
-const activityIcons: Record<Activity, IconName> = { rest: "moon", strength: "lift", basketball: "ball", both: "bolt" };
 
-// Keep the daily balance and completeness labels consistent across the overview and calendar.
+// Keep nutrition labels consistent across the overview and calendar.
 export const nutritionCopy = {
   zh: {
-    balance: "估算热量差", pending: "待比较", budgetLeft: "摄入预算剩余", overBudget: "超出摄入预算",
-    complete: "已标记饮食完整。", incomplete: "记完全天饮食后，标记为完整。", empty: "先记录当天的饮食。",
-    foodNeedsReview: "请补齐食物的营养数据。", markInOverview: "可在当天总览标记饮食完整。",
-    mark: "标记饮食完整", reopen: "取消完整标记", savedTarget: "当天保存的目标", currentTarget: "目标按当前设置计算",
-    profile: "检查个人资料以估算消耗", previewBurn: "计划消耗预估", partialBurn: "已知消耗估算",
-    confirmWorkout: "补记实际训练时长，或更新活动选择。",
-    savedTodayActivity: "摄入目标已保存。活动选择用于更新今日消耗预估。",
-    savedPastActivity: "摄入目标已保存。训练消耗按已记录的训练估算。",
+    budgetLeft: "摄入预算剩余", overBudget: "超出摄入预算",
+    foodNeedsReview: "请补齐食物的营养数据。",
+    foodReview: "饮食完整性设置", optional: "记完当天饮食后可确认记全。这些记录用于消耗校准。",
+    mark: "确认饮食记全", reopen: "取消记全标记", savedTarget: "当天保存的目标", currentTarget: "目标按当前设置计算",
+    profile: "填写个人资料以估算消耗",
+    formula: "日常消耗（公式估算）", calibration: "日常消耗（已校准）",
+    liveNote: "日常消耗按当天经过的时间累积。完成的训练按额外消耗计入一次。",
+    addedEnergy: "训练额外消耗", unknownEnergy: "暂无消耗估算", trainingEmpty: "当天没有训练记录。",
+    defaultWeight: "使用设置中的体重", energyBasis: "查看估算依据",
+    basis: { override: "手动修正", pace: "速度或距离 · MET", treadmill: "跑步机速度与坡度 · ACSM", grade: "坡度 · MET",
+      intensity: "所填强度 · MET", default: "默认强度 · MET" },
   },
   en: {
-    balance: "Est. calorie balance", pending: "Pending", budgetLeft: "Intake budget left", overBudget: "Over intake budget",
-    complete: "Food log complete.", incomplete: "Mark the log complete when you finish logging food.", empty: "Log food for this date.",
-    foodNeedsReview: "Fill in the missing food nutrition values.", markInOverview: "Mark food complete in this date’s overview.",
+    budgetLeft: "Intake budget left", overBudget: "Over intake budget",
+    foodNeedsReview: "Fill in the missing food nutrition values.",
+    foodReview: "Food log completeness", optional: "Once all food is logged, you can mark the day complete for burn calibration.",
     mark: "Mark food complete", reopen: "Reopen food log", savedTarget: "Goal saved for this date", currentTarget: "Goal based on current settings",
-    profile: "Check your profile to estimate burn", previewBurn: "Planned burn estimate", partialBurn: "Est. known burn",
-    confirmWorkout: "Log the workout duration or update the activity selection.",
-    savedTodayActivity: "The intake goal is saved. Activity updates today’s burn estimate.",
-    savedPastActivity: "The intake goal is saved. Burn uses logged workouts.",
+    profile: "Fill in your profile to estimate burn",
+    formula: "Daily baseline (formula estimate)", calibration: "Daily baseline (calibrated)",
+    liveNote: "Baseline burn accrues through the day. Each completed workout adds its extra burn once.",
+    addedEnergy: "Extra workout burn", unknownEnergy: "Burn unavailable", trainingEmpty: "No workouts logged for this date.",
+    defaultWeight: "Using profile weight", energyBasis: "How burn is estimated",
+    basis: { override: "Manual correction", pace: "Speed or distance · MET", treadmill: "Treadmill speed and grade · ACSM", grade: "Grade · MET",
+      intensity: "Logged intensity · MET", default: "Default intensity · MET" },
   },
 };
 
@@ -78,28 +86,34 @@ export function FoodList({ rows, onEdit, onDelete, onCopy, mealHeading: MealHead
 }
 
 function workoutTitle(workout: Workout, language: Language) {
-  const label = translate(language, WORKOUT_LABELS[workout.kind]);
+  const label = (workout.kind === "other" && workout.activityName) || translate(language, WORKOUT_LABELS[workout.kind]);
   const groups = workoutMuscles(workout).map((muscle) => translate(language, MUSCLE_LABELS[muscle]));
   return workout.kind === "strength" && groups.length ? `${groups.join(" / ")} · ${label}` : label;
 }
 
-export function WorkoutList({ rows, onEdit, onDelete, showDetails = false, showStrengthDetails = false }: {
+export function WorkoutList({ rows, onEdit, onDelete, showDetails = false, showStrengthDetails = false, energyWeight }: {
   rows: LogRow<"workout">[]; onEdit?: (entry: LogRow<"workout">) => void;
-  onDelete?: (entry: LogRow<"workout">) => void; showDetails?: boolean; showStrengthDetails?: boolean;
+  onDelete?: (entry: LogRow<"workout">) => void; showDetails?: boolean; showStrengthDetails?: boolean; energyWeight?: number;
 }) {
   const { language, t } = useLanguage();
+  const copy = nutritionCopy[language];
   return <div className="workout-list">{rows.map((row) => {
     const workout = row.payload;
     const title = workoutTitle(workout, language);
     const subtitle = workout.minutes ? t`${workout.minutes} 分钟` : "";
     const details = showStrengthDetails && workout.strengthDetails !== undefined ? workoutStrength(workout) : [];
     const description = <><strong>{title}</strong>{(subtitle || !showDetails) && <span>{subtitle || t("已记录")}</span>}</>;
+    const energy = energyWeight === undefined ? null : estimateWorkoutEnergy(workout, energyWeight);
     return <div className="workout-entry" key={row.id}>
       <div className="workout-line">
         <span className="tile-icon ink-lime"><Icon name={workout.kind === "strength" ? "lift" : workout.kind === "basketball" ? "ball" : "pulse"} size={18}/></span>
         {onEdit ? <button type="button" className="log-name" onClick={() => onEdit(row)} aria-label={t`编辑 ${title}`}>
           {description}
         </button> : <div className="log-name">{description}</div>}
+        {energy && <div className="workout-energy">
+          <strong>{energy.extraKcal === null ? "—" : `+${whole.format(energy.extraKcal)} kcal`}</strong>
+          <small>{energy.basis ? copy.basis[energy.basis] : copy.unknownEnergy}</small>
+        </div>}
         {onDelete && <IconButton icon="trash" label={t`删除 ${title}`} onClick={() => onDelete(row)}/>}
       </div>
       {showDetails && !details.length && workout.exercises.length > 0 && <ul className="workout-exercises">
@@ -123,87 +137,78 @@ export function WorkoutList({ rows, onEdit, onDelete, showDetails = false, showS
           </ul>
         </div>)}
       </div>}
+      {showDetails && <WorkoutMeasurementsSummary workout={workout}/>}
       {showDetails && workout.note && <p className="workout-note">{workout.note}</p>}
     </div>;
   })}</div>;
 }
 
-export function balanceKind(shortfall: number) {
-  if (Math.round(Math.abs(shortfall)) === 0) return "持平";
-  return shortfall > 0 ? "缺口" : "盈余";
-}
-
-export function dailyBurnLabel(energy: CalendarDayStats["energy"], language: Language, t: Translate, isToday = false) {
-  if (energy?.fromSelection) return nutritionCopy[language].previewBurn;
-  if (energy?.missingDuration) return nutritionCopy[language].partialBurn;
-  return t(isToday ? "今日估算消耗" : "估算消耗");
-}
-
-// Only a usable intake can be marked complete. Users can always reopen an existing mark.
-export function DailyBalanceStatus({ day, onFoodComplete }: {
-  day: CalendarDayStats; onFoodComplete?: (complete: boolean) => void;
+// Completion is optional for estimates and can be confirmed when the day's food is fully logged.
+export function DailyBalanceStatus({ day, onFoodComplete, showBurnStatus = true }: {
+  day: CalendarDayStats; onFoodComplete?: (complete: boolean) => void; showBurnStatus?: boolean;
 }) {
   const { language } = useLanguage();
   const copy = nutritionCopy[language];
+  const status = intakeStatus(day, language);
   const canComplete = day.kcal !== null && day.uncomputedFood === 0;
-  let status = copy.empty;
-  if (day.foodComplete) status = copy.complete;
-  else if (day.uncomputedFood > 0) status = copy.foodNeedsReview;
-  else if (canComplete) status = onFoodComplete ? copy.incomplete : copy.markInOverview;
+  const needsDuration = showBurnStatus && Boolean(day.energy?.unestimatedWorkouts);
   return <>
-    <div className="inline-actions wrap">
-      <p className="fine" role="status">{status}</p>
-      {onFoodComplete && (day.foodMarked || canComplete) && <Button onClick={() => onFoodComplete(!day.foodMarked)}>
-        {day.foodMarked ? copy.reopen : copy.mark}
-      </Button>}
-    </div>
-    {day.expenditure === null && <a className="text-link" href="#settings">{copy.profile}</a>}
-    {day.foodComplete && day.energy?.fromSelection && <p className="fine">{copy.confirmWorkout}</p>}
+    <p className="fine">{status}{needsDuration && ` · ${energyCopy[language].trainingPartial}`}</p>
+    {onFoodComplete && (day.foodMarked || canComplete) && <details className="energy-breakdown">
+      <summary>{copy.foodReview}</summary>
+      <p className="fine">{copy.optional}</p>
+      <Button variant="quiet" onClick={() => onFoodComplete(!day.foodMarked)}>{day.foodMarked ? copy.reopen : copy.mark}</Button>
+    </details>}
+    {showBurnStatus && day.expenditure === null && <a className="text-link" href="#settings">{copy.profile}</a>}
   </>;
 }
 
 // Explain the same training assumptions on the overview and the calendar.
-export function TrainingEstimateNotes({ energy, target, expanded = false }: {
-  energy: CalendarDayStats["energy"]; target: number; expanded?: boolean;
+export function TrainingEstimateNotes({ day, isToday, expanded = false }: {
+  day: CalendarDayStats; isToday: boolean; expanded?: boolean;
 }) {
   const { language, t } = useLanguage();
+  const { energy, weight, weightDay } = day;
   if (!energy) return null;
-  const balanceAtTarget = energy.total === null || energy.missingDuration > 0 ? null : energy.total - target;
-  const assumed = energy.assumed.map(({ kind, minutes }) => t`${t(ACTIVITY_LABELS[kind])} ${minutes} 分钟`)
-    .join(language === "en" ? ", " : "、");
+  const copy = nutritionCopy[language];
+  const byMode = (detail: WorkoutEnergy, index: number) => <div key={index}>
+    <dt>{t(WORKOUT_LABELS[detail.kind])}{detail.minutes !== null && <> · {t`${detail.minutes} 分钟`}</>}
+      {detail.basis && <small>{copy.basis[detail.basis]}{detail.met && !detail.referenceCode?.startsWith("ACSM") ? ` ${number.format(detail.met)}` : ""}</small>}
+    </dt>
+    <dd>{detail.extraKcal === null ? "—" : `+${whole.format(detail.extraKcal)} kcal`}
+      {detail.grossKcal !== null && <small>{language === "en" ? "Gross" : "运动总消耗"} {whole.format(detail.grossKcal)} kcal</small>}
+    </dd>
+  </div>;
   return <>
-    {(energy.baseline !== null || energy.trainingDetails.length > 0) && <details className="energy-breakdown" open={expanded || undefined}>
-      <summary>{t("消耗明细")}</summary>
+    {(energy.baseline !== null || energy.workoutDetails.length > 0) && <details className="energy-breakdown" open={expanded || undefined}>
+      <summary>{copy.energyBasis}</summary>
       <dl>
-        {energy.baseline !== null && <div><dt>{t("日常消耗")}</dt><dd>{whole.format(energy.baseline)} kcal</dd></div>}
-        {energy.trainingDetails.map(({ kind, minutes, kcal, assumed }) => <div key={kind}>
-          <dt>{t(WORKOUT_LABELS[kind])} · {assumed && <>{t("暂按")} </>}{t`${minutes} 分钟`}</dt>
-          <dd>+{whole.format(kcal)} kcal</dd>
-        </div>)}
+        {energy.baseline !== null && <div><dt>{energy.source === "calibrated" ? copy.calibration : copy.formula}</dt>
+          <dd>{whole.format(energy.baseline)} kcal</dd></div>}
+        {energy.workoutDetails.map(byMode)}
       </dl>
-      {balanceAtTarget !== null && <p className="fine">
-        {t`若吃到日目标 ${whole.format(target)} kcal，${t(`估算${balanceKind(balanceAtTarget)}`)} ${whole.format(Math.abs(balanceAtTarget))} kcal。`}
-      </p>}
+      <p className="fine">{weightDay ? t`${compactDay(weightDay)} 实测` : copy.defaultWeight} · {number.format(weight)} kg</p>
+      {isToday && <p className="fine">{copy.liveNote}</p>}
     </details>}
-    {assumed && <p className="fine">{t`暂无时长，暂按${assumed}估算。`}</p>}
-    {energy.missingDuration > 0 && <p className="fine">{t`${energy.missingDuration} 项训练补填时长后会计入消耗。`}</p>}
   </>;
 }
 
-function Budget({ day, rows, isToday, onFoodComplete }: {
-  day: CalendarDayStats; rows: LogRow<"food">[]; isToday: boolean; onFoodComplete: (complete: boolean) => void;
+function Budget({ day, rows, records, profile, today, onFoodComplete }: {
+  day: CalendarDayStats; rows: LogRow<"food">[]; records: Row[]; profile: Profile; today: string; onFoodComplete: (complete: boolean) => void;
 }) {
   const { language, t } = useLanguage();
   const copy = nutritionCopy[language];
-  const { energy, expenditure, kcal, nutritionTarget: target, shortfall } = day;
+  const copyEnergy = energyCopy[language];
+  const isToday = day.day === today;
+  const { nutritionTarget: target } = day;
   const consumed = day.nutritionIntake;
-  const left = consumed ? target.kcal - consumed.kcal : null;
+  const left = consumed && target ? target.kcal - consumed.kcal : null;
   const overBudget = left !== null && left < 0;
   const estimated = rows.some(({ payload }) => payload.spec?.source === "estimate" || payload.estimatedPortion);
   const range = isToday ? "今日" : "当天";
   const nutritionLabel = t(`${range}营养`);
-  const balanceLabel = shortfall === null ? copy.balance : t(`估算${balanceKind(shortfall)}`);
-  const expenditureLabel = dailyBurnLabel(energy, language, t, isToday);
+  const balance = isToday ? day.accumulatedBalance : historyBalance(day);
+  const balanceLabel = isToday ? copyEnergy.liveBalance : day.shortfall === null ? copyEnergy.estimate : copyEnergy.completeEstimate;
   return <section className="card budget-card" aria-label={nutritionLabel} data-over={overBudget}>
     <CardHead title={nutritionLabel}>{estimated && <span className="fine">{t("含估算")}</span>}</CardHead>
     <dl className="energy-summary">
@@ -212,41 +217,39 @@ function Budget({ day, rows, isToday, onFoodComplete }: {
         {left === null ? <dd className="fine">—</dd> : <dd><strong>{whole.format(Math.abs(left))}</strong><small>kcal</small></dd>}
       </div>
       <div className="energy-primary energy-balance">
-        <dt>{balanceLabel}</dt>
-        {shortfall === null ? <dd className="fine">{copy.pending}</dd> :
-          <dd><strong>{whole.format(Math.abs(shortfall))}</strong><small>kcal</small></dd>}
+        <dt>{balanceLabel}{balance !== null && <> · {t(balanceKind(balance))}</>}</dt>
+        {balance === null ? <dd className="fine">{copyEnergy.noComparison}</dd> :
+          <dd><strong>{whole.format(Math.abs(balance))}</strong><small>kcal</small></dd>}
       </div>
     </dl>
-    <dl className="energy-measures">
-      <div><dt>{t("已记摄入")}</dt><dd>{kcal === null ? "—" : <>{whole.format(kcal)} <small>kcal</small></>}</dd></div>
-      <div><dt>{t("日目标")}</dt><dd aria-label={t("热量目标")}>{whole.format(target.kcal)}</dd></div>
-      <div><dt>{expenditureLabel}</dt><dd>{expenditure === null ? "—" : <>{whole.format(expenditure)} <small>kcal</small></>}</dd></div>
-    </dl>
-    {consumed && <progress className="energy-progress" max={target.kcal || 1} value={Math.min(target.kcal || 1, consumed.kcal)}
+    <EnergyMeasures day={day} isToday={isToday}/>
+    {consumed && target && <progress className="energy-progress" max={target.kcal || 1} value={Math.min(target.kcal || 1, consumed.kcal)}
       aria-label={t(`${range}热量进度`)}/>}
     <div className="energy-notes">
       <DailyBalanceStatus day={day} onFoodComplete={onFoodComplete}/>
-      {(day.targetSaved || !isToday) && <p className="fine">{day.targetSaved ? copy.savedTarget : copy.currentTarget}</p>}
-      <TrainingEstimateNotes energy={energy} target={target.kcal}/>
+      {!isToday && target && <p className="fine">{day.targetSaved ? copy.savedTarget : copy.currentTarget}</p>}
     </div>
     <div className="macros">{MACROS.map((macro) => {
-      const delta = consumed ? target[macro] - consumed[macro] : null;
+      const goal = target?.[macro] ?? (macro === "carbs" ? null : profile[macro]);
+      const delta = consumed && goal !== null ? goal - consumed[macro] : null;
       return <div className={`macro ${macro}`} key={macro}>
         <div className="macro-title"><span/>{t(NUTRIENT_LABEL[macro])}</div>
-        <p><strong>{consumed ? number.format(consumed[macro]) : "—"}</strong><span> / {number.format(target[macro])} g</span></p>
-        {consumed && <progress max={target[macro] || 1} value={Math.min(target[macro] || 1, consumed[macro])}
+        <p><strong>{consumed ? number.format(consumed[macro]) : "—"}</strong><span>{goal === null ? " g" : ` / ${number.format(goal)} g`}</span></p>
+        {consumed && goal !== null && <progress max={goal || 1} value={Math.min(goal || 1, consumed[macro])}
           aria-label={isToday ? t`今日${t(NUTRIENT_LABEL[macro])}进度` : t`当天${t(NUTRIENT_LABEL[macro])}进度`}/>}
         {delta !== null && <small>{delta < -0.05 ? t("超出") : t("剩余")} {number.format(Math.abs(delta))} g</small>}
       </div>;
     })}</div>
+    {isToday && <IntakeSuggestion day={day}/>}
+    <BalanceAverages rows={records} profile={profile} day={day.day} today={today}/>
   </section>;
 }
 
-export function Dashboard({ today, profile, dayStats, manualActivity, foods, workouts, weights, onActivity, onFood,
+export function Dashboard({ today, profile, dayStats, records, foods, workouts, weights, onFood,
   onWeight, onFoodComplete, onFoodEdit, onFoodDelete, onWorkoutEdit, onWorkoutDelete }: {
-  today: string; profile: Profile; dayStats: CalendarDayStats; manualActivity: boolean;
+  today: string; profile: Profile; dayStats: CalendarDayStats; records: Row[];
   foods: LogRow<"food">[]; workouts: LogRow<"workout">[]; weights: LogRow<"weight">[];
-  onActivity: (activity: Activity | null) => void; onFood: () => void; onWeight: () => void; onFoodComplete: (complete: boolean) => void;
+  onFood: () => void; onWeight: () => void; onFoodComplete: (complete: boolean) => void;
   onFoodEdit: (row: LogRow<"food">) => void; onFoodDelete: (row: LogRow<"food">) => void;
   onWorkoutEdit: (row: LogRow<"workout">) => void; onWorkoutDelete: (row: LogRow<"workout">) => void;
 }) {
@@ -259,12 +262,12 @@ export function Dashboard({ today, profile, dayStats, manualActivity, foods, wor
   const dailyWorkouts = workouts.filter(({ payload }) => payload.day === day).sort((a, b) => b.payload.time - a.payload.time);
   const showWeight = isToday || Boolean(stats.latest);
   const copy = nutritionCopy[language];
-  const activityNote = dayStats.targetSaved ? (isToday ? copy.savedTodayActivity : copy.savedPastActivity) :
-    t(isToday ? "活动选择影响摄入目标和预估，已记训练始终计入消耗。" : "活动选择影响当天摄入目标。训练消耗按已记录的训练估算。");
+  const { energy } = dayStats;
+  const en = language === "en";
 
   return <div className="dashboard-grid">
     <div className="dashboard-column">
-      <Budget day={dayStats} rows={dailyFoods} isToday={isToday} onFoodComplete={onFoodComplete}/>
+      <Budget day={dayStats} rows={dailyFoods} records={records} profile={profile} today={today} onFoodComplete={onFoodComplete}/>
       <section className="card meals-card">
         <CardHead title={t(isToday ? "今日饮食" : "当天饮食")} icon="food"><a className="text-link" href="#food">{t("饮食历史")}</a></CardHead>
         {dailyFoods.length ? <FoodList rows={dailyFoods} onEdit={onFoodEdit} onDelete={onFoodDelete}/> :
@@ -273,15 +276,18 @@ export function Dashboard({ today, profile, dayStats, manualActivity, foods, wor
       </section>
     </div>
     <div className="dashboard-column">
-      <section className="card activity-card">
-        <CardHead title={t(isToday ? "今天的活动" : "当天活动")} icon="pulse"/>
-        <div className="activity-grid">{ACTIVITIES.map((value) => <button key={value} type="button" className="activity-option"
-          aria-pressed={value === dayStats.activity} onClick={() => onActivity(value)}>
-          <Icon name={activityIcons[value]} size={19}/><span>{t(ACTIVITY_LABELS[value])}</span>
-          <small>{whole.format(profile.calories[value])} kcal</small>
-        </button>)}</div>
-        <p className="activity-note">{activityNote}</p>
-        {manualActivity && <button type="button" className="text-link" onClick={() => onActivity(null)}>{t("改为跟随训练记录")}</button>}
+      <section className="card today-workouts">
+        <CardHead title={isToday ? (en ? "Training & energy today" : "今日训练与消耗") : (en ? "Training & energy" : "当天训练与消耗")}
+          icon="lift"><a className="text-link" href="#training">{t("训练记录")}</a></CardHead>
+        <dl className="energy-measures workout-energy-totals">
+          <div><dt>{energy?.source === "calibrated" ? copy.calibration : copy.formula}</dt>
+            <dd>{energy?.baseline == null ? "—" : <>{whole.format(energy.baseline)} <small>kcal</small></>}</dd></div>
+          <div><dt>{copy.addedEnergy}</dt><dd>{energy && (!energy.unestimatedWorkouts || energy.workoutDetails.some(({ extraKcal }) => extraKcal !== null)) ?
+            <>{whole.format(energy.training)} <small>kcal</small></> : "—"}</dd></div>
+        </dl>
+        {dailyWorkouts.length ? <WorkoutList rows={dailyWorkouts} energyWeight={dayStats.weight} onEdit={onWorkoutEdit} onDelete={onWorkoutDelete}/> :
+          <p className="muted inner-text">{copy.trainingEmpty}</p>}
+        <TrainingEstimateNotes day={dayStats} isToday={isToday}/>
       </section>
       <section className="card weight-card">
         <CardHead title={t("体重趋势")} icon="scale"><button type="button" className="text-link" onClick={onWeight}>{t("记录体重")}</button></CardHead>
@@ -295,11 +301,6 @@ export function Dashboard({ today, profile, dayStats, manualActivity, foods, wor
           <span>{stats.recent ? t`7 日均重 ${number.format(stats.recent.kg)} kg` : t`目标 ${number.format(profile.goalWeight)} kg`}</span>
           <a className="text-link" href="#progress">{t("查看进度")}</a>
         </div>
-      </section>
-      <section className="card today-workouts">
-        <CardHead title={t(isToday ? "今日训练" : "当天训练")} icon="lift"><a className="text-link" href="#training">{t("训练记录")}</a></CardHead>
-        {dailyWorkouts.length ? <WorkoutList rows={dailyWorkouts} onEdit={onWorkoutEdit} onDelete={onWorkoutDelete}/> :
-          <p className="muted inner-text">{t(isToday ? "今天还没有训练记录。" : "当天没有训练记录。")}</p>}
       </section>
     </div>
   </div>;

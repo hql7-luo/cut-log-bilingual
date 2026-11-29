@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isDay, shiftDay, todayLA, weekStart } from "../src/lib/dates.ts";
-import { DEFAULT_PROFILE, activityFor, dailyTarget, energyEstimate, recordsOf } from "../src/lib/model.ts";
+import { DEFAULT_PROFILE, dailyTarget, energyEstimate, recordsOf } from "../src/lib/model.ts";
 import { CATALOG } from "../src/lib/catalog.ts";
-import { foodTotals, nutrition, round } from "../src/lib/nutrition.ts";
+import { foodTotals, nutrition, round, withNutritionTotals } from "../src/lib/nutrition.ts";
 import { inferDay, parseLocal } from "../src/lib/parse-food.ts";
 import { trend, trendReview, weeklyWorkouts } from "../src/lib/trends.ts";
 import { applyChanges, emptySnapshot, mergeRemote, visibleRows } from "../src/lib/persistence.ts";
@@ -12,6 +12,8 @@ import { normalizeAgentBatch, normalizeAgentFood, agentRevision } from "../src/l
 import { usdaResult } from "../src/server/usda.ts";
 import { parseProviderItems } from "../src/server/ai-output.ts";
 import { calendarPeriod, calendarStats, shiftMonth } from "../src/lib/calendar.ts";
+import { calibrateTdee } from "../src/lib/calibration.ts";
+import { activeCalibration, deficitGoal, estimateDayEnergy, estimateWorkoutEnergy, suggestedIntake, validDeficit } from "../src/lib/energy.ts";
 
 test("LA midnight, DST and Monday-based weeks use calendar dates", () => {
   assert.equal(todayLA(new Date("2026-11-23T07:59:00Z")), "2026-11-22");
@@ -21,12 +23,11 @@ test("LA midnight, DST and Monday-based weeks use calendar dates", () => {
   assert.equal(isDay("2026-02-30"), false);
 });
 
-test("budgets stay fixed by activity and BMR waits for user-entered age", () => {
+test("baseline waits for an adult profile and old target snapshots can still be read", () => {
   assert.equal(energyEstimate(DEFAULT_PROFILE), null);
-  assert.equal(energyEstimate({ ...DEFAULT_PROFILE, age: 25 }).bmr, 1724);
-  assert.deepEqual(dailyTarget(DEFAULT_PROFILE, "strength"), nutrition(2050, 140, 237.5, 60));
-  assert.equal(activityFor([{ kind: "strength" }, { kind: "basketball" }, { kind: "basketball" }]), "both");
-  assert.equal(activityFor([{ kind: "incline" }]), "rest");
+  assert.equal(energyEstimate({ ...DEFAULT_PROFILE, height: 173, weight: 78, age: 25, sex: "male" }).bmr, 1741);
+  assert.deepEqual(dailyTarget({ ...DEFAULT_PROFILE, protein: 160, fat: 65, calories: { strength: 2100 } }, "strength"),
+    nutrition(2100, 160, 218.75, 65));
 });
 
 // A single daily marker stores the budget used when the food log was completed.
@@ -43,7 +44,7 @@ test("calendar totals distinguish logged, marked and comparable dates", () => {
   const second = "2026-01-07";
   const before = "2026-01-05";
   const future = "2026-01-09";
-  const profile = { ...DEFAULT_PROFILE, age: 25 };
+  const profile = { ...DEFAULT_PROFILE, age: 25, height: 173, sex: "male" };
   const savedTarget = nutrition(2030, 145, 205, 70);
   const entry = (id, day, qty) => ({
     id, kind: "food", payload: { ...parseLocal(`${qty}g 米饭`)[0], day, meal: "lunch", time: 1 },
@@ -56,16 +57,16 @@ test("calendar totals distinguish logged, marked and comparable dates", () => {
     { id: first, kind: "activity", payload: { day: first, activity: "basketball" } },
     markFoodDay(first, dailyTarget(profile, "basketball")), markFoodDay(second, savedTarget), markFoodDay(future, savedTarget),
   ];
-  const stats = calendarStats(rows, profile, before, "2026-01-11", second);
+  const stats = calendarStats(rows, profile, before, "2026-01-11", shiftDay(second, 1));
   assert.equal(stats.recorded, 2);
-  assert.equal(stats.elapsed, 3);
+  assert.equal(stats.elapsed, 4);
   assert.equal(stats.marked, 2);
   assert.equal(stats.comparable, 1);
   assert.equal(stats.overTarget, 1);
   assert.equal(stats.target, profile.calories.basketball + savedTarget.kcal);
   assert.equal(stats.consumed, 2860);
   assert.equal(stats.expenditure, energyEstimate({ ...profile, weight: 76, level: "low" }).tdee);
-  assert.equal(stats.missingDuration, 1);
+  assert.equal(stats.unestimatedWorkouts, 1);
   assert.equal(stats.shortfall, stats.expenditure - 2600);
   const [empty, missingDuration, complete] = stats.days;
   assert.equal(empty.kcal, null);
@@ -80,10 +81,10 @@ test("calendar totals distinguish logged, marked and comparable dates", () => {
   assert.equal(weeklyWorkouts([rows[5].payload], second).muscles.chest.size, 1);
 });
 
-test("partial, invalid and emptied food logs never produce a daily deficit", () => {
+test("historical estimates distinguish unconfirmed food from comparable complete days", () => {
   const day = "2026-11-22";
   const today = "2026-11-23";
-  const profile = { ...DEFAULT_PROFILE, age: 25 };
+  const profile = { ...DEFAULT_PROFILE, age: 25, height: 173, weight: 78, sex: "male", deficitLower: 300, deficitUpper: 500 };
   const target = nutrition(2100, 150, 240, 60);
   const rice = { kind: "food", id: "rice", payload: { ...parseLocal("200g 米饭")[0], day, meal: "lunch", time: 1 } };
   const invalid = { kind: "food", id: "unknown", payload: { ...rice.payload, spec: null } };
@@ -94,7 +95,11 @@ test("partial, invalid and emptied food logs never produce a daily deficit", () 
   assert.equal(partial.days[0].kcal, 260);
   assert.equal(partial.days[0].foodComplete, false);
   assert.equal(partial.days[0].targetSaved, false);
-  assert.deepEqual(partial.days[0].nutritionTarget, dailyTarget(profile, "rest"));
+  assert.equal(partial.days[0].nutritionTarget.kcal, partial.days[0].expenditure - 300);
+  assert.equal(partial.days[0].estimatedBalance, partial.days[0].expenditure - 260);
+  assert.equal(partial.estimated, 1);
+  assert.equal(partial.estimatedIncomplete, 1);
+  assert.equal(partial.estimatedShortfall, partial.days[0].estimatedBalance);
   assert.equal(partial.days[0].shortfall, null);
   assert.equal(partial.shortfall, null);
   assert.equal(partial.expenditure, null);
@@ -117,12 +122,18 @@ test("partial, invalid and emptied food logs never produce a daily deficit", () 
   assert.equal(empty.foodMarked, true);
   assert.equal(empty.foodComplete, false);
   assert.equal(empty.kcal, null);
+  assert.equal(empty.estimatedBalance, null);
   assert.equal(empty.shortfall, null);
+  const water = { ...rice, payload: { ...withNutritionTotals({ ...rice.payload, name: "水" }, nutrition(0, 0, 0, 0)), day, meal: "lunch", time: 1 } };
+  const zero = stats([water, marked]);
+  assert.equal(zero.recorded, 1);
+  assert.equal(zero.days[0].kcal, 0);
+  assert.equal(zero.days[0].estimatedBalance, zero.days[0].expenditure);
 
   const reopened = stats([rice, { ...marked, payload: null }]).days[0];
   assert.equal(reopened.foodMarked, false);
   assert.equal(reopened.targetSaved, false);
-  assert.deepEqual(reopened.nutritionTarget, dailyTarget(profile, "rest"));
+  assert.deepEqual(reopened.nutritionTarget, partial.days[0].nutritionTarget);
   assert.equal(reopened.shortfall, null);
 });
 
@@ -130,7 +141,7 @@ test("calendar distinguishes a long basketball and lifting day from lifting with
   const longDay = "2026-11-22";
   const shortDay = "2026-11-23";
   const future = "2026-11-24";
-  const profile = { ...DEFAULT_PROFILE, age: 25, weight: 80, level: "high" };
+  const profile = { ...DEFAULT_PROFILE, age: 25, height: 173, sex: "male", weight: 80, level: "high" };
   const workout = (kind, day, minutes) => ({ kind: "workout", id: `${day}-${kind}`, payload: { day, kind, minutes, exercises: [] } });
   const rows = [workout("strength", longDay, 60), workout("basketball", longDay, 150),
     workout("strength", shortDay, 60), workout("incline", shortDay, 15), workout("other", shortDay, null),
@@ -140,65 +151,169 @@ test("calendar distinguishes a long basketball and lifting day from lifting with
   ];
   const stats = calendarStats(rows, profile, longDay, future, shortDay);
   const [long, short, next] = stats.days;
-  assert.equal(long.energy.baseline, 2129);
-  assert.equal(short.energy.baseline, 2129);
+  assert.equal(long.energy.baseline, 2114);
+  assert.equal(short.energy.baseline, 2114);
   assert.equal(long.energy.training, 1260);
   assert.equal(short.energy.training, 300);
-  assert.equal(long.expenditure, 3389);
-  assert.equal(short.expenditure, 2429);
-  assert.equal(long.shortfall, 1309);
+  assert.equal(long.expenditure, 3374);
+  assert.equal(short.expenditure, 2414);
+  assert.equal(long.shortfall, 1294);
   assert.equal(short.shortfall, null);
-  assert.equal(short.energy.missingDuration, 1);
+  assert.equal(short.energy.unestimatedWorkouts, 1);
   assert.equal(next.expenditure, null);
   assert.equal(stats.expenditure, long.expenditure);
-  assert.equal(stats.missingDuration, 0);
+  assert.equal(stats.unestimatedWorkouts, 0);
   assert.equal(calendarStats(rows, { ...profile, age: null }, longDay, longDay, shortDay).days[0].energy.training, 1260);
 });
 
-test("today's planned activity never hides logged training and fills only missing durations", () => {
+test("legacy activity choices add no burn and workouts use the weight available on their date", () => {
   const day = "2026-11-23";
   const tomorrow = "2026-11-24";
-  const profile = { ...DEFAULT_PROFILE, age: 25, weight: 80 };
+  const profile = { ...DEFAULT_PROFILE, age: 25, height: 173, sex: "male", weight: 80 };
   const workout = (id, kind, minutes) => ({ kind: "workout", id, payload: { day, kind, minutes, exercises: [] } });
   const food = { kind: "food", id: "lunch", payload: { ...parseLocal("200g 米饭")[0], day, meal: "lunch", time: 1 } };
   const workoutRows = [workout("strength-a", "strength", 35), workout("strength-b", "strength", 25),
     workout("bike", "other", 25), workout("unmeasured-cardio", "incline", null), workout("unmeasured-ball", "basketball", null)];
   const choice = (activity, logs = workoutRows, today = day) => calendarStats([
-    ...logs, food, { kind: "activity", id: day, payload: { day, activity } }, markFoodDay(day, dailyTarget(profile, activity)),
+    ...logs, food, markFoodDay(day, dailyTarget(profile, activity)),
+    { kind: "activity", id: day, payload: { day, activity } },
   ], profile, day, day, today).days[0];
-
-  const rest = choice("rest");
-  const strength = choice("strength");
-  const basketball = choice("basketball");
-  const both = choice("both");
-  assert.deepEqual([rest, strength, basketball, both].map(({ expenditure }) => expenditure), [2444, 2444, 2864, 2864]);
-  assert.deepEqual([rest, strength, basketball, both].map(({ shortfall }) => shortfall), [null, null, null, null]);
-  assert.deepEqual(strength.energy.assumed, []);
-  assert.deepEqual(both.energy.assumed, [{ kind: "basketball", minutes: 60 }]);
-  assert.equal(both.energy.missingDuration, 1);
+  const views = ["rest", "strength", "basketball", "both"].map((activity) => choice(activity));
+  assert.deepEqual(views.map(({ expenditure }) => expenditure), [2377, 2377, 2377, 2377]);
+  assert.deepEqual(views.map(({ target }) => target), [1777, 1777, 1777, 1777]);
+  assert.ok(views.every(({ shortfall, energy }) => shortfall === null && energy.unestimatedWorkouts === 2));
   const planOnly = choice("strength", []);
-  assert.deepEqual(planOnly.energy.assumed, [{ kind: "strength", minutes: 50 }]);
-  assert.equal(planOnly.energy.missingDuration, 0);
+  assert.equal(planOnly.expenditure, planOnly.energy.baseline);
+  assert.equal(planOnly.energy.workoutDetails.length, 0);
+  assert.equal(planOnly.energy.unestimatedWorkouts, 0);
   assert.equal(planOnly.foodComplete, true);
   assert.equal(planOnly.shortfall, null);
 
-  const twoHours = choice("rest", [workout("game", "basketball", 120)]);
-  assert.deepEqual(twoHours.energy.trainingDetails, [{ kind: "basketball", minutes: 120, kcal: 840, assumed: false }]);
-  assert.equal(twoHours.expenditure, 2969);
-  assert.equal(twoHours.shortfall, 2709);
-  assert.equal(twoHours.target, profile.calories.rest);
-  assert.equal(choice("basketball", [workout("game", "basketball", 120)]).expenditure, twoHours.expenditure);
-
-  const recorded = [...workoutRows.filter(({ id }) => id !== "unmeasured-ball"), workout("timed-ball", "basketball", 150)];
-  assert.equal(choice("both", recorded).energy.training, 1365);
-  assert.deepEqual(choice("both", recorded).energy.assumed, []);
-  const past = choice("basketball", recorded, tomorrow);
-  assert.equal(past.energy.training, 1365);
-  assert.equal(past.energy.fromSelection, false);
+  const ball = workout("game", "basketball", 120);
+  const twoHours = choice("rest", [ball]);
+  assert.equal(twoHours.energy.workoutDetails[0].extraKcal, 840);
+  assert.equal(twoHours.expenditure, 2954);
+  assert.equal(twoHours.projectedBalance, 2694);
+  assert.equal(twoHours.target, 2354);
+  const past = choice("basketball", [ball], tomorrow);
   assert.equal(past.target, profile.calories.basketball);
-  const automatic = calendarStats(recorded, profile, day, day, day).days[0];
-  assert.equal(automatic.energy.training, 1365);
-  assert.equal(automatic.energy.fromSelection, false);
+  assert.equal(past.shortfall, 2694);
+
+  const priorDay = shiftDay(day, -4);
+  const weight = (date, kg) => ({ kind: "weight", id: date, payload: { day: date, kg } });
+  const measured = calendarStats([ball, weight(priorDay, 76), weight(tomorrow, 82)], profile, day, day, tomorrow).days[0];
+  assert.equal(measured.weight, 76);
+  assert.equal(measured.weightDay, priorDay);
+  assert.equal(measured.energy.training, 798);
+});
+
+test("exercise method accounts for duration, pace, grade and reference-only device calories", () => {
+  const base = { day: "2026-11-23", minutes: 30, exercises: [] };
+  const run = estimateWorkoutEnergy({ ...base, kind: "running", distanceKm: 5 }, 80);
+  assert.equal(run.met, 9.3);
+  assert.equal(run.basis, "pace");
+  assert.ok(Math.abs(run.extraKcal - 348.6) < 1e-9);
+  const incline = estimateWorkoutEnergy({ ...base, kind: "incline", speedKph: 4.5, gradePercent: 6 }, 80);
+  assert.equal(incline.basis, "treadmill");
+  assert.equal(incline.referenceCode, "ACSM walk");
+  assert.ok(Math.abs(incline.extraKcal - 187.2) < 1e-9);
+  assert.ok(Math.abs(incline.grossKcal - incline.extraKcal - 42) < 1e-9);
+  const bike = { ...base, kind: "cycling", speedKph: 18, deviceCalories: { kcal: 750, source: "Test display", kind: "total" } };
+  assert.equal(estimateWorkoutEnergy(bike, 80).met, 6.8);
+  assert.ok(estimateWorkoutEnergy(bike, 80).extraKcal < 250);
+  assert.equal(estimateWorkoutEnergy({ ...bike, activeCaloriesOverride: 0 }, 80).extraKcal, 0);
+  assert.equal(estimateWorkoutEnergy({ ...bike, minutes: null, activeCaloriesOverride: 125 }, 80).grossKcal, null);
+  assert.equal(estimateWorkoutEnergy({ ...bike, minutes: null }, 80).extraKcal, null);
+  assert.equal(estimateWorkoutEnergy({ ...base, kind: "walking" }, 80).basis, "default");
+});
+
+test("live balance accrues over the LA day, using logged rather than planned exercise", () => {
+  const profile = { ...DEFAULT_PROFILE, age: 25, height: 173, sex: "male", weight: 80 };
+  // These dates have 23 and 25 hours, respectively, with different midnight offsets.
+  for (const [day, midpoint] of [["2026-03-08", "2026-03-08T19:30:00Z"], ["2026-11-01", "2026-11-01T19:30:00Z"]]) {
+    const rows = [
+      { kind: "food", id: "lunch", payload: { ...parseLocal("200g 米饭")[0], day, meal: "lunch", time: 1 } },
+      { kind: "workout", id: "lift", payload: { day, kind: "strength", minutes: 60, exercises: [] } },
+      { kind: "activity", id: day, payload: { day, activity: "both" } },
+    ];
+    const [live] = calendarStats(rows, profile, day, day, day, new Date(midpoint)).days;
+    assert.equal(live.energy.baseline, 2114);
+    assert.equal(live.energy.loggedTraining, 210);
+    assert.equal(live.accumulatedBurn, 1267);
+    assert.equal(live.accumulatedBalance, 1007);
+    assert.equal(live.projectedBalance, 2064);
+    const empty = calendarStats(rows.slice(1), profile, day, day, day, new Date(midpoint)).days[0];
+    assert.equal(empty.accumulatedBurn, live.accumulatedBurn);
+    assert.equal(empty.accumulatedBalance, null);
+    assert.equal(empty.projectedBalance, null);
+  }
+});
+
+test("suggested intake follows the editable deficit range and respects existing macro targets", () => {
+  const oldProfile = { ...DEFAULT_PROFILE, sex: "male", protein: 160, fat: 65 };
+  delete oldProfile.deficitLower;
+  delete oldProfile.deficitUpper;
+  assert.deepEqual(deficitGoal(oldProfile), { min: 600, max: 750 });
+  assert.equal(validDeficit(750, 600), false);
+  assert.equal(validDeficit(500.25, 600), false);
+  assert.deepEqual(suggestedIntake(oldProfile, 2400), { min: 1650, max: 1800 });
+  assert.deepEqual(suggestedIntake({ ...oldProfile, deficitLower: 400, deficitUpper: 500 }, 2400), { min: 1900, max: 2000 });
+  assert.deepEqual(suggestedIntake(oldProfile, 2150), { min: 1500, max: 1550 });
+  assert.equal(suggestedIntake(oldProfile, 1900), null);
+  assert.equal(suggestedIntake({ ...oldProfile, age: 17 }, 2600), null);
+  assert.equal(suggestedIntake(oldProfile, 1800), null);
+  assert.equal(suggestedIntake({ ...oldProfile, fat: 200 }, 2500), null);
+});
+
+test("calibration checks complete food, distributed recent weights, and recorded workout duration", () => {
+  const today = "2026-11-29";
+  const profile = { ...DEFAULT_PROFILE, age: 25, weight: 80 };
+  const target = dailyTarget(profile, "rest");
+  const rice = parseLocal("1500g 米饭")[0];
+  const rows = [];
+  for (let index = 0; index < 30; index++) {
+    const day = shiftDay(today, index - 30);
+    rows.push({ kind: "food", id: day, payload: { ...rice, day, meal: "lunch", time: 1 } }, markFoodDay(day, target),
+      { kind: "weight", id: day, cursor: 2, payload: { day, kg: 80 - index * 0.08 } });
+  }
+  const start = shiftDay(today, -30);
+  const last = shiftDay(today, -1);
+  const workout = { kind: "workout", id: "basketball", payload: { day: last, kind: "basketball", minutes: 60, exercises: [] } };
+  const sample = { kind: "workout", id: "demo", sample: true, payload: { ...workout.payload, minutes: null } };
+  const duplicate = { kind: "weight", id: "old", cursor: 1, payload: { day: last, kg: 90 } };
+  const todayFood = { kind: "food", id: today, payload: { ...rice, day: today, meal: "lunch", time: 1 } };
+  const complete = [...rows, workout, sample, duplicate, todayFood, markFoodDay(today, target)];
+  for (const days of [14, 30]) {
+    const result = calibrateTdee(complete, profile, today, days);
+    assert.equal(result.completeFoodDays, days);
+    assert.equal(result.weightDays, days);
+    assert.equal(result.averageIntake, 1950);
+    assert.ok(Math.abs(result.weightChangeKgPerWeek + 0.56) < 1e-8);
+    assert.equal(result.estimatedTdee, 2566);
+    assert.equal(result.missingTrainingDays, 0);
+    assert.deepEqual(result.suggestion, { tdee: 2566, baseline: Math.round(2566 - result.averageTraining) });
+  }
+  assert.equal(calibrateTdee(complete.filter(({ kind }) => kind !== "food_day"), profile, today, 30).reason, "food-coverage");
+  assert.equal(calibrateTdee(complete.filter(({ kind, payload }) => kind !== "weight" || payload.day >= shiftDay(start, 15)),
+    profile, today, 30).reason, "weight-coverage");
+  const untimed = { ...workout, payload: { ...workout.payload, minutes: null } };
+  const blocked = calibrateTdee([...complete.filter(({ id }) => id !== workout.id), untimed], profile, today, 14);
+  assert.equal(blocked.reason, "workout-coverage");
+  assert.equal(blocked.estimatedTdee, 2566);
+  assert.equal(blocked.suggestion, null);
+  assert.equal(profile.energyCalibrations, undefined);
+});
+
+test("later confirmed baselines preserve earlier estimates", () => {
+  const profile = { ...DEFAULT_PROFILE, age: 25, energyCalibrations: [
+    { fromDay: "2026-11-23", days: 30, baseline: 2300, tdee: 2500 },
+    { fromDay: "2026-11-17", days: 14, baseline: 2150, tdee: 2400 },
+  ] };
+  assert.equal(activeCalibration(profile, "2026-11-16"), undefined);
+  assert.equal(estimateDayEnergy(profile, [], "2026-11-16").source, "formula");
+  assert.equal(estimateDayEnergy(profile, [], "2026-11-17").total, 2150);
+  assert.equal(estimateDayEnergy(profile, [], "2026-11-23").total, 2300);
+  assert.equal(estimateDayEnergy(profile, [], "2026-11-29").source, "calibrated");
 });
 
 test("local Chinese examples resolve known references and keep restaurant ranges", () => {
@@ -288,6 +403,7 @@ test("USDA mapping rejects incomplete results, and the model can only supply par
 
 test("training counts distinct days and 14-day reviews require two comparable weekly changes", () => {
   const today = "2026-11-22";
+  const originalBudget = DEFAULT_PROFILE.calories.rest;
   const workouts = [{ day: "2026-11-16", kind: "strength", exercises: [{ muscle: "legs" }] },
     { day: "2026-11-16", kind: "strength", exercises: [{ muscle: "legs" }] },
     { day: "2026-11-17", kind: "basketball", exercises: [] }];
@@ -302,7 +418,7 @@ test("training counts distinct days and 14-day reviews require two comparable we
   assert.equal(trendReview(days(28, "2026-10-26", 0.13), today, DEFAULT_PROFILE).adjustment, 125);
   assert.equal(trendReview(days(28, "2026-10-26", 0.01), today, { ...DEFAULT_PROFILE, handledReview: today }).adjustment, 0);
   assert.equal(round(trend(days(28, "2026-10-26", 0.07), today, DEFAULT_PROFILE).rate, 2), 0.49);
-  assert.equal(DEFAULT_PROFILE.calories.rest, 1900);
+  assert.equal(DEFAULT_PROFILE.calories.rest, originalBudget);
 });
 
 test("browser writes, reversals, CSV guarding, and independent remote records", () => {

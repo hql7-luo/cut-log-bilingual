@@ -99,6 +99,48 @@ test("workout creation accepts a muscle-only summary and preserves a retry key",
   });
 });
 
+test("workout creation validates measurements and keeps device calories separate from overrides", async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    const call = JSON.parse(options.body);
+    calls.push(call);
+    const { date, kind, minutes, device_calories, active_calories_override } = call.p_document;
+    return Response.json({ status: 201, id: "incline-a", revision: 1, date, kind, minutes, device_calories, active_calories_override });
+  });
+  const post = (body, headers = agentHeaders) => workoutApi.POST(new Request("https://tracker.test/api/v1/workouts", {
+    method: "POST", headers, body: JSON.stringify(body),
+  }));
+  const device = { kcal: 265, source: " Treadmill ", kind: "unknown" };
+  const incline = { date, kind: "incline", minutes: 30, intensity: "moderate", speed_kph: 5.5251,
+    grade_percent: 10, distance_km: 2.76, activity_name: " Hill walk ", device_calories: device };
+  for (const invalid of [
+    { intensity: "high" }, { speed_kph: 0 }, { speed_kph: 50.1 }, { speed_kph: "5" }, { grade_percent: -31 },
+    { grade_percent: 41 }, { distance_km: 0 }, { distance_km: 301 }, { active_calories_override: -1 },
+    { active_calories_override: 5001 }, { activity_name: " " }, { activity_name: "a".repeat(101) },
+    { device_calories: { ...device, kcal: 5001 } }, { device_calories: { ...device, source: "" } },
+    { device_calories: { ...device, kind: "net" } }, { device_calories: { kcal: 100 } },
+    { device_calories: { ...device, timestamp: 100 } }, { date: "2999-01-01" },
+  ]) {
+    assert.equal((await post({ ...incline, ...invalid })).status, 400, JSON.stringify(invalid));
+  }
+  assert.equal((await post(incline, { ...agentHeaders, Authorization: `Bearer records_${"a".repeat(43)}` })).status, 401);
+  assert.equal(calls.length, 0);
+
+  const logged = await post({ ...incline, active_calories_override: null });
+  assert.equal(logged.status, 201);
+  assert.deepEqual(calls[0].p_document, { ...incline, activity_name: "Hill walk",
+    device_calories: { ...device, source: "Treadmill" }, muscles: [], exercises: [], note: "" });
+  const receipt = await logged.json();
+  assert.deepEqual(receipt.device_calories, calls[0].p_document.device_calories);
+  assert.equal(receipt.active_calories_override, undefined);
+  assert.equal(receipt.minutes, 30);
+
+  const override = await post({ date, kind: "running", minutes: 20, active_calories_override: 0 },
+    { ...agentHeaders, "Idempotency-Key": "workout-override-test-01" });
+  assert.equal((await override.json()).active_calories_override, 0);
+  assert.equal(calls[1].p_document.device_calories, undefined);
+});
+
 test("text, photo and USDA require an authenticated permitted account, and keep provider keys on the server", async (t) => {
   const jwt = "Bearer " + "a".repeat(45);
   const calls = [];

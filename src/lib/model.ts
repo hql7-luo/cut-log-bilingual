@@ -1,3 +1,5 @@
+import type { TrainingCycleSettings } from "./training-cycle.ts";
+
 // Shared records and configurable targets.
 export const ACTIVITIES = ["rest", "strength", "basketball", "both"] as const;
 export type Activity = typeof ACTIVITIES[number];
@@ -17,10 +19,11 @@ export const MUSCLE_LABELS: Record<Muscle, string> = {
   chest: "胸", back: "背", shoulders: "肩", legs: "腿", arms: "手臂", core: "核心",
 };
 
-export const WORKOUT_KINDS = ["strength", "basketball", "incline", "treadmill", "other"] as const;
+export const WORKOUT_KINDS = ["strength", "basketball", "running", "incline", "cycling", "walking", "treadmill", "other"] as const;
 export type WorkoutKind = typeof WORKOUT_KINDS[number];
 export const WORKOUT_LABELS: Record<WorkoutKind, string> = {
-  strength: "力量训练", basketball: "篮球", incline: "跑步机爬坡", treadmill: "跑步机", other: "其他有氧",
+  strength: "力量训练", basketball: "篮球", running: "跑步", incline: "跑步机爬坡", cycling: "骑车",
+  walking: "步行", treadmill: "跑步机", other: "其他有氧",
 };
 
 export const ACTIVITY_LEVELS = {
@@ -95,6 +98,22 @@ export type Exercise = {
   sets: number;
   reps: number;
 };
+export type WorkoutIntensity = "light" | "moderate" | "vigorous";
+export type DeviceCalories = { kcal: number; source: string; kind: "active" | "total" | "unknown" };
+export const WORKOUT_MEASUREMENT_LIMITS = {
+  speedKph: 50, gradePercent: { min: -30, max: 40 }, distanceKm: 300, kcal: 5000, textLength: 100,
+} as const;
+
+// Observations and a separately confirmed active-calorie correction belong to the same workout.
+export type WorkoutMeasurements = {
+  intensity?: WorkoutIntensity;
+  speedKph?: number;
+  gradePercent?: number;
+  distanceKm?: number;
+  deviceCalories?: DeviceCalories;
+  activeCaloriesOverride?: number;
+  activityName?: string;
+};
 export type Workout = {
   day: string;
   kind: WorkoutKind;
@@ -104,14 +123,19 @@ export type Workout = {
   minutes: number | null;
   note: string;
   time: number;
-};
-export type WorkoutPreset = Pick<Workout, "kind" | "exercises" | "strengthDetails" | "muscles" | "minutes" | "note"> & { name: string };
+} & WorkoutMeasurements;
+export type WorkoutPreset = Pick<Workout, "kind" | "exercises" | "strengthDetails" | "muscles" | "minutes" | "note"> &
+  Omit<WorkoutMeasurements, "deviceCalories" | "activeCaloriesOverride"> & { name: string };
 
 // A workout can name the muscle group before its exercise details are known.
 export function workoutMuscles(workout: Workout): Muscle[] {
   return [...new Set([...(workout.muscles ?? []), ...workout.exercises.map(({ muscle }) => muscle),
     ...(workout.kind === "strength" ? (workout.strengthDetails ?? []).map(({ muscle }) => muscle) : [])])];
 }
+
+export type CalibrationWindow = 14 | 30;
+export type TdeeCalibration = { baseline: number; tdee: number; fromDay: string; days: CalibrationWindow };
+export const DEFAULT_DEFICIT = { min: 600, max: 750 } as const;
 
 export type Profile = {
   sex: "male" | "female";
@@ -128,6 +152,10 @@ export type Profile = {
   paceMax: number;
   sleepGoalMinutes?: number;
   handledReview?: string;
+  deficitLower?: number;
+  deficitUpper?: number;
+  energyCalibrations?: TdeeCalibration[];
+  trainingCycle?: TrainingCycleSettings;
 };
 
 // The demo starts with illustrative targets. Real profiles are saved separately.
@@ -147,7 +175,11 @@ export const DEFAULT_PROFILE: Profile = {
 };
 
 export function dailyTarget(profile: Profile, activity: Activity): Nutrition {
-  const kcal = profile.calories[activity];
+  return targetFromCalories(profile, profile.calories[activity]);
+}
+
+// Keep the chosen macro targets whenever the suggested calorie budget changes.
+export function targetFromCalories(profile: Profile, kcal: number): Nutrition {
   return {
     kcal, protein: profile.protein, fat: profile.fat,
     carbs: Math.max(0, (kcal - profile.protein * 4 - profile.fat * 9) / 4),
@@ -164,7 +196,7 @@ export function energyEstimate(profile: Profile) {
 export type Records = {
   profile: Profile;
   food: FoodLog;
-  food_day: { day: string; target: Nutrition };
+  food_day: { day: string; target?: Nutrition | null; complete?: boolean };
   workout: Workout;
   weight: { day: string; kg: number };
   activity: { day: string; activity: Activity };

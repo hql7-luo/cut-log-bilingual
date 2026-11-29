@@ -3,12 +3,14 @@
 import { useLanguage } from "./language";
 import type { Translate } from "../lib/locale";
 import { useState } from "react";
+import type { CalibrationResult } from "../lib/calibration";
 import { compactDay } from "../lib/dates";
-import { ACTIVITIES, ACTIVITY_LABELS, dailyTarget, type LogRow, type Profile } from "../lib/model";
-import { number, whole } from "../lib/nutrition";
+import type { LogRow, Profile, Row } from "../lib/model";
+import { number } from "../lib/nutrition";
 import { trend, trendReview } from "../lib/trends";
 import { Button, CardHead, Empty, ErrorText, Field, IconButton, Modal } from "./ui";
 import { WeightPlot } from "./weight-plot";
+import { TdeeCalibration } from "./tdee-calibration";
 
 export function WeightModal({ today, date, initial, save, close }: {
   today: string; date?: string; initial?: LogRow<"weight">; save: (day: string, kg: number) => Promise<void>; close: () => void;
@@ -45,30 +47,26 @@ function rateText(rate: number | null, t: Translate) {
   return t`${t(rate > 0 ? "下降" : "上升")} ${number.format(Math.abs(rate))} kg/周`;
 }
 
-export function ProgressPage({ today, rows, profile, add, edit, remove, confirm }: {
-  today: string; rows: LogRow<"weight">[]; profile: Profile; add: () => void; edit: (row: LogRow<"weight">) => void;
-  remove: (row: LogRow<"weight">) => void; confirm: (profile: Profile) => Promise<void>;
+export function ProgressPage({ today, rows, records, profile, add, edit, remove, confirm, confirmCalibration }: {
+  today: string; rows: LogRow<"weight">[]; records: Row[]; profile: Profile; add: () => void; edit: (row: LogRow<"weight">) => void;
+  remove: (row: LogRow<"weight">) => void; confirm: (day: string) => Promise<void>;
+  confirmCalibration: (proposal: CalibrationResult) => Promise<void>;
 }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [days, setDays] = useState(30);
   const [visible, setVisible] = useState(12);
-  const [adjust, setAdjust] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const actual = rows.map(({ payload }) => payload);
   const stats = trend(actual, today, profile);
   const review = trendReview(rows.filter((row) => !row.sample).map(({ payload }) => payload), today, profile);
-  const kcal = review?.adjustment ?? 0;
-  const shifted = Object.fromEntries(ACTIVITIES.map((activity) => [activity, profile.calories[activity] + kcal])) as Profile["calories"];
-  const adjustedProfile = { ...profile, calories: shifted };
-  const canAdjust = kcal !== 0 && Object.values(shifted).every((target) => target >= Math.max(1000, profile.protein * 4 + profile.fat * 9));
-  async function handleReview(apply: boolean) {
+  const reviewDirection = review?.adjustment ?? 0;
+  async function handleReview() {
     if (!review?.day || busy) return;
     setBusy(true);
     setError("");
     try {
-      await confirm({ ...(apply ? adjustedProfile : profile), handledReview: review.day });
-      setAdjust(false);
+      await confirm(review.day);
     } catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }
   }
@@ -91,23 +89,27 @@ export function ProgressPage({ today, rows, profile, add, edit, remove, confirm 
       {stats.latest && <div className="chart-legend"><span>{t("实际体重")}</span><span>{t("7 日滚动平均")}</span></div>}
     </section>
     <div className="subpage-grid">
-      <section className="card padded">
-        <CardHead title={t("14 天趋势复盘")} icon="pulse"/>
-        {!review ? <p className="muted">{t("首次录入实际体重后，开始计算第一个 14 天周期。")}</p> :
-          <>
-            {review.day ? <p>{t("上次评估")} {compactDay(review.day)} · {rateText(review.rate, t)}</p> :
-              <p className="muted">{t("正在积累第一个周期的体重记录。")}</p>}
-            {kcal !== 0 && <div className="review-suggestion">
-              <p>{kcal < 0 ? t("连续两周降幅低于目标，可考虑每天少 125 kcal。") : t("连续两周降幅高于目标，可考虑每天多 125 kcal。")}</p>
-              {canAdjust ? <Button variant="primary" onClick={() => setAdjust(true)}>{t("查看调整")}</Button> :
-                <p className="fine">{t("当前宏量目标需要更多热量。可在设置页一起调整。")}</p>}
-              <Button variant="quiet" onClick={() => handleReview(false)} disabled={busy}>{t("保留当前目标")}</Button>
-            </div>}
-            {review.day && !kcal && <p className="fine">{t("需要连续两周都有可比趋势，每 7 天至少 3 次，覆盖至少 4 个日历日。")}</p>}
-            <p className="fine">{t("下次评估")} {review.next}</p>
-          </>}
-        <ErrorText>{error}</ErrorText>
-      </section>
+      <div className="dashboard-column">
+        <TdeeCalibration records={records} profile={profile} today={today} confirm={confirmCalibration}/>
+        <section className="card padded">
+          <CardHead title={t("14 天趋势复盘")} icon="pulse"/>
+          {!review ? <p className="muted">{t("首次录入实际体重后，开始计算第一个 14 天周期。")}</p> :
+            <>
+              {review.day ? <p>{t("上次评估")} {compactDay(review.day)} · {rateText(review.rate, t)}</p> :
+                <p className="muted">{t("正在积累第一个周期的体重记录。")}</p>}
+              {reviewDirection !== 0 && <div className="review-suggestion">
+                <p>{language === "en"
+                  ? `Weight loss was ${reviewDirection < 0 ? "slower" : "faster"} than your goal across two weeks. Compare the burn calibration and recovery before changing your goal.`
+                  : `连续两周体重降幅${reviewDirection < 0 ? "低于" : "高于"}目标。调整缺口前，可先比较消耗校准与恢复情况。`}</p>
+                <a className="text-link" href="#settings">{language === "en" ? "Review deficit goal" : "查看缺口目标"}</a>
+                <Button variant="quiet" onClick={handleReview} disabled={busy}>{t("保留当前目标")}</Button>
+              </div>}
+              {review.day && !reviewDirection && <p className="fine">{t("需要连续两周都有可比趋势，每 7 天至少 3 次，覆盖至少 4 个日历日。")}</p>}
+              <p className="fine">{t("下次评估")} {review.next}</p>
+            </>}
+          <ErrorText>{error}</ErrorText>
+        </section>
+      </div>
       <section className="card padded">
         <CardHead title={t("称重记录")} icon="scale"/>
         {rows.length ? [...rows].sort((a, b) => b.payload.day.localeCompare(a.payload.day)).slice(0, visible).map((row) =>
@@ -119,23 +121,5 @@ export function ProgressPage({ today, rows, profile, add, edit, remove, confirm 
         {rows.length > visible && <Button variant="quiet" onClick={() => setVisible(visible + 20)}>{t("显示更多")}</Button>}
       </section>
     </div>
-    {adjust && <Modal title={t("确认热量调整")} close={() => setAdjust(false)} footer={
-      <><Button onClick={() => setAdjust(false)}>{t("取消")}</Button>
-        <Button variant="primary" onClick={() => handleReview(true)} disabled={busy || !canAdjust}>{t("确认新目标")}</Button></>
-    }>
-      <p className="fine">{t("蛋白质")} {number.format(profile.protein)} g · {t("脂肪")} {number.format(profile.fat)} g</p>
-      {ACTIVITIES.map((activity) => {
-        const current = dailyTarget(profile, activity);
-        const adjusted = dailyTarget(adjustedProfile, activity);
-        return <div className="history-row" key={activity}>
-          <div>
-            <span>{t(ACTIVITY_LABELS[activity])}</span>
-            <div className="fine">{t("碳水")} {number.format(current.carbs)} → {number.format(adjusted.carbs)} g</div>
-          </div>
-          <span>{whole.format(current.kcal)} → <strong>{whole.format(adjusted.kcal)}</strong> kcal</span>
-        </div>;
-      })}
-      <ErrorText>{error}</ErrorText>
-    </Modal>}
   </div>;
 }

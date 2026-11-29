@@ -1,11 +1,14 @@
 "use client";
 
+import { TrainingRecommendation, type SaveTrainingCycle } from "./training-cycle";
+
 import { useMemo, useState, type ReactNode } from "react";
 import { HEALTH_WINDOWS, focusHealth, healthSummary, type HealthSummary, type HealthWindow } from "../lib/health";
 import { number, whole } from "../lib/nutrition";
 import { sleepDuration } from "../lib/sleep";
 import type { Profile, Row } from "../lib/model";
 import type { SleepView } from "../lib/use-sleep";
+import { balanceAmount } from "./energy-balance";
 import { useLanguage } from "./language";
 import { CardHead, Icon } from "./ui";
 
@@ -42,11 +45,11 @@ const actions: Record<HealthSummary["priority"], [string, string]> = {
     "Keep logging the same way so you can compare this period with your next check-in."],
 };
 
-function positiveText(summary: HealthSummary, en: boolean, translate: (name: string) => string) {
+function positiveText(summary: HealthSummary, en: boolean) {
   const { positive, training, food, sleep } = summary;
   switch (positive) {
     case "strength-up": {
-      const name = translate(training.patterns.find(({ direction }) => direction === "up")!.name);
+      const name = training.patterns.find(({ direction }) => direction === "up")!.name;
       return en ? `${name} improved in repeated comparable working sets.` : `${name} 的可比工作组有多次进步。`;
     }
     case "weight-goal": return en ? "Average weight is moving within your goal pace across two comparisons." : "连续两段均重变化都在你设的速度范围内。";
@@ -79,7 +82,8 @@ function numberAndUnit(value: number | null, unit: string, integral = false) {
 }
 
 function FoodEvidence({ summary, en }: { summary: HealthSummary; en: boolean }) {
-  const { food, window } = summary;
+  const { food, window, energyHistory } = summary;
+  const { t } = useLanguage();
   const daily = window === 1;
   const nutrients = [
     { key: "kcal", unit: "kcal", label: en ? "Energy" : "热量" },
@@ -97,14 +101,8 @@ function FoodEvidence({ summary, en }: { summary: HealthSummary; en: boolean }) 
   const energyMode = signedEnergy === null || signedEnergy === 0 ? (en ? "balance" : "平衡") :
     signedEnergy > 0 ? (en ? "deficit" : "赤字") : (en ? "surplus" : "盈余");
   const energyLabel = en ? `Estimated ${daily ? "" : "daily "}${energyMode}` : `估算${daily ? "" : "日均"}热量${energyMode}`;
-  let energyReason = en ? "Requires a complete food log and energy estimates based on recorded workout times." :
-    "需要饮食标记完成且营养可算，训练需要记录时长。";
-  if (daily && food.selected.foodComplete) {
-    if (food.selected.expenditure === null) energyReason = en ? "Add age in settings to estimate energy use." : "在设置中填写年龄后可估算消耗。";
-    else if (food.selected.energy?.fromSelection || food.selected.energy?.missingDuration) {
-      energyReason = en ? "Log workout durations to use them in the energy estimate." : "记录实际训练时长后可比较热量平衡。";
-    }
-  }
+  const energyReason = food.selected.expenditure === null ? (en ? "Complete your profile to estimate daily burn." : "补齐个人资料后可估算每日消耗。") :
+    (en ? "Add a food entry with nutrition values to see the balance." : "有可计算的饮食记录时显示热量差。");
   return <section className="health-evidence">
     <h3><Icon name="food" size={16}/>{en ? "Food and energy" : "饮食与热量"}</h3>
     <p>{basis}</p>
@@ -115,16 +113,27 @@ function FoodEvidence({ summary, en }: { summary: HealthSummary; en: boolean }) 
         value={numberAndUnit(food.intake?.[key] ?? null, unit, key === "kcal")}
         note={food.target && (en ? `${food.selected.targetSaved || !daily ? "Saved" : "Current"} goal ${numberAndUnit(food.target[key], unit, key === "kcal")}` :
           `${food.selected.targetSaved || !daily ? "已保存" : "当前"}目标 ${numberAndUnit(food.target[key], unit, key === "kcal")}`)}/>)}
-      <Metric label={energyLabel} value={signedEnergy === null ? "—" : numberAndUnit(Math.abs(signedEnergy), "kcal", true)}
-        note={en ? `${food.comparable}/${window} comparable days` : `${food.comparable}/${window} 天可比较`}/>
+      {energyHistory ? <>
+        <Metric label={en ? "Estimated daily balance" : "估算日均热量差"} value={balanceAmount(energyHistory.estimatedAverage, t)}
+          note={en ? `${energyHistory.estimatedDays}/${window} estimated · ${dateRange(energyHistory.start, energyHistory.end)}` :
+            `估算覆盖 ${energyHistory.estimatedDays}/${window} 天 · ${dateRange(energyHistory.start, energyHistory.end)}`}/>
+        <Metric label={en ? "Daily balance from complete logs" : "完整记录日的日均热量差"}
+          value={balanceAmount(energyHistory.confirmedAverage, t)}
+          note={en ? `${energyHistory.confirmedDays}/${window} comparable days` : `${energyHistory.confirmedDays}/${window} 天可比较`}/>
+      </> : <Metric label={energyLabel} value={signedEnergy === null ? "—" : numberAndUnit(Math.abs(signedEnergy), "kcal", true)}
+        note={food.selected.projectedBalance !== null ? (en ? "Projected full-day burn minus logged intake" : "全天预计消耗减去已记摄入") :
+          food.comparable ? (en ? "Food log marked complete" : "饮食已确认记全") : (en ? "Based on available logs" : "根据已有记录估算")}/>}
       {food.proteinCompared > 0 && <Metric label={en ? "Protein goal met" : "蛋白质达标"}
         value={en ? `${food.proteinMet}/${food.proteinCompared} days` : `${food.proteinMet}/${food.proteinCompared} 天`}
-        note={en ? "Complete logs with saved goals" : "使用完整饮食日的已保存目标"}/>}
+        note={en ? "Based on complete food logs" : "根据完整饮食日比较"}/>}
     </dl>
     {food.uncomputedEntries > 0 && <p className="health-detail-note">{en ? `${food.uncomputedEntries} food entries need nutrition details.` :
       `${food.uncomputedEntries} 条食物记录的营养待确认。`}</p>}
     {food.estimatedEntries > 0 && <p className="health-detail-note">{en ? "Some logged portions or nutrition values are estimates." : "部分食物的份量或营养为估算值。"}</p>}
-    <p className="health-detail-note">{energy === null ? energyReason : en ? "Energy use is estimated from baseline activity and logged workout durations." : "消耗按基础活动和已记录的训练时长估算。"}</p>
+    <p className="health-detail-note">{energyHistory
+      ? (en ? "Estimates use logged intake and workout durations. Days without calculable intake are excluded." :
+        "按已记摄入和训练时长估算。无可计算摄入的日期不计入平均。")
+      : energy === null ? energyReason : en ? "Estimated burn combines the daily baseline and extra burn from recorded workouts." : "估算消耗含日常基准和已记训练的额外消耗。"}</p>
   </section>;
 }
 
@@ -155,7 +164,6 @@ function WeightEvidence({ summary, profile, en }: { summary: HealthSummary; prof
 }
 
 function StrengthEvidence({ summary, en }: { summary: HealthSummary; en: boolean }) {
-  const { t } = useLanguage();
   const { training, window } = summary;
   const directionNames = { up: en ? "Improved" : "进步", down: en ? "Repeated decline" : "重复回落", steady: en ? "Steady" : "相近" };
   return <section className="health-evidence">
@@ -176,7 +184,7 @@ function StrengthEvidence({ summary, en }: { summary: HealthSummary; en: boolean
       const change = !isReps && mode === "assisted" && delta !== null ? -delta : delta;
       const basis = isReps ? (mode === "bodyweight" ? (en ? "Bodyweight reps" : "自重次数") : (en ? "Reps at the same load" : "同重量次数")) :
         mode === "assisted" ? (en ? "Assistance at the same reps" : "同次数的辅助重量") : (en ? "Load at the same reps" : "同次数负重");
-      return <li key={`${name}:${i}`}><strong>{t(name)}</strong> · {directionNames[direction]}
+      return <li key={`${name}:${i}`}><strong>{name}</strong> · {directionNames[direction]}
         <small>{dateRange(dates[0], dates.at(-1)!)} · {en ? `${dates.length} training days` : `${dates.length} 个训练日`}</small>
         {change !== null && <small>{example.earlier} → {example.day} · {basis} {change > 0 ? "+" : ""}{numberAndUnit(change, isReps ? (en ? "reps" : "次") : "kg")}</small>}
       </li>;
@@ -235,18 +243,19 @@ function SleepEvidence({ summary, status, en }: { summary: HealthSummary; status
   </section>;
 }
 
-export function HealthAdvice({ view, rows, profile, day, today, showMuse = true }: {
+export function HealthAdvice({ view, rows, profile, day, today, showMuse = true, training = false, saveTrainingCycle }: {
   view: SleepView; rows: Row[]; profile: Profile; day: string; today: string; showMuse?: boolean;
+  training?: boolean; saveTrainingCycle?: SaveTrainingCycle;
 }) {
-  const { language, t } = useLanguage();
+  const { language } = useLanguage();
   const en = language === "en";
   const [selection, setSelection] = useState<{ window: HealthWindow; day: string } | null>(null);
   const summaries = useMemo(() => HEALTH_WINDOWS.map((window) => healthSummary({ rows, profile, nights: view.nights, day, today, window,
-    demoSleep: view.status === "demo", sleepCurrent: view.status !== "error" })), [rows, profile, view.nights, view.status, day, today]);
+    demoSleep: view.status === "demo", sleepCurrent: view.status === "ready" || view.status === "demo" })), [rows, profile, view.nights, view.status, day, today]);
   const focus = focusHealth(summaries[0], summaries[1], summaries[2]);
   const summary = (selection?.day === day ? summaries.find(({ window }) => window === selection.window) : undefined) ?? focus;
   const window = summary.window;
-  const positive = positiveText(summary, en, t);
+  const positive = positiveText(summary, en);
   const muse = showMuse && view.reports.find((report) => report.kind === "daily" && report.day === summary.end);
   return <section className="card padded health-advice">
     <CardHead title={en ? "Health advice" : "健康建议"} icon="sparkle"/>
@@ -258,6 +267,8 @@ export function HealthAdvice({ view, rows, profile, day, today, showMuse = true 
       {positive && <p className="health-positive"><Icon name="check" size={16}/>{positive}</p>}
     </div>
     {summary.example && <p className="health-detail-note">{en ? "Based on sample data" : "以上基于示例记录"}</p>}
+    {training && <TrainingRecommendation rows={rows} profile={profile} nights={view.nights} day={day} today={today}
+      demoSleep={view.status === "demo"} sleepCurrent={view.status === "ready" || view.status === "demo"} onSave={saveTrainingCycle}/>}
     <details className="health-disclosure">
       <summary><Icon name="down" size={16}/>{en ? "Review the evidence" : "查看记录依据"}</summary>
       <div className="health-controls">
@@ -275,7 +286,7 @@ export function HealthAdvice({ view, rows, profile, day, today, showMuse = true 
       </div>
       {muse && <div className="muse-advice health-muse"><span>{en ? "Muse · synced nightly advice" : "Muse · 同步的当晚建议"}</span><p>{muse.advice}</p></div>}
       <p className="health-detail-note health-source">{en ? "DayBaseline generates these suggestions in your browser from your records and goals." :
-        "DayBaseline 在浏览器中根据你的记录和目标生成建议。"}</p>
+        "日衡在浏览器中根据你的记录和目标生成建议。"}</p>
     </details>
   </section>;
 }

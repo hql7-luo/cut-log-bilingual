@@ -5,9 +5,10 @@ import { useMemo, useState } from "react";
 import { calendarDays, calendarPeriod, calendarStats, CALENDAR_VIEWS, shiftMonth, type CalendarDayStats, type CalendarView } from "../lib/calendar";
 import { dayIndex, dateTitle, monthTitle, shiftDay, weekStart } from "../lib/dates";
 import type { Language, Translate } from "../lib/locale";
-import { ACTIVITY_LABELS, recordsOf, type Profile, type Row } from "../lib/model";
+import { recordsOf, type Profile, type Row } from "../lib/model";
 import { whole } from "../lib/nutrition";
-import { balanceKind, DailyBalanceStatus, dailyBurnLabel, FoodList, nutritionCopy, TrainingEstimateNotes, WorkoutList } from "./dashboard";
+import { DailyBalanceStatus, FoodList, nutritionCopy, TrainingEstimateNotes, WorkoutList } from "./dashboard";
+import { BalanceAverages, balanceAmount, balanceKind, energyCopy, EnergyMeasures, historyBalance, IntakeSuggestion, intakeStatus } from "./energy-balance";
 import { Button, Modal } from "./ui";
 
 const viewLabels: Record<CalendarView, string> = { week: "周", month: "月", quarter: "季度" };
@@ -15,40 +16,38 @@ const weekdays = { zh: ["周一", "周二", "周三", "周四", "周五", "周�
   en: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] };
 const calendarCopy = {
   zh: {
-    partial: "未完整", complete: "完整", review: "待核对", pendingBalance: "热量差待比较",
-    legend: "可比较日期显示估算热量差，其余显示已记摄入（kcal）。",
-    loggedGoals: "已记日的摄入目标", comparableBurn: "可比较日估算消耗", totalBalance: "累计估算热量差",
+    partial: "未确认", complete: "记全", review: "待核对",
+    legend: "历史日期显示估算差值（kcal）。* 表示饮食或训练资料可能未齐。今天显示已记摄入。",
+    loggedGoals: "有摄入日的预算", estimatedBurn: "估算日消耗合计", totalBalance: "累计估算热量差",
     currentGoals: "未保存的历史目标按当前设置计算。",
   },
   en: {
-    partial: "Partial", complete: "Complete", review: "Review", pendingBalance: "Calorie balance pending",
-    legend: "Comparable days show estimated balance. Other days show logged intake (kcal).",
-    loggedGoals: "Intake goals on logged days", comparableBurn: "Est. burn on comparable days", totalBalance: "Total est. calorie balance",
+    partial: "Unconfirmed", complete: "Complete", review: "Review",
+    legend: "Past days show estimated balances (kcal). * indicates possible gaps in food or workout logs. Today shows logged intake.",
+    loggedGoals: "Goals on logged days", estimatedBurn: "Burn on estimated days", totalBalance: "Total est. calorie balance",
     currentGoals: "Historical goals without a saved value use current settings.",
   },
 };
 type CalendarProps = { rows: Row[]; profile: Profile; today: string; addFood: (day: string) => void };
 type CalendarCell = { day: string; label: string; value?: string; caption?: string; tone?: "deficit" | "surplus" | "recorded" };
 
-// Daily details keep the intake target below the three main figures.
-function EnergyFigures({ intake, target, expenditure, shortfall, expenditureLabel }: {
-  intake: number | null; target?: number | null; expenditure: number | null; shortfall: number | null;
-  expenditureLabel?: string;
+// Period totals label the dates used for each estimate.
+function EnergyFigures({ intake, target, expenditure, shortfall }: {
+  intake: number | null; target: number | null; expenditure: number | null; shortfall: number | null;
 }) {
   const { language, t } = useLanguage();
   const copy = calendarCopy[language];
-  const daily = target === undefined;
-  const balance = shortfall === null ? nutritionCopy[language].balance : t(`估算${balanceKind(shortfall)}`);
-  const totalBalance = shortfall === null ? copy.totalBalance : language === "zh" ? `累计${balance}` : `Total ${balance.toLowerCase()}`;
   const metrics = [
     { label: t("已记摄入"), value: intake },
-    ...(daily ? [] : [{ label: copy.loggedGoals, value: target }]),
-    { label: expenditureLabel ?? (daily ? t("估算消耗") : copy.comparableBurn), value: expenditure },
-    { label: daily ? balance : totalBalance, value: shortfall === null ? null : Math.abs(shortfall) },
+    { label: copy.loggedGoals, value: target },
+    { label: copy.estimatedBurn, value: expenditure },
   ];
-  return <dl className={`calendar-figures${daily ? " day-figures" : ""}`}>{metrics.map(({ label, value }) => <div key={label}>
-    <dt>{label}</dt><dd>{value == null ? "—" : <>{whole.format(value)} <small>kcal</small></>}</dd>
-  </div>)}</dl>;
+  return <dl className="calendar-figures">
+    {metrics.map(({ label, value }) => <div key={label}>
+      <dt>{label}</dt><dd>{value === null ? "—" : <>{whole.format(value)} <small>kcal</small></>}</dd>
+    </div>)}
+    <div><dt>{copy.totalBalance}</dt><dd>{balanceAmount(shortfall, t)}</dd></div>
+  </dl>;
 }
 
 function PeriodHeading({ label, canAdvance, move, insideDialog = false }: {
@@ -73,17 +72,17 @@ function intakeCell({ day, kcal, foodComplete, uncomputedFood }: CalendarDayStat
   return { day, label: `${t`${t("已记摄入")}，${value} 千卡`} · ${caption}`, value, caption, tone: "recorded" };
 }
 
-// Incomplete or incomparable dates retain their logged intake amount.
-function balanceCell(stats: CalendarDayStats, language: Language, t: Translate): CalendarCell {
-  const { day, foodComplete, shortfall } = stats;
-  if (shortfall === null) {
-    const logged = intakeCell(stats, language, t);
-    return foodComplete ? { ...logged, label: `${logged.label} · ${calendarCopy[language].pendingBalance}`, caption: t("待估算") } : logged;
-  }
-  const kind = balanceKind(shortfall);
-  const value = whole.format(Math.abs(shortfall));
-  return { day, label: t`${t(`估算${kind}`)}，${value} 千卡`, value, caption: t(kind),
-    tone: kind === "缺口" ? "deficit" : kind === "盈余" ? "surplus" : "recorded" };
+// A partial history estimate stays visible and is labeled independently from its direction.
+function balanceCell(stats: CalendarDayStats, today: string, language: Language, t: Translate): CalendarCell {
+  const { day, shortfall, energy } = stats;
+  const estimate = historyBalance(stats);
+  if (day >= today || estimate === null) return intakeCell(stats, language, t);
+  const kind = balanceKind(estimate);
+  const value = whole.format(Math.abs(estimate));
+  const label = [t`${t(`估算${kind}`)}，${value} 千卡`, intakeStatus(stats, language),
+    energy?.unestimatedWorkouts ? energyCopy[language].trainingPartial : null].filter(Boolean).join(" · ");
+  return { day, label, value, caption: t(kind) + (shortfall === null ? "*" : ""),
+    tone: kind === "持平" ? "recorded" : kind === "缺口" ? "deficit" : "surplus" };
 }
 
 function CalendarGrid({ days, selected, today, monthLabel, select }: {
@@ -112,30 +111,34 @@ function CalendarGrid({ days, selected, today, monthLabel, select }: {
 }
 
 // Home and the calendar share the same daily totals and underlying records.
-function CalendarDayDetails({ active, rows, today, addFood, close }: {
+function CalendarDayDetails({ active, rows, today, addFood, close, onFoodComplete }: {
   active: CalendarDayStats; rows: Row[]; today: string; addFood: (day: string) => void; close: () => void;
+  onFoodComplete: (complete: boolean) => void;
 }) {
   const { language, t } = useLanguage();
   const foods = recordsOf(rows, "food").filter(({ payload }) => payload.day === active.day);
   const workouts = recordsOf(rows, "workout").filter(({ payload }) => payload.day === active.day)
     .sort((a, b) => b.payload.time - a.payload.time);
-  const energy = active.energy;
+  const isToday = active.day === today;
+  const copy = energyCopy[language];
   return <Modal title={dateTitle(active.day, language)} wide close={close} footer={
     <Button icon="plus" variant="primary" onClick={() => addFood(active.day)}>{t("记当天饮食")}</Button>
   }>
-    <EnergyFigures intake={active.kcal} expenditure={active.expenditure} shortfall={active.shortfall}
-      expenditureLabel={dailyBurnLabel(energy, language, t, active.day === today)}/>
-    <p className="fine calendar-goal">{active.targetSaved ?
-      <>{t("摄入目标")} {whole.format(active.target)} kcal · {nutritionCopy[language].savedTarget}</> : <>
-        {t`摄入目标 ${whole.format(active.target)} kcal · ${t(ACTIVITY_LABELS[active.activity])}日`}
-        {active.day < today && ` · ${nutritionCopy[language].currentTarget}`}
-      </>}</p>
-    <DailyBalanceStatus day={active}/>
-    <TrainingEstimateNotes energy={energy} target={active.target} expanded/>
+    <EnergyMeasures day={active} isToday={isToday}/>
+    <dl className="energy-reference">
+      <div><dt>{isToday ? copy.liveBalance : active.shortfall === null ? copy.estimate : copy.completeEstimate}</dt>
+        <dd>{balanceAmount(isToday ? active.accumulatedBalance : historyBalance(active), t)}</dd></div>
+    </dl>
+    {!isToday && active.target !== null && <p className="fine calendar-goal">
+      {active.targetSaved ? nutritionCopy[language].savedTarget : nutritionCopy[language].currentTarget}
+    </p>}
+    <DailyBalanceStatus day={active} onFoodComplete={onFoodComplete}/>
+    {isToday && <IntakeSuggestion day={active}/>}
+    <TrainingEstimateNotes day={active} isToday={isToday} expanded/>
     <div className="calendar-logs">
       <section aria-labelledby="calendar-day-workouts">
         <h3 id="calendar-day-workouts">{t("训练记录")}</h3>
-        {workouts.length ? <WorkoutList rows={workouts} showDetails/> : <p className="fine">{t("当天没有训练记录。")}</p>}
+        {workouts.length ? <WorkoutList rows={workouts}/> : <p className="fine">{t("当天没有训练记录。")}</p>}
       </section>
       <section aria-labelledby="calendar-day-foods">
         <h3 id="calendar-day-foods">{t("饮食记录")}</h3>
@@ -153,8 +156,8 @@ export function MonthDatePicker({ rows, profile, today, selected, mode, select, 
   const { start, end, label } = calendarPeriod(month, "month", language);
   const days = useMemo(() => {
     if (mode !== "training") {
-      const cell = mode === "balance" ? balanceCell : intakeCell;
-      return calendarStats(rows, profile, start, end, today).days.map((day) => cell(day, language, t));
+      return calendarStats(rows, profile, start, end, today).days.map((day) => mode === "balance"
+        ? balanceCell(day, today, language, t) : intakeCell(day, language, t));
     }
     const counts = new Map<string, number>();
     for (const { payload: { day } } of recordsOf(rows, "workout")) {
@@ -172,16 +175,19 @@ export function MonthDatePicker({ rows, profile, today, selected, mode, select, 
   </Modal>;
 }
 
-export function CalendarPage({ rows, profile, today, addFood }: CalendarProps) {
+export function CalendarPage({ rows, profile, today, now, addFood, onFoodComplete }: CalendarProps & {
+  now: Date; onFoodComplete: (day: string, complete: boolean) => void;
+}) {
   const { language, t } = useLanguage();
   const [view, setView] = useState<CalendarView>("month");
   const [selected, setSelected] = useState(today);
   const [detailOpen, setDetailOpen] = useState(false);
   const { start, end, label } = calendarPeriod(selected, view, language);
-  const stats = useMemo(() => calendarStats(rows, profile, start, end, today), [rows, profile, start, end, today]);
+  const liveNow = selected === today && detailOpen ? now : undefined;
+  const stats = useMemo(() => calendarStats(rows, profile, start, end, today, liveNow), [rows, profile, start, end, today, liveNow]);
   const active = stats.days.find(({ day }) => day === selected) ?? stats.days[0];
-  const coverage = language === "zh" ? `有摄入记录 ${stats.recorded} / ${stats.elapsed} 天 · 标记完整 ${stats.marked} 天 · 可比较 ${stats.comparable} 天` :
-    `Intake logged ${stats.recorded} of ${stats.elapsed} days · Marked complete ${stats.marked} days · Comparable ${stats.comparable} days`;
+  const coverage = language === "zh" ? `有摄入记录 ${stats.recorded}/${stats.elapsed} 天 · 历史估算 ${stats.estimated}/${stats.historicalElapsed} 天 · 可比较 ${stats.comparable} 天` :
+    `Intake logged ${stats.recorded}/${stats.elapsed} days · Historical estimates ${stats.estimated}/${stats.historicalElapsed} days · Comparable ${stats.comparable} days`;
   const months = view === "quarter"
     ? [0, 1, 2].map((offset) => stats.days.filter(({ day }) => day.startsWith(shiftMonth(start, offset).slice(0, 7))))
     : [stats.days];
@@ -202,22 +208,24 @@ export function CalendarPage({ rows, profile, today, addFood }: CalendarProps) {
       </div>
       <PeriodHeading label={label} canAdvance={end < today} move={move}/>
       <EnergyFigures intake={stats.recorded ? stats.consumed : null} target={stats.recorded ? stats.target : null}
-        expenditure={stats.expenditure} shortfall={stats.shortfall}/>
+        expenditure={stats.estimatedExpenditure} shortfall={stats.estimatedShortfall}/>
       <p className="fine">{coverage}</p>
       {stats.days.some(({ day, kcal, targetSaved }) => day < today && kcal !== null && !targetSaved) &&
         <p className="fine">{calendarCopy[language].currentGoals}</p>}
-      {stats.missingDuration > 0 && <p className="fine">{t`其中 ${stats.missingDuration} 项训练补填时长后会计入消耗。`}</p>}
-      {!profile.age && <a href="#settings" className="text-link">{t("填写年龄后查看消耗和缺口")}</a>}
+      {stats.unestimatedWorkouts > 0 && <p className="fine">{language === "en" ?
+        `${stats.unestimatedWorkouts} workouts could not be estimated.` : `有 ${stats.unestimatedWorkouts} 项训练暂无法估算消耗。`}</p>}
+      {active.expenditure === null && <a href="#settings" className="text-link">{nutritionCopy[language].profile}</a>}
+      <BalanceAverages rows={rows} profile={profile} day={selected} today={today}/>
     </section>
     <section className="card padded" aria-label={t("每日热量差日历")}>
       <p className="fine">{calendarCopy[language].legend}</p>
       <div className={view === "quarter" ? "calendar-quarter" : ""}>
-        {months.map((days) => <CalendarGrid key={days[0].day} days={days.map((day) => balanceCell(day, language, t))} selected={selected} today={today}
+        {months.map((days) => <CalendarGrid key={days[0].day} days={days.map((day) => balanceCell(day, today, language, t))} selected={selected} today={today}
           monthLabel={view === "quarter" ? monthTitle(days[0].day, language) : undefined}
           select={(day) => { setSelected(day); setDetailOpen(true); }}/>)}
       </div>
     </section>
     {detailOpen && <CalendarDayDetails active={active} rows={rows} today={today} close={() => setDetailOpen(false)}
-      addFood={(day) => { setDetailOpen(false); addFood(day); }}/>}
+      addFood={(day) => { setDetailOpen(false); addFood(day); }} onFoodComplete={(complete) => onFoodComplete(active.day, complete)}/>}
   </div>;
 }

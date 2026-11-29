@@ -1,4 +1,4 @@
-import { calendarStats, type CalendarDayStats } from "./calendar.ts";
+import { calendarStats, historicalEnergyStats, type CalendarDayStats } from "./calendar.ts";
 import { dayIndex, shiftDay } from "./dates.ts";
 import { recordsOf, type Nutrition, type Profile, type Row } from "./model.ts";
 import { scale, sum } from "./nutrition.ts";
@@ -27,29 +27,33 @@ function coversWindow(records: { day: string }[], end: string, days: HealthWindo
 }
 
 // Complete days and comparable calorie balance come from the same rules as the calendar.
-function summarizeFood(rows: Row[], days: CalendarDayStats[], end: string, window: HealthWindow) {
+function summarizeFood(rows: Row[], days: CalendarDayStats[], profile: Profile, end: string, window: HealthWindow) {
   const logged = days.filter(({ nutritionIntake }) => nutritionIntake !== null);
   const complete = logged.filter(({ foodComplete }) => foodComplete);
   const shown = complete.length ? complete : logged;
   const comparable = days.filter(({ shortfall }) => shortfall !== null);
-  const saved = complete.filter(({ targetSaved }) => targetSaved);
-  const proteinMet = saved.filter(({ nutritionIntake, nutritionTarget }) => nutritionIntake!.protein >= nutritionTarget.protein).length;
-  const proteinBelow = saved.filter(({ nutritionIntake, nutritionTarget }) => nutritionIntake!.protein + 5 <= nutritionTarget.protein).length;
+  const proteinDeltas = complete.map(({ nutritionIntake, nutritionTarget }) =>
+    nutritionIntake!.protein - (nutritionTarget?.protein ?? profile.protein));
+  const proteinMet = proteinDeltas.filter((delta) => delta >= 0).length;
+  const proteinBelow = proteinDeltas.filter((delta) => delta <= -5).length;
   const estimatedEntries = recordsOf(rows, "food").filter(({ payload }) => inRange(payload.day, days[0].day, end)
     && payload.spec && (payload.estimatedPortion || payload.photoRange || payload.spec.source === "estimate")).length;
   const average = (select: (day: CalendarDayStats) => Nutrition) => shown.length
     ? scale(sum(shown.map(select)), 1 / shown.length) : null;
-  const proteinCovered = coversWindow(saved, end, window);
+  const proteinCovered = coversWindow(complete, end, window);
+  const selected = days.at(-1)!;
 
   return {
     recorded: logged.length, complete: complete.length, marked: days.filter(({ foodMarked }) => foodMarked).length,
     coverage: shown.length, intake: average(({ nutritionIntake }) => nutritionIntake!),
-    target: window === 1 ? days[0].nutritionTarget : shown.every(({ targetSaved }) => targetSaved) ? average(({ nutritionTarget }) => nutritionTarget) : null,
-    savedTargets: days.filter(({ targetSaved }) => targetSaved).length, proteinMet, proteinCompared: saved.length, proteinCovered,
-    proteinPattern: proteinCovered && proteinBelow * 2 > saved.length,
-    comparable: comparable.length, estimatedBalance: mean(comparable.map(({ shortfall }) => shortfall!)),
+    target: window === 1 ? selected.nutritionTarget : shown.every(({ targetSaved }) => targetSaved) ? average(({ nutritionTarget }) => nutritionTarget!) : null,
+    savedTargets: days.filter(({ targetSaved }) => targetSaved).length, proteinMet, proteinCompared: complete.length, proteinCovered,
+    proteinPattern: proteinCovered && proteinBelow * 2 > complete.length,
+    comparable: comparable.length,
+    confirmedBalance: mean(comparable.map(({ shortfall }) => shortfall!)),
+    estimatedBalance: selected.projectedBalance ?? selected.estimatedBalance,
     uncomputedEntries: days.reduce((total, { uncomputedFood }) => total + uncomputedFood, 0), estimatedEntries,
-    selected: days.at(-1)!,
+    selected,
   };
 }
 
@@ -221,12 +225,13 @@ export function healthSummary({ rows, profile, nights, day, today, window, demoS
   const end = day <= today ? day : today;
   const start = shiftDay(end, 1 - window);
   const hasIntakeOrActivity = ({ kind, payload }: Row) => payload !== null && (
-    kind === "food" || kind === "food_day" || kind === "workout" || kind === "weight" || kind === "activity");
+    kind === "food" || kind === "food_day" || kind === "workout" || kind === "weight");
   const personal = rows.some((row) => !row.sample && hasIntakeOrActivity(row));
   const exampleRows = !personal && rows.some((row) => row.sample && hasIntakeOrActivity(row));
   const exampleSleep = demoSleep && !personal;
   const sameSource = rows.filter((row) => Boolean(row.sample) === exampleRows);
-  const food = summarizeFood(sameSource, calendarStats(sameSource, profile, start, end, today).days, end, window);
+  const food = summarizeFood(sameSource, calendarStats(sameSource, profile, start, end, today).days, profile, end, window);
+  const energyHistory = window === 1 ? null : historicalEnergyStats(sameSource, profile, end, today, window);
   const weight = summarizeWeight(sameSource, profile, start, end, window);
   const training = summarizeTraining(sameSource, start, end, window);
   const sameSleepSource = demoSleep ? exampleSleep : !exampleRows;
@@ -236,7 +241,7 @@ export function healthSummary({ rows, profile, nights, day, today, window, demoS
   const weaker = training.patterns.some(({ direction }) => direction === "down");
   const shorterSleep = sleepCurrent && (sleep.belowGoal || (sleep.duration.comparison.delta ?? 0) <= -45);
   function priority(): typeof priorities[number] {
-    if (weight.pattern === "fast" && weaker && food.comparable >= 3 && (food.estimatedBalance ?? 0) > 0) return "intake-review";
+    if (weight.pattern === "fast" && weaker && food.comparable >= 3 && (food.confirmedBalance ?? 0) > 0) return "intake-review";
     if (weight.pattern === "fast") return "weight-fast";
     if (window === 7 && shorterSleep && training.days >= 4) return "recovery";
     if (sleepCurrent && sleep.belowGoal) return "sleep-goal";
@@ -265,7 +270,7 @@ export function healthSummary({ rows, profile, nights, day, today, window, demoS
     return null;
   }
 
-  return { window, start, end, food, weight, training, sleep, example: exampleRows || exampleSleep,
+  return { window, start, end, food, energyHistory, weight, training, sleep, example: exampleRows || exampleSleep,
     personal, priority: priority(), positive: positive() };
 }
 

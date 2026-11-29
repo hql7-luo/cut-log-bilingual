@@ -1,0 +1,39 @@
+/* Fit the rotation and its controls in the existing Training card grid. */
+.cycle-panel { display: grid; gap: 10px; }
+.card.padded.cycle-panel > .card-head { margin-bottom: 0; }
+.cycle-next { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
+.cycle-next strong { font-size: 1.18rem; color: var(--accent-text); overflow-wrap: anywhere; }
+.cycle-next small { margin-inline-start: 7px; color: var(--muted); }
+.cycle-slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 5rem), 1fr)); gap: 5px; margin: 0; padding: 0; list-style: none; }
+.cycle-slots li { display: grid; align-content: start; gap: 1px; min-width: 0; padding: 6px 7px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--inset); overflow-wrap: anywhere; }
+.cycle-slots li[aria-current] { color: var(--accent-text); background: var(--tint); border-color: var(--accent); }
+.cycle-slots strong { font-size: .86rem; }
+.cycle-slots small { font-size: .74rem; color: var(--muted); }
+.cycle-help, .cycle-actions { margin-top: 1px; }
+.cycle-actions .button { min-height: 38px; padding-inline: 9px; }
+.cycle-editor-order { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.cycle-editor-order li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding: 5px 8px;
+  border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+.cycle-editor-order .inline-actions { flex-shrink: 0; }
+.cycle-editor-order .button { min-height: 38px; padding-inline: 10px; }
+.cycle-editor-muscles { min-width: 0; padding: 0; border: 0; }
+.cycle-muscle-options { display: flex; flex-wrap: wrap; gap: 2px 13px; padding-top: 3px; }
+
+/* Use a compact section within Health advice and disclose detailed evidence on demand. */
+.cycle-recommendation { display: grid; gap: 5px; min-width: 0; padding: 9px 10px 2px;
+  border: 1px solid var(--border); border-radius: 10px; overflow-wrap: anywhere; }
+.cycle-recommendation-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 2px 9px; }
+.cycle-recommendation-head h3 { font-weight: 690; font-size: .93rem; }
+.cycle-recommendation-head .cycle-check-in-toggle { min-height: 36px; padding-inline: 6px; font-size: .8rem; }
+.cycle-advice-summary { display: grid; gap: 3px; font-size: .875rem; }
+.cycle-advice-summary > strong { color: var(--accent-text); }
+.cycle-evidence > summary { min-height: 35px; font-size: .81rem; }
+.cycle-evidence-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 5px;
+  margin: 0 0 8px; }
+.cycle-evidence-grid > div { min-width: 0; padding: 5px 7px; border-radius: 6px; background: var(--inset); }
+.cycle-evidence-grid dt, .cycle-evidence-grid small { color: var(--muted); font-size: .75rem; }
+.cycle-evidence-grid dd { margin: 0; font-weight: 640; font-size: .81rem; font-variant-numeric: tabular-nums; }
+.cycle-evidence-grid small { display: block; font-weight: 450; }
+.cycle-check-in { display: grid; gap: 8px; padding: 8px; border-radius: 8px; background: var(--inset); }
+.cycle-check-in :is(input, select) { background-color: var(--panel); }

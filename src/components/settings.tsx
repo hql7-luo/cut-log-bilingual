@@ -3,11 +3,13 @@
 import { SleepConnection } from "./sleep-connection";
 import { useLanguage } from "./language";
 import { useState } from "react";
-import { ACTIVITIES, ACTIVITY_LABELS, ACTIVITY_LEVELS, dailyTarget, energyEstimate, MEAL_LABELS, type FoodLog, type Profile, type Row } from "../lib/model";
+import { calendarStats } from "../lib/calendar";
+import { deficitGoal, intakeSafetyFloor, validDeficit } from "../lib/energy";
+import { ACTIVITY_LEVELS, energyEstimate, MEAL_LABELS, type FoodLog, type Profile, type Row } from "../lib/model";
 import { foodTotals, number, portionText, whole } from "../lib/nutrition";
 import { CLOUD_ENABLED } from "../lib/public-config";
 import type { useCloudAuth, useTracker } from "../lib/use-tracker";
-import { Button, CardHead, ErrorText, Field, Icon } from "./ui";
+import { Button, CardHead, ErrorText, Field, Icon, Modal } from "./ui";
 import type { Providers } from "./food-modal";
 
 export type Theme = "dark" | "light";
@@ -52,26 +54,48 @@ function AccountForm({ auth }: { auth: ReturnType<typeof useCloudAuth> }) {
   </form>;
 }
 
-function ProfileForm({ profile, latest, save }: { profile: Profile; latest?: number; save: (profile: Profile) => Promise<void> }) {
+function ProfileForm({ profile, latest, records, today, save }: {
+  profile: Profile; latest?: number; records: Row[]; today: string; save: (profile: Profile) => Promise<void>;
+}) {
   const { t, language } = useLanguage();
+  const en = language === "en";
+  const savedDeficit = deficitGoal(profile);
   const [draft, setDraft] = useState(profile);
+  const [deficitLower, setDeficitLower] = useState(String(savedDeficit.min));
+  const [deficitUpper, setDeficitUpper] = useState(String(savedDeficit.max));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [review, setReview] = useState<Profile | null>(null);
   const update = (change: Partial<Profile>) => setDraft((before) => ({ ...before, ...change }));
   const energy = energyEstimate({ ...draft, weight: latest ?? draft.weight });
   const weeklyGoal = draft.paceMin > 0 && draft.paceMin <= draft.paceMax ? (draft.paceMin + draft.paceMax) / 2 : null;
+  const estimates = review && [profile, review].map((candidate) => calendarStats(records, candidate, today, today, today).days[0]);
+  const formatted = (range: { min: number; max: number } | null) => !range ? "—" :
+    `${whole.format(range.min)}${range.min === range.max ? "" : `–${whole.format(range.max)}`} kcal`;
+  async function persist(next: Profile) {
+    setBusy(true);
+    setError("");
+    try { await save(next); setReview(null); }
+    catch (failure) { setError((failure as Error).message); }
+    finally { setBusy(false); }
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (busy) return;
     setError("");
-    if (draft.paceMin > draft.paceMax) { setError("每周目标的下限应小于或等于上限。"); return; }
-    if (Object.values(draft.calories).some((kcal) => kcal < draft.protein * 4 + draft.fat * 9)) {
-      setError("各活动日的热量需要覆盖你设定的蛋白质和脂肪。"); return;
+    const min = Number(deficitLower);
+    const max = Number(deficitUpper);
+    if (!deficitLower || !deficitUpper || !validDeficit(min, max)) {
+      setError(en ? "Enter a deficit range with the lower value first." : "请输入有效的缺口区间，下限应小于或等于上限。");
+      return;
     }
-    setBusy(true);
-    try { await save(draft); }
-    catch (failure) { setError((failure as Error).message); }
-    finally { setBusy(false); }
+    if (draft.paceMin > draft.paceMax) { setError("每周目标的下限应小于或等于上限。"); return; }
+    const next = { ...draft, deficitLower: min, deficitUpper: max };
+    const goalChanges = min !== savedDeficit.min || max !== savedDeficit.max ||
+      (["age", "sex", "height", "weight", "protein", "fat"] as const).some((key) => profile[key] !== draft[key]);
+    if (goalChanges) setReview(next);
+    else await persist(next);
   }
   return <form className="dashboard-column" onSubmit={submit}>
     <section className="card padded form-stack">
@@ -98,20 +122,27 @@ function ProfileForm({ profile, latest, save }: { profile: Profile; latest?: num
           <p>{t("基础代谢")} <strong>{whole.format(energy.bmr)}</strong> {t("kcal/日 · 日均消耗参考")} <strong>{whole.format(energy.tdee)}</strong> {t("kcal/日")}</p>
           <p>{t("Mifflin–St Jeor 初始估算")}{latest !== undefined ? t` · 使用最新实测 ${number.format(latest)} kg` : ""}{t("。长期调整参考体重趋势。")}</p>
         </> : <p>{t("填入年龄后，显示 Mifflin–St Jeor 的 BMR 和 TDEE 初始估算。")}</p>}
-        <p>{t("日均参考随所选活动水平变化。每日消耗按低活动日加训练估算。当天可手选活动预估，历史日期使用实记训练时长。")}</p>
+        <p>{en ? "Activity level is for the reference above. The overview uses a low-activity or calibrated baseline plus extra burn from completed workouts." :
+          "活动水平用于上方日均参考。总览按低活动或已校准的日常消耗，加上已完成训练的额外消耗。"}</p>
       </div>
     </section>
     <section className="card padded form-stack">
       <CardHead title={t("营养与减脂目标")} icon="bolt"/>
-      <div className="goal-fields" role="group" aria-labelledby="intake-goal-heading">
-        <h3 id="intake-goal-heading">{t("每日摄入预算")}</h3>
-        <p className="fine">{t("按当天活动选用摄入预算。碳水由总热量扣除蛋白质和脂肪的热量后计算。")}</p>
+      <div className="goal-fields" role="group" aria-labelledby="deficit-goal-heading">
+        <h3 id="deficit-goal-heading">{en ? "Daily deficit goal" : "每日热量缺口目标"}</h3>
+        <p className="fine">{en ? "The suggested intake uses this range and your estimated burn for the day." :
+          "建议摄入按这一区间和当天估算消耗计算。"}</p>
         <div className="form-grid">
-          {ACTIVITIES.map((choice) => <Field key={choice} label={t`${t(ACTIVITY_LABELS[choice])}日（kcal）`}>
-            <input type="number" inputMode="numeric" min="1000" max="8000" required value={draft.calories[choice] || ""}
-              onChange={(e) => update({ calories: { ...draft.calories, [choice]: Number(e.target.value) } })}/>
-            <small>{t("对应碳水")} {number.format(dailyTarget(draft, choice).carbs)} g</small>
-          </Field>)}
+          <Field label={en ? "Lower limit (kcal)" : "缺口下限（kcal）"}><input type="number" inputMode="numeric" min="0"
+            required value={deficitLower} onChange={(e) => setDeficitLower(e.target.value)}/></Field>
+          <Field label={en ? "Upper limit (kcal)" : "缺口上限（kcal）"}><input type="number" inputMode="numeric" min="0"
+            required value={deficitUpper} onChange={(e) => setDeficitUpper(e.target.value)}/></Field>
+        </div>
+      </div>
+      <div className="goal-fields" role="group" aria-labelledby="intake-goal-heading">
+        <h3 id="intake-goal-heading">{en ? "Nutrition targets" : "宏量营养目标"}</h3>
+        <p className="fine">{en ? "Carbs use the calories left after the protein and fat goals." : "碳水按建议热量扣除蛋白质和脂肪后计算。"}</p>
+        <div className="form-grid">
           <Field label={t("蛋白质目标（g/天）")}><input type="number" inputMode="decimal" min="0" max="500" step="any" required value={draft.protein}
             onChange={(e) => update({ protein: Number(e.target.value) })}/></Field>
           <Field label={t("脂肪目标（g/天）")}><input type="number" inputMode="decimal" min="0" max="500" step="any" required value={draft.fat}
@@ -137,12 +168,31 @@ function ProfileForm({ profile, latest, save }: { profile: Profile; latest?: num
       <ErrorText>{error}</ErrorText>
       <Button variant="primary" type="submit" icon="check" disabled={busy}>{busy ? t("正在保存…") : t("保存设置")}</Button>
     </section>
+    {review && estimates && <Modal title={en ? "Review nutrition targets" : "确认营养目标调整"} close={() => { if (!busy) setReview(null); }} footer={
+      <><Button type="button" disabled={busy} onClick={() => setReview(null)}>{t("取消")}</Button>
+        <Button type="button" variant="primary" disabled={busy} onClick={() => persist(review)}>
+          {busy ? t("正在保存…") : t("确认新目标")}</Button></>
+    }>
+      <dl className="energy-reference">
+        <div><dt>{en ? "Suggested intake today" : "今日建议摄入"}</dt>
+          <dd>{formatted(estimates[0].intakeRange)} → {formatted(estimates[1].intakeRange)}</dd></div>
+        <div><dt>{en ? "Daily burn estimate" : "今日估算消耗"}</dt>
+          <dd>{estimates[1].expenditure === null ? "—" : `${whole.format(estimates[1].expenditure)} kcal`}</dd></div>
+        <div><dt>{en ? "New deficit goal" : "新缺口目标"}</dt><dd>{formatted(deficitGoal(review))}</dd></div>
+        <div><dt>{en ? "Minimum suggested intake" : "最低建议摄入限制"}</dt><dd>{whole.format(intakeSafetyFloor(review))} kcal</dd></div>
+        <div><dt>{t("蛋白质目标（g/天）")}</dt><dd>{number.format(review.protein)} g</dd></div>
+      </dl>
+      <p className="fine">{en ? "The intake range uses today's daily baseline plus extra burn from completed workouts, minus the deficit range." :
+        "摄入范围按今日日常消耗加已完成训练的额外消耗，再减目标缺口计算。"}</p>
+      {!estimates[1].intakeRange && <p className="fine">{en ? "No intake range is available with the current inputs." : "当前资料或目标条件无法给出建议摄入范围。"}</p>}
+      <ErrorText>{error}</ErrorText>
+    </Modal>}
   </form>;
 }
 
-export function SettingsPage({ profile, latest, theme, setTheme, auth, store, providers, save, exportData, clearSamples, hasSamples,
+export function SettingsPage({ profile, latest, today, theme, setTheme, auth, store, providers, save, exportData, clearSamples, hasSamples,
   message }: {
-  profile: Profile; latest?: number; theme: Theme; setTheme: (theme: Theme) => void; auth: ReturnType<typeof useCloudAuth>;
+  profile: Profile; latest?: number; today: string; theme: Theme; setTheme: (theme: Theme) => void; auth: ReturnType<typeof useCloudAuth>;
   store: ReturnType<typeof useTracker>; providers: Providers; save: (profile: Profile) => Promise<void>;
   exportData: () => Promise<void>; clearSamples: () => Promise<void>; hasSamples: boolean; message: (text: string) => void;
 }) {
@@ -169,7 +219,7 @@ export function SettingsPage({ profile, latest, theme, setTheme, auth, store, pr
     return data.name ?? (data.kg ? `${data.day} · ${data.kg} kg` : data.day ?? "个人设置或模板");
   };
   return <div className="subpage-grid">
-    <ProfileForm key={JSON.stringify(profile)} profile={profile} latest={latest} save={save}/>
+    <ProfileForm key={JSON.stringify(profile)} profile={profile} latest={latest} today={today} records={store.rows} save={save}/>
     <div className="dashboard-column">
       <section className="card padded form-stack">
         <CardHead title={t("账号与同步")} icon="cloud"/>

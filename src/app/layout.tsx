@@ -5,6 +5,7 @@ import "./globals.css";
 import "./training-editor.css";
 import "./strength-insights.css";
 import "./health-advice.css";
+import "./training-cycle.css";
 
 export const metadata: Metadata = {
   title: "DayBaseline",
