@@ -51,11 +51,35 @@ test("diet metrics keep incomplete food intake separate from the estimated calor
   assert.equal(food.comparable, 1);
   assert.equal(food.intake.kcal, 195);
   assert.equal(food.target.protein, 150);
-  assert.equal(food.estimatedBalance, energyEstimate({ ...profile, level: "low" }).tdee - 260);
+  assert.equal(food.confirmedBalance, energyEstimate({ ...profile, level: "low" }).tdee - 260);
   const open = summarize({ rows, window: 1 });
   assert.equal(open.priority, "finish-food");
   assert.equal(open.food.intake.kcal, 65);
-  assert.equal(open.food.estimatedBalance, null);
+  assert.equal(open.food.estimatedBalance, energyEstimate({ ...profile, level: "low" }).tdee - 65);
+  assert.equal(open.food.confirmedBalance, null);
+});
+
+test("weekly and monthly energy evidence includes unmarked intake and separates complete records", () => {
+  const yesterday = shiftDay(day, -1);
+  const lastWeek = shiftDay(day, -7);
+  const lastMonth = shiftDay(day, -30);
+  const eat = (date, grams) => row("food", { ...parseLocal(`${grams}g 米饭`)[0], day: date, meal: "lunch", time: 1 }, date);
+  const rows = [eat(day, 800), eat(yesterday, 200), eat(lastWeek, 100), eat(lastMonth, 300)];
+  const burn = energyEstimate({ ...profile, level: "low" }).tdee;
+  const week = summarize({ rows }).energyHistory;
+  assert.equal(week.start, lastWeek);
+  assert.equal(week.end, yesterday);
+  assert.equal(week.estimatedDays, 2);
+  assert.equal(week.estimatedAverage, burn - 195);
+  assert.equal(week.confirmedDays, 0);
+  assert.equal(week.confirmedAverage, null);
+
+  const month = summarize({ rows: [...rows, marker(yesterday)], window: 30 }).energyHistory;
+  assert.equal(month.start, lastMonth);
+  assert.equal(month.estimatedDays, 3);
+  assert.equal(month.estimatedAverage, burn - 260);
+  assert.equal(month.confirmedDays, 1);
+  assert.equal(month.confirmedAverage, burn - 260);
 });
 
 test("working sets compare repeated actual performance on distinct dates with the same setup", () => {
