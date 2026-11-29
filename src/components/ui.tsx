@@ -54,8 +54,9 @@ export function Button({ icon, variant = "secondary", className = "", children, 
   </button>;
 }
 
-export function IconButton({ icon, label, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string }) {
-  return <button type="button" className="icon-button" aria-label={label} title={label} {...props}>
+export function IconButton({ icon, label, className, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string }) {
+  const classes = className ? `icon-button ${className}` : "icon-button";
+  return <button type="button" className={classes} aria-label={label} title={label} {...props}>
     <Icon name={icon} size={17}/>
   </button>;
 }

@@ -19,6 +19,8 @@ export const ENGLISH: Readonly<Record<string, string>> = {
   "主导航": "Main navigation",
   "手机导航": "Mobile navigation",
   "选择日期": "Choose date",
+  "前一天": "Previous day",
+  "后一天": "Next day",
   "今天": "Today",
   "昨天": "Yesterday",
   "{0}的饮食": "Food · {0}",

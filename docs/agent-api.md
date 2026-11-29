@@ -1,10 +1,10 @@
-# Food and workout API
+# 日衡 · DayBaseline 饮食与训练 API
 
 The hosted app exposes an optional HTTPS API for a connector to log meals or workouts to a specific account. Start with [the OpenAPI definition](../public/food-records.openapi.json). Replace https://example.com in the definition with your deployment URL before importing it.
 
 ## Setup
 
-1. Create or sign in to the Cut Log account you want the connector to use. Copy its user UUID from Supabase Authentication.
+1. Create or sign in to the 日衡 · DayBaseline account you want the connector to use. Copy its user UUID from Supabase Authentication.
 2. Run `supabase/schema.sql` and `supabase/agent.sql` in your Supabase project. Set `FITNESS_AGENT_ENABLED=1` on the server and redeploy.
 3. Generate a separate credential for each connector.
 
@@ -16,7 +16,7 @@ The script prints SQL to register or revoke the credential. Run the registration
 
 For Muse, see the [custom connector documentation](https://www.meta.com/help/superintelligence/1687253048996149/). Give the connector the HTTPS URL and the OpenAPI definition. The instructions below describe the app's confirmation flow.
 
-> Use the Cut Log API to read and write food records. Use Pacific Time for dates. Nutrition values are totals for the amount eaten. Mark estimates as estimate and use a range when possible. For a photo, preview the meal, show the food, weight, calories, and macros to the user, and wait for confirmation before saving. Use the original payload and idempotency key when confirming. For edits and deletes, read the current record revision first. If duplicate_meal is returned, check whether the user ate another meal or retried the first one.
+> Use the DayBaseline API to read and write food records. Use Pacific Time for dates. Nutrition values are totals for the amount eaten. Mark estimates as estimate and use a range when possible. For a photo, preview the meal, show the food, weight, calories, and macros to the user, and wait for confirmation before saving. Use the original payload and idempotency key when confirming. For edits and deletes, read the current record revision first. If duplicate_meal is returned, check whether the user ate another meal or retried the first one.
 
 ## Requests
 
@@ -31,7 +31,7 @@ Use `Authorization: Bearer <connector-token>` on requests. Include `Idempotency-
 | DELETE | /api/v1/food-records/{id} | Delete a food record. Send its revision in If-Match. |
 | POST | /api/v1/workouts | Add a workout with a credential that can log workouts. |
 
-A meal payload can contain one or more foods.
+A meal payload can contain one or more foods. The example uses fictional data.
 
 ```json
 {

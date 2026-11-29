@@ -62,11 +62,36 @@ export type FoodDraft = {
 export type FoodLog = FoodDraft & { day: string; meal: Meal; time: number };
 export type FoodPreset = { spec: FoodSpec; amount: number; unit: string; grams: number | null };
 
+export type WeightUnit = "lb" | "kg";
+export const LOAD_MODES = ["dumbbell", "barbell", "plates", "machine", "bodyweight", "assisted", "other", "unknown"] as const;
+export type LoadMode = typeof LOAD_MODES[number];
+export type WeightInput = { weight: number; unit: WeightUnit };
+
+// Keep the original unit on every set and retain the equipment setup with the recording.
+export type StrengthDefinition = {
+  exerciseId: string;
+  name: string;
+  muscle: Muscle;
+  mode: LoadMode;
+  variant: string;
+  dumbbells?: 1 | 2;
+  bar?: WeightInput | null;
+};
+export type StrengthSet = {
+  weight: number | null;
+  unit: WeightUnit;
+  reps: number;
+  warmup?: boolean;
+  note?: string;
+};
+export type StrengthMove = StrengthDefinition & { sets: StrengthSet[] };
+export type StrengthFavorite = StrengthDefinition & { unit: WeightUnit };
+
 export type Exercise = {
   name: string;
   muscle: Muscle;
   weight: number;
-  unit: "lb" | "kg";
+  unit: WeightUnit;
   sets: number;
   reps: number;
 };
@@ -74,16 +99,18 @@ export type Workout = {
   day: string;
   kind: WorkoutKind;
   exercises: Exercise[];
+  strengthDetails?: StrengthMove[];
   muscles?: Muscle[];
   minutes: number | null;
   note: string;
   time: number;
 };
-export type WorkoutPreset = Pick<Workout, "kind" | "exercises" | "muscles" | "minutes" | "note"> & { name: string };
+export type WorkoutPreset = Pick<Workout, "kind" | "exercises" | "strengthDetails" | "muscles" | "minutes" | "note"> & { name: string };
 
 // A workout can name the muscle group before its exercise details are known.
 export function workoutMuscles(workout: Workout): Muscle[] {
-  return [...new Set([...(workout.muscles ?? []), ...workout.exercises.map(({ muscle }) => muscle)])];
+  return [...new Set([...(workout.muscles ?? []), ...workout.exercises.map(({ muscle }) => muscle),
+    ...(workout.kind === "strength" ? (workout.strengthDetails ?? []).map(({ muscle }) => muscle) : [])])];
 }
 
 export type Profile = {
@@ -99,6 +126,7 @@ export type Profile = {
   fat: number;
   paceMin: number;
   paceMax: number;
+  sleepGoalMinutes?: number;
   handledReview?: string;
 };
 
@@ -136,11 +164,13 @@ export function energyEstimate(profile: Profile) {
 export type Records = {
   profile: Profile;
   food: FoodLog;
+  food_day: { day: string; target: Nutrition };
   workout: Workout;
   weight: { day: string; kg: number };
   activity: { day: string; activity: Activity };
   food_preset: FoodPreset;
   workout_preset: WorkoutPreset;
+  strength_exercise: StrengthFavorite;
 };
 export type RecordKind = keyof Records;
 

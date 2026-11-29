@@ -1,0 +1,233 @@
+/* Compact exercise cards in the training dialog use the same tokens as the log. */
+.strength-editor,
+.strength-editor-picker,
+.strength-set-list {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.strength-editor {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+
+.strength-editor-title,
+.strength-move-head,
+.strength-copy-session {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.strength-copy-session {
+  justify-content: flex-start;
+}
+
+.strength-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.strength-editor-actions .button,
+.strength-copy-session .button {
+  min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: 10px;
+  white-space: normal;
+}
+
+.strength-move,
+.strength-legacy {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.strength-move-head {
+  flex-wrap: nowrap;
+  margin: -4px 0;
+}
+
+.strength-move-head h4 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.strength-move .icon-button {
+  width: 44px;
+  height: 44px;
+}
+
+.strength-move-fields,
+.strength-setup,
+.strength-bar-fields {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.strength-bar-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.strength-setup {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--inset);
+}
+
+.strength-setup > .field {
+  max-width: 175px;
+}
+
+.strength-move-fields {
+  grid-template-columns: minmax(0, 1.3fr) minmax(82px, .7fr);
+}
+
+.strength-set {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+  padding: 3px 8px 5px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.strength-set legend {
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: .8125rem;
+  font-weight: 650;
+}
+
+.strength-set-fields {
+  display: grid;
+  align-items: end;
+  gap: 5px;
+  grid-template-columns: minmax(0, 100px);
+  min-width: 0;
+}
+
+.strength-set-fields[data-weight="true"] {
+  grid-template-columns: minmax(0, 1.1fr) minmax(4rem, .9fr) minmax(0, .86fr);
+}
+
+.strength-move .field > span {
+  overflow-wrap: anywhere;
+}
+
+.strength-load-preview,
+.strength-last-sets,
+.strength-copy-session time,
+.strength-last time {
+  font-variant-numeric: tabular-nums;
+}
+
+.strength-set-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+}
+
+.strength-set-tools .checkbox,
+.strength-set-tools .text-link,
+.strength-favorite {
+  min-height: 44px;
+}
+
+.strength-set-tools .icon-button {
+  margin-left: auto;
+}
+
+.strength-last,
+.strength-history-confirm {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  padding: 9px;
+  border-radius: 9px;
+  background: var(--inset);
+}
+
+.strength-last > p {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+  color: var(--soft);
+  font-size: .875rem;
+}
+
+.strength-last time {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.strength-last-sets {
+  display: grid;
+  gap: 5px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: .8125rem;
+  overflow-wrap: anywhere;
+}
+
+.strength-last-sets li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 7px;
+}
+
+.strength-last-sets strong {
+  color: var(--soft);
+}
+
+.strength-last summary {
+  width: fit-content;
+  min-height: 40px;
+  padding-block: 9px;
+  color: var(--accent-text);
+  font-size: .8125rem;
+  cursor: pointer;
+}
+
+.strength-history-confirm {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--soft);
+  font-size: .875rem;
+}
+
+@media (max-width: 360px) {
+  #workout-form .workout-date-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 429px) {
+  .strength-move-fields > .field:nth-child(n + 3) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 430px) {
+  .strength-move-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

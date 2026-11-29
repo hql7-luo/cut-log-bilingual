@@ -8,3 +8,8 @@ out/
 next-env.d.ts
 demo.html
 .DS_Store
+exports/
+backups/
+*.pem
+*.key
+*.p12

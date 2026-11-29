@@ -3,95 +3,179 @@
 import { useLanguage } from "./language";
 import { useMemo, useState } from "react";
 import { calendarDays } from "../lib/calendar";
-import { compactDay, shiftDay } from "../lib/dates";
-import { MUSCLES, MUSCLE_LABELS, WORKOUT_KINDS, WORKOUT_LABELS, makeId, workoutMuscles, type Exercise, type LogRow,
-  type Muscle, type Workout, type WorkoutKind, type WorkoutPreset } from "../lib/model";
-import { normalize, number } from "../lib/nutrition";
+import { compactDay, isDay, shiftDay } from "../lib/dates";
+import { MUSCLES, MUSCLE_LABELS, WORKOUT_KINDS, WORKOUT_LABELS, workoutMuscles, type Exercise, type LogRow,
+  type Muscle, type StrengthFavorite, type StrengthMove, type Workout, type WorkoutKind, type WorkoutPreset } from "../lib/model";
+import { dualWeight, strengthCatalog, type StrengthEntry } from "../lib/strength";
 import { weeklyWorkouts } from "../lib/trends";
 import { WorkoutList } from "./dashboard";
+import { checkStrengthCounts, draftStrengthMove, fitsStrengthRecord, legacyStrengthDraft, saveStrengthDraft,
+  StrengthEditor, strengthLimitText, type StrengthMoveDraft } from "./strength-editor";
+import { StrengthInsights } from "./strength-insights";
 import { Button, CardHead, Empty, ErrorText, Field, Icon, IconButton, Modal } from "./ui";
 
-const common: Record<Muscle, string[]> = {
-  chest: ["卧推", "上斜哑铃卧推", "夹胸"],
-  back: ["高位下拉", "坐姿划船", "引体向上"],
-  shoulders: ["肩推", "绳索侧平举", "Y 字上举", "反向飞鸟"],
-  legs: ["深蹲", "倒蹬机", "腿弯举", "罗马尼亚硬拉"],
-  arms: ["弯举", "三头下压"],
-  core: ["卷腹", "悬垂举腿"],
+// Keep source records intact until the user changes the exercise details.
+type StrengthWorkoutDraft = {
+  legacy: Exercise[];
+  saved?: StrengthMove[];
+  moves: StrengthMoveDraft[];
+  edited: boolean;
 };
-type ExerciseDraft = { key: string; name: string; muscle: Muscle; weight: string; unit: "lb" | "kg"; sets: string; reps: string };
-const emptyExercise = (muscle: Muscle = "chest"): ExerciseDraft => ({
-  key: makeId(), name: "", muscle, weight: "", unit: "lb", sets: "3", reps: "10",
-});
-const exerciseDraft = (entry: Exercise): ExerciseDraft => ({
-  ...entry, key: makeId(), weight: String(entry.weight), sets: String(entry.sets), reps: String(entry.reps),
-});
 
-export function WorkoutModal({ today, date, initial, presets, save, close }: {
+function workoutDraft(source?: Pick<Workout, "exercises" | "strengthDetails">, detailed = true): StrengthWorkoutDraft {
+  return {
+    legacy: source?.exercises ?? [], saved: source?.strengthDetails, edited: false,
+    moves: detailed ? source?.strengthDetails?.map((move) => draftStrengthMove(move)) ?? [] : [],
+  };
+}
+
+export function WorkoutModal({ today, date, initial, presets, detailed, history, favorites, workouts, save, close, onViewHistory }: {
   today: string; date?: string; initial?: LogRow<"workout">; presets: LogRow<"workout_preset">[];
-  save: (workout: Workout, preset?: WorkoutPreset) => Promise<void>; close: () => void;
+  detailed: boolean; history: StrengthEntry[]; favorites: LogRow<"strength_exercise">[]; workouts?: LogRow<"workout">[];
+  save: (workout: Workout, preset?: WorkoutPreset, favorites?: StrengthFavorite[]) => Promise<void>;
+  close: () => void; onViewHistory: (exerciseId: string) => void;
 }) {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
+  const copy = (zh: string, en: string) => language === "en" ? en : zh;
   const existing = initial?.payload;
   const [kind, setKind] = useState<WorkoutKind>(existing?.kind ?? "strength");
   const [day, setDay] = useState(existing?.day ?? date ?? today);
   const [minute, setMinute] = useState(existing?.minutes ? String(existing.minutes) : "");
   const [note, setNote] = useState(existing?.note ?? "");
-  const [moves, setMoves] = useState(() => existing?.exercises.map(exerciseDraft) ?? []);
+  const [strength, setStrength] = useState(() => workoutDraft(existing, detailed));
   const [muscles, setMuscles] = useState<Muscle[]>(existing?.muscles ?? []);
   const [template, setTemplate] = useState(false);
   const [templateName, setTemplateName] = useState("");
+  const [presetApplied, setPresetApplied] = useState(false);
+  const [copiedDay, setCopiedDay] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const adjust = (key: string, change: Partial<ExerciseDraft>) => setMoves((before) =>
-    before.map((move) => move.key === key ? { ...move, ...change } : move));
+
+  const catalog = useMemo(() => detailed ? strengthCatalog(history, favorites) : [], [detailed, history, favorites]);
+  const favoriteIds = useMemo(() => new Set(favorites.map(({ payload }) => payload.exerciseId)), [favorites]);
+  const past = useMemo(() => detailed ? history.filter((entry) => entry.workoutId !== initial?.id
+    && (entry.day < day || (entry.day === day && (!existing || entry.time < existing.time)))) : [],
+    [day, detailed, existing, history, initial?.id]);
+  const priorWorkout = useMemo(() => {
+    if (!detailed || initial || !isDay(day)) return undefined;
+    const source = workouts?.filter(({ payload }) => payload.kind === "strength" && payload.day <= day)
+      .sort((a, b) => b.payload.day.localeCompare(a.payload.day) || b.payload.time - a.payload.time)[0]?.payload;
+    if (source) return { ...source, fromHistory: false };
+    const prior = past[0];
+    if (!prior) return undefined;
+    return {
+      day: prior.day, exercises: [], muscles: [], fromHistory: true,
+      strengthDetails: past.filter(({ workoutId }) => workoutId === prior.workoutId).map(({ move }) => move),
+    };
+  }, [day, detailed, initial, past, workouts]);
+  const activeMoves = strength.edited ? strength.moves : strength.saved ?? [];
+  const showLegacy = !strength.saved && !strength.edited && strength.legacy.length > 0;
+  const quickKeepsStrength = !detailed && ((strength.saved?.length ?? 0) > 0 || strength.legacy.length > 0);
+  const draftChanged = strength.edited || template || presetApplied || copiedDay !== ""
+    || kind !== (existing?.kind ?? "strength") || day !== (existing?.day ?? date ?? today)
+    || minute !== (existing?.minutes ? String(existing.minutes) : "") || note !== (existing?.note ?? "")
+    || muscles.join(",") !== (existing?.muscles ?? []).join(",");
 
   function usePreset(preset: WorkoutPreset) {
     setKind(preset.kind);
     setMinute(preset.minutes ? String(preset.minutes) : "");
     setNote(preset.note);
-    setMoves(preset.exercises.map(exerciseDraft));
+    setStrength(workoutDraft(preset));
     setMuscles(preset.muscles ?? []);
+    setPresetApplied(true);
+    setCopiedDay("");
+    setError("");
+  }
+
+  function copyPreviousSession() {
+    if (!priorWorkout) return;
+    if (priorWorkout.strengthDetails && !checkStrengthCounts(priorWorkout.strengthDetails)) {
+      setError(strengthLimitText(copy));
+      return;
+    }
+    const copied = workoutDraft(priorWorkout);
+    setStrength({ ...copied, edited: priorWorkout.fromHistory });
+    setMuscles((before) => [...new Set([...before, ...(priorWorkout.muscles ?? [])])]);
+    setCopiedDay(priorWorkout.day);
+    setError("");
+  }
+
+  function detailLegacy() {
+    const moves = legacyStrengthDraft(strength.legacy);
+    if (!moves) {
+      setError(copy("无法按组展开这条旧记录。请检查动作数量和旧组数。", "This older summary could not be opened as sets. Check the exercise and set counts."));
+      return;
+    }
+    setStrength({ legacy: [], moves, edited: true });
+    setError("");
+  }
+
+  function changeMoves(moves: StrengthMoveDraft[]) {
+    if (!moves.length && strength.moves.length > 0 && !muscles.length) {
+      const related = [...(strength.saved ?? []), ...strength.moves].map(({ muscle }) => muscle);
+      setMuscles([...new Set(related)]);
+    }
+    setStrength({ ...strength, moves, edited: true });
+    setError("");
   }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (busy) return;
     setError("");
-    if (!day || day > today) { setError("请选择今天或过去的日期。"); return; }
-    if (kind === "strength" && !moves.length && !muscles.length) { setError("请选择肌群或添加一个动作。"); return; }
-    const exercises: Exercise[] = kind === "strength" ? moves.map((move) => ({
-      name: common[move.muscle].find((name) => normalize(t(name)) === normalize(move.name)) ?? move.name.trim(),
-      muscle: move.muscle, weight: Number(move.weight),
-      unit: move.unit, sets: Number(move.sets), reps: Number(move.reps),
-    })) : [];
-    if (exercises.some((move) => !move.name || !move.sets || !move.reps)) { setError("请填写动作、组数和次数。"); return; }
-    if (template && !templateName.trim()) { setError("给模板填一个名称。"); return; }
-    const details = { kind, exercises, minutes: minute ? Number(minute) : null, note: note.trim(),
-      ...(kind === "strength" && muscles.length ? { muscles } : {}) };
+    if (!isDay(day) || day > today) { setError("请选择今天或过去的日期。"); return; }
+    if (kind === "strength" && !activeMoves.length && !strength.legacy.length && !muscles.length) {
+      setError("请选择肌群或添加一个动作。");
+      return;
+    }
+    if (detailed && template && !templateName.trim()) { setError("给模板填一个名称。"); return; }
+    let strengthDetails = strength.saved;
+    if (kind !== "strength" && (strength.saved || strength.edited)) strengthDetails = [];
+    let savedFavorites: StrengthFavorite[] = [];
+    if (kind === "strength" && detailed && strength.edited) {
+      const result = saveStrengthDraft(strength.moves, catalog, t, copy);
+      if ("error" in result) { setError(result.error); return; }
+      strengthDetails = result.moves;
+      savedFavorites = result.favorites;
+    }
+    const details = {
+      kind, exercises: kind === "strength" ? strength.legacy : [],
+      minutes: minute ? Number(minute) : null, note: note.trim(),
+      ...(kind === "strength" && muscles.length ? { muscles } : {}),
+      ...(strengthDetails !== undefined ? { strengthDetails } : {}),
+    };
+    const workout = { ...details, day, time: existing?.time ?? Date.now() };
+    const preset = detailed && template ? { ...details, name: templateName.trim() } : undefined;
+    if (strengthDetails?.length && ((strength.edited || !initial) && !fitsStrengthRecord(workout)
+      || (preset && !fitsStrengthRecord(preset)))) {
+      setError(copy("逐组记录超过了单次容量。请缩短组备注或减少组数。", "This workout is too large. Shorten the set notes or remove some sets."));
+      return;
+    }
     setBusy(true);
-    try { await save({ ...details, day, time: existing?.time ?? Date.now() }, template ? { ...details, name: templateName.trim() } : undefined); }
+    try { await save(workout, preset, savedFavorites.length ? savedFavorites : undefined); }
     catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }
   }
 
-  return <Modal title={initial ? t("编辑训练") : t("记录训练")} close={close} wide footer={
+  return <Modal title={initial ? t("编辑训练") : t("记录训练")} close={close} wide={detailed} footer={
     <Button type="submit" form="workout-form" variant="primary" icon="check" disabled={busy}>{busy ? t("正在保存…") : t("保存训练")}</Button>
   }>
     <form id="workout-form" className="form-stack" onSubmit={submit}>
-      {presets.length > 0 && !initial && <Field label={t("套用训练模板")}><select defaultValue="" onChange={(e) => {
-        const preset = presets.find(({ id }) => id === e.target.value); if (preset) usePreset(preset.payload);
+      {detailed && presets.length > 0 && !initial && <Field label={t("套用训练模板")}><select value="" onChange={(event) => {
+        const preset = presets.find(({ id }) => id === event.target.value);
+        if (preset) usePreset(preset.payload);
       }}><option value="">{t("选择模板…")}</option>{presets.map(({ id, payload }) => <option key={id} value={id}>{t(payload.name)}</option>)}</select></Field>}
-      <div className="form-grid">
-        <Field label={t("日期")}><input type="date" required max={today} value={day} onChange={(e) => setDay(e.target.value)}/></Field>
+      <div className="form-grid workout-date-fields">
+        <Field label={t("日期")}><input type="date" required max={today} value={day} onChange={(event) => setDay(event.target.value)}/></Field>
         <Field label={t("时长（分钟，选填）")}><input type="number" inputMode="numeric" min="1" max="600" value={minute}
-          onChange={(e) => setMinute(e.target.value)} placeholder="45" aria-describedby="workout-duration-help"/></Field>
+          onChange={(event) => setMinute(event.target.value)} placeholder="45" aria-describedby="workout-duration-help"/></Field>
       </div>
       <p className="fine" id="workout-duration-help">{t("消耗按训练时长估算。时长请扣除长时间等场或休息。")}</p>
       <div className="segments wrap" role="group" aria-label={t("训练类型")}>{WORKOUT_KINDS.map((value) =>
-        <button key={value} type="button" aria-pressed={kind === value} onClick={() => setKind(value)}>{t(WORKOUT_LABELS[value])}</button>)}</div>
+        <button key={value} type="button" aria-pressed={kind === value} disabled={quickKeepsStrength && value !== "strength"}
+          onClick={() => setKind(value)}>{t(WORKOUT_LABELS[value])}</button>)}</div>
       {kind === "strength" && <>
-        {(!moves.length || muscles.length > 0) && <div className="field">
+        <div className="field">
           <span>{t("训练肌群")}</span>
           <div className="segments wrap" role="group" aria-label={t("训练肌群")}>
             {MUSCLES.map((muscle) => <button key={muscle} type="button" aria-pressed={muscles.includes(muscle)}
@@ -99,37 +183,36 @@ export function WorkoutModal({ today, date, initial, presets, save, close }: {
               {t(MUSCLE_LABELS[muscle])}
             </button>)}
           </div>
+        </div>
+        {detailed && priorWorkout && !copiedDay && !activeMoves.length && !strength.legacy.length &&
+          <div className="strength-copy-session">
+            <Button icon="copy" onClick={copyPreviousSession}>{copy("复制上次力量训练", "Copy last strength session")}</Button>
+            <time className="fine" dateTime={priorWorkout.day}>{priorWorkout.day}</time>
+          </div>}
+        {copiedDay && <p className="fine" role="status">{copy(`已将 ${copiedDay} 的力量训练复制到草稿。`, `Copied the ${copiedDay} strength session into this draft.`)}</p>}
+        {showLegacy && <div className="strength-legacy">
+          <h3 className="minor-heading">{copy("旧版动作汇总", "Legacy exercise summary")}</h3>
+          <p className="fine">{copy("旧记录的器械或重量口径未知。", "The equipment or load convention for these older entries is unknown.")}</p>
+          <ul className="strength-last-sets">{strength.legacy.map((move, index) => <li key={index}>
+            <strong>{t(move.name)}</strong><span>{move.weight > 0 ? dualWeight(move.weight, move.unit) : copy("重量未记录", "Weight unrecorded")}</span>
+            <span>{t`${move.sets} 组 × ${move.reps} 次`}</span>
+          </li>)}</ul>
+          {detailed && <div className="strength-editor-actions">
+            <Button icon="edit" onClick={detailLegacy}>{copy("按组编辑", "Edit individual sets")}</Button>
+          </div>}
         </div>}
-        {moves.map((move) => <div className="exercise-editor" key={move.key}>
-          <div className="exercise-label">
-            <Field label={t("动作")}><input maxLength={70} list={`exercise-${move.key}`} required value={t(move.name)}
-              placeholder={t(common[move.muscle][0])} onChange={(e) => adjust(move.key, { name: e.target.value })}/>
-              <datalist id={`exercise-${move.key}`}>{common[move.muscle].map((name) => <option key={name} value={t(name)}/>)}</datalist>
-            </Field>
-            <Field label={t("肌群")}><select value={move.muscle} onChange={(e) => adjust(move.key, { muscle: e.target.value as Muscle })}>
-              {MUSCLES.map((value) => <option key={value} value={value}>{t(MUSCLE_LABELS[value])}</option>)}
-            </select></Field>
-            <IconButton icon="trash" label={t("移除动作")} onClick={() => setMoves((list) => list.filter(({ key }) => key !== move.key))}/>
-          </div>
-          <div className="form-grid four">
-            <Field label={t("重量")}><input type="number" inputMode="decimal" min="0" max="2500" step="any" placeholder="0"
-              value={move.weight} onChange={(e) => adjust(move.key, { weight: e.target.value })}/></Field>
-            <Field label={t("单位")}><select value={move.unit} onChange={(e) => adjust(move.key, { unit: e.target.value as Exercise["unit"] })}>
-              <option value="lb">lb</option><option value="kg">kg</option>
-            </select></Field>
-            <Field label={t("组数")}><input type="number" inputMode="numeric" min="1" max="100" required
-              value={move.sets} onChange={(e) => adjust(move.key, { sets: e.target.value })}/></Field>
-            <Field label={t("每组次数")}><input type="number" inputMode="numeric" min="1" max="300" required
-              value={move.reps} onChange={(e) => adjust(move.key, { reps: e.target.value })}/></Field>
-          </div>
-        </div>)}
-        <Button icon="plus" disabled={moves.length >= 30} onClick={() => setMoves((before) => [...before, emptyExercise(before.at(-1)?.muscle ?? muscles[0])])}>{t("加一个动作")}</Button>
+        {!detailed && !!strength.saved?.length && <p className="fine">
+          {copy(`已记录 ${strength.saved.length} 个动作。可在训练页编辑逐组数据。`,
+            `${strength.saved.length} exercises logged. Edit individual sets on the Training page.`)}
+        </p>}
+        {detailed && !showLegacy && <StrengthEditor moves={strength.moves} change={changeMoves} history={past} catalog={catalog}
+          favoriteIds={favoriteIds} defaultMuscle={muscles[0]} draftChanged={draftChanged} onViewHistory={onViewHistory}/>}
       </>}
-      <Field label={t("训练备注（选填）")}><textarea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)}
+      <Field label={t("训练备注（选填）")}><textarea rows={2} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)}
         placeholder={t("例如坡度 10%，或今天最后一组的感觉")}/></Field>
-      <label className="checkbox"><input type="checkbox" checked={template} onChange={(e) => setTemplate(e.target.checked)}/> {t("保存为训练模板")}</label>
-      {template && <Field label={t("模板名称")}><input value={templateName} required maxLength={65} placeholder={t("背部训练")}
-        onChange={(e) => setTemplateName(e.target.value)}/></Field>}
+      {detailed && <label className="checkbox"><input type="checkbox" checked={template} onChange={(event) => setTemplate(event.target.checked)}/> {t("保存为训练模板")}</label>}
+      {detailed && template && <Field label={t("模板名称")}><input value={templateName} required maxLength={65} placeholder={t("背部训练")}
+        onChange={(event) => setTemplateName(event.target.value)}/></Field>}
       <ErrorText>{error}</ErrorText>
     </form>
   </Modal>;
@@ -143,13 +226,13 @@ function trainingTag(workout: Workout) {
   return muscles.length === 1 ? MUSCLE_LABELS[muscles[0]] : "力量";
 }
 
-export function TrainingPage({ today, day, selectDay, rows, presets, edit, remove, deletePreset, add }: {
+export function TrainingPage({ today, day, selectDay, rows, presets, edit, remove, deletePreset, add, favorites, removeFavorite, focus }: {
   today: string; day: string; selectDay: (day: string) => void; rows: LogRow<"workout">[]; presets: LogRow<"workout_preset">[];
   edit: (row: LogRow<"workout">) => void; remove: (row: LogRow<"workout">) => void;
   deletePreset: (row: LogRow<"workout_preset">) => void; add: (day: string) => void;
+  favorites: LogRow<"strength_exercise">[]; removeFavorite: (row: LogRow<"strength_exercise">) => void; focus?: string;
 }) {
   const { language, t } = useLanguage();
-  const [selected, setSelected] = useState("");
   const ordered = useMemo(() => [...rows].sort((a, b) => b.payload.day.localeCompare(a.payload.day) || b.payload.time - a.payload.time), [rows]);
   const recentStart = shiftDay(today, -6);
   const yesterday = shiftDay(today, -1);
@@ -164,15 +247,15 @@ export function TrainingPage({ today, day, selectDay, rows, presets, edit, remov
   const dateLabel = (date: string) => date === today ? t("今天") : date === yesterday ? t("昨天") : compactDay(date);
   const dateSeparator = language === "en" ? ", " : "，";
   const stats = weeklyWorkouts(rows.map(({ payload }) => payload), today);
-  const choices = [...new Map(ordered.flatMap(({ payload }) => payload.exercises.map(({ name }) => [normalize(name), name]))).entries()];
-  const history = selected ? ordered.flatMap(({ id, payload }) => payload.exercises
-    .filter(({ name }) => normalize(name) === selected)
-    .map((move, index) => ({ id: id + index, day: payload.day, move }))).slice(0, 60) : [];
 
   return <div className="subpage-grid">
     <div className="dashboard-column">
       <section className="card padded">
-        <CardHead title={t("最近 7 天")} icon="calendar"/>
+        <CardHead title={t("最近 7 天")} icon="calendar">
+          <input className="sleep-date" type="date" max={today} value={day}
+            aria-label={language === "en" ? "Training date" : "训练日期"}
+            onChange={(event) => { if (event.target.value && event.target.value <= today) selectDay(event.target.value); }}/>
+        </CardHead>
         <div className="calendar-grid training-dates" role="group" aria-label={t("最近 7 天训练")}>
           {calendarDays(recentStart, today).map((date) => {
             const tags = [...(recent.get(date) ?? [])];
@@ -188,7 +271,7 @@ export function TrainingPage({ today, day, selectDay, rows, presets, edit, remov
         </div>
         <section className="training-day-records" aria-labelledby="training-day-heading">
           <h3 id="training-day-heading">{t`${dateLabel(day)}的训练`}</h3>
-          {dailyRows.length ? <WorkoutList rows={dailyRows} onEdit={edit} onDelete={remove} showDetails/> :
+          {dailyRows.length ? <WorkoutList rows={dailyRows} onEdit={edit} onDelete={remove} showDetails showStrengthDetails/> :
             <Empty icon="lift" title={t("当天没有训练记录。")} action={<Button icon="plus" onClick={() => add(day)}>{t("添加当天训练")}</Button>}/>}
         </section>
       </section>
@@ -208,23 +291,21 @@ export function TrainingPage({ today, day, selectDay, rows, presets, edit, remov
       </section>
     </div>
     <div className="dashboard-column">
-      <section className="card padded">
-        <CardHead title={t("动作历史")} icon="chart"/>
-        {choices.length ? <>
-          <Field label={t("动作")}><select value={selected} onChange={(e) => setSelected(e.target.value)}>
-            <option value="">{t("选择动作查看历史")}</option>{choices.map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}
-          </select></Field>
-          {history.map(({ id, day, move }) => <div className="history-row" key={id}>
-            <span>{compactDay(day)}</span><strong>{number.format(move.weight)} {move.unit}</strong><span>{t`${move.sets} 组 × ${move.reps} 次`}</span>
-          </div>)}
-        </> : <p className="muted">{t("录入力量训练后，可以按动作查看重量与次数。")}</p>}
-      </section>
+      <StrengthInsights rows={rows} today={today} focus={focus} favorites={favorites}/>
       <section className="card padded">
         <CardHead title={t("训练模板")} icon="star"/>
         {presets.length ? presets.map((preset) => <div className="history-row" key={preset.id}>
           <span>{t(preset.payload.name)}</span><IconButton icon="trash" label={t`删除模板 ${t(preset.payload.name)}`} onClick={() => deletePreset(preset)}/>
         </div>) : <p className="muted">{t("记录训练时可保存常做动作，之后一键套用。")}</p>}
       </section>
+      {favorites.length > 0 && <section className="card padded">
+        <CardHead title={language === "en" ? "Favorite exercises" : "常用动作"} icon="star"/>
+        {favorites.map((favorite) => <div className="history-row" key={favorite.id}>
+          <span>{[t(favorite.payload.name), favorite.payload.variant].filter(Boolean).join(" · ")}</span>
+          <IconButton icon="trash" label={language === "en" ? `Remove ${t(favorite.payload.name)} from favorites` : `移除常用动作 ${favorite.payload.name}`}
+            onClick={() => removeFavorite(favorite)}/>
+        </div>)}
+      </section>}
     </div>
   </div>;
 }
