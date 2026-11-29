@@ -1,5 +1,6 @@
 "use client";
 
+import { SleepConnection } from "./sleep-connection";
 import { useLanguage } from "./language";
 import { useState } from "react";
 import { ACTIVITIES, ACTIVITY_LABELS, ACTIVITY_LEVELS, dailyTarget, energyEstimate, MEAL_LABELS, type FoodLog, type Profile, type Row } from "../lib/model";
@@ -52,7 +53,7 @@ function AccountForm({ auth }: { auth: ReturnType<typeof useCloudAuth> }) {
 }
 
 function ProfileForm({ profile, latest, save }: { profile: Profile; latest?: number; save: (profile: Profile) => Promise<void> }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [draft, setDraft] = useState(profile);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -128,6 +129,11 @@ function ProfileForm({ profile, latest, save }: { profile: Profile; latest?: num
         </div>
         <p className="fine">{t("进度页比较连续两周的平均体重。体重也会随水分变化。")}</p>
       </div>
+      <Field label={language === "en" ? "Sleep goal (hours, optional)" : "睡眠目标（小时，可选）"}>
+        <input type="number" inputMode="decimal" min="4" max="14" step="0.25"
+          value={draft.sleepGoalMinutes === undefined ? "" : draft.sleepGoalMinutes / 60}
+          onChange={(e) => update({ sleepGoalMinutes: e.target.value ? Math.round(Number(e.target.value) * 60) : undefined })}/>
+      </Field>
       <ErrorText>{error}</ErrorText>
       <Button variant="primary" type="submit" icon="check" disabled={busy}>{busy ? t("正在保存…") : t("保存设置")}</Button>
     </section>
@@ -138,7 +144,7 @@ export function SettingsPage({ profile, latest, theme, setTheme, auth, store, pr
   message }: {
   profile: Profile; latest?: number; theme: Theme; setTheme: (theme: Theme) => void; auth: ReturnType<typeof useCloudAuth>;
   store: ReturnType<typeof useTracker>; providers: Providers; save: (profile: Profile) => Promise<void>;
-  exportData: () => void; clearSamples: () => Promise<void>; hasSamples: boolean; message: (text: string) => void;
+  exportData: () => Promise<void>; clearSamples: () => Promise<void>; hasSamples: boolean; message: (text: string) => void;
 }) {
   const { language, t } = useLanguage();
   const [busy, setBusy] = useState(false);
@@ -196,13 +202,14 @@ export function SettingsPage({ profile, latest, theme, setTheme, auth, store, pr
             </div>
           </div>)}
       </section>
+      {auth.session && !auth.recovery && <SleepConnection key={auth.session.user.id} auth={auth}/>}
       <section className="card padded form-stack">
         <CardHead title={t("显示与数据")} icon="device"/>
         <div className="segments compact" role="group" aria-label={t("网页主题")}>
           <button type="button" aria-pressed={theme === "dark"} onClick={() => setTheme("dark")}><Icon name="moon" size={16}/> {t("深色")}</button>
           <button type="button" aria-pressed={theme === "light"} onClick={() => setTheme("light")}><Icon name="sun" size={16}/> {t("浅色")}</button>
         </div>
-        <Button icon="download" onClick={exportData}>{t("导出 CSV")}</Button>
+        <Button icon="download" disabled={busy} onClick={() => act(exportData)}>{t("导出 CSV")}</Button>
         {hasSamples && <>
           <p className="fine">{t("示例仅用于体验。开始空白记录会移除示例，保留你已填写的数据。")}</p>
           <Button icon="check" disabled={busy} onClick={() => act(clearSamples)}>{t("移除示例，开始记录")}</Button>
