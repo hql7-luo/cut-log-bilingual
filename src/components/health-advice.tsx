@@ -42,11 +42,11 @@ const actions: Record<HealthSummary["priority"], [string, string]> = {
     "Keep logging the same way so you can compare this period with your next check-in."],
 };
 
-function positiveText(summary: HealthSummary, en: boolean) {
+function positiveText(summary: HealthSummary, en: boolean, translate: (name: string) => string) {
   const { positive, training, food, sleep } = summary;
   switch (positive) {
     case "strength-up": {
-      const name = training.patterns.find(({ direction }) => direction === "up")!.name;
+      const name = translate(training.patterns.find(({ direction }) => direction === "up")!.name);
       return en ? `${name} improved in repeated comparable working sets.` : `${name} 的可比工作组有多次进步。`;
     }
     case "weight-goal": return en ? "Average weight is moving within your goal pace across two comparisons." : "连续两段均重变化都在你设的速度范围内。";
@@ -155,6 +155,7 @@ function WeightEvidence({ summary, profile, en }: { summary: HealthSummary; prof
 }
 
 function StrengthEvidence({ summary, en }: { summary: HealthSummary; en: boolean }) {
+  const { t } = useLanguage();
   const { training, window } = summary;
   const directionNames = { up: en ? "Improved" : "进步", down: en ? "Repeated decline" : "重复回落", steady: en ? "Steady" : "相近" };
   return <section className="health-evidence">
@@ -175,7 +176,7 @@ function StrengthEvidence({ summary, en }: { summary: HealthSummary; en: boolean
       const change = !isReps && mode === "assisted" && delta !== null ? -delta : delta;
       const basis = isReps ? (mode === "bodyweight" ? (en ? "Bodyweight reps" : "自重次数") : (en ? "Reps at the same load" : "同重量次数")) :
         mode === "assisted" ? (en ? "Assistance at the same reps" : "同次数的辅助重量") : (en ? "Load at the same reps" : "同次数负重");
-      return <li key={`${name}:${i}`}><strong>{name}</strong> · {directionNames[direction]}
+      return <li key={`${name}:${i}`}><strong>{t(name)}</strong> · {directionNames[direction]}
         <small>{dateRange(dates[0], dates.at(-1)!)} · {en ? `${dates.length} training days` : `${dates.length} 个训练日`}</small>
         {change !== null && <small>{example.earlier} → {example.day} · {basis} {change > 0 ? "+" : ""}{numberAndUnit(change, isReps ? (en ? "reps" : "次") : "kg")}</small>}
       </li>;
@@ -237,7 +238,7 @@ function SleepEvidence({ summary, status, en }: { summary: HealthSummary; status
 export function HealthAdvice({ view, rows, profile, day, today, showMuse = true }: {
   view: SleepView; rows: Row[]; profile: Profile; day: string; today: string; showMuse?: boolean;
 }) {
-  const { language } = useLanguage();
+  const { language, t } = useLanguage();
   const en = language === "en";
   const [selection, setSelection] = useState<{ window: HealthWindow; day: string } | null>(null);
   const summaries = useMemo(() => HEALTH_WINDOWS.map((window) => healthSummary({ rows, profile, nights: view.nights, day, today, window,
@@ -245,7 +246,7 @@ export function HealthAdvice({ view, rows, profile, day, today, showMuse = true 
   const focus = focusHealth(summaries[0], summaries[1], summaries[2]);
   const summary = (selection?.day === day ? summaries.find(({ window }) => window === selection.window) : undefined) ?? focus;
   const window = summary.window;
-  const positive = positiveText(summary, en);
+  const positive = positiveText(summary, en, t);
   const muse = showMuse && view.reports.find((report) => report.kind === "daily" && report.day === summary.end);
   return <section className="card padded health-advice">
     <CardHead title={en ? "Health advice" : "健康建议"} icon="sparkle"/>
@@ -274,7 +275,7 @@ export function HealthAdvice({ view, rows, profile, day, today, showMuse = true 
       </div>
       {muse && <div className="muse-advice health-muse"><span>{en ? "Muse · synced nightly advice" : "Muse · 同步的当晚建议"}</span><p>{muse.advice}</p></div>}
       <p className="health-detail-note health-source">{en ? "DayBaseline generates these suggestions in your browser from your records and goals." :
-        "日衡在浏览器中根据你的记录和目标生成建议。"}</p>
+        "DayBaseline 在浏览器中根据你的记录和目标生成建议。"}</p>
     </details>
   </section>;
 }

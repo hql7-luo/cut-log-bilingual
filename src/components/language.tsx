@@ -2,16 +2,19 @@
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { asLanguage, translate, type Language, type Translate } from "../lib/locale";
+import { DEMO_EDITION } from "../lib/public-config";
 
 const storageKey = "cut-log:language";
+const initialLanguage = DEMO_EDITION ? "en" : "zh";
 const LanguageContext = createContext<{ language: Language; t: Translate; setLanguage: (language: Language) => void }>({
-  language: "zh", t: (message, ...values) => translate("zh", message, ...values), setLanguage: () => {},
+  language: initialLanguage, t: (message, ...values) => translate(initialLanguage, message, ...values), setLanguage: () => {},
 });
 
-// A shared link can select a version. The visible switch remembers a device's choice.
+// Self-hosted accounts can remember a language across visits.
 export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [language, update] = useState<Language>("zh");
+  const [language, update] = useState<Language>(initialLanguage);
   useEffect(() => {
+    if (DEMO_EDITION) return;
     function read() {
       const openLanguage = asLanguage(new URLSearchParams(window.location.search).get("lang"));
       if (openLanguage) { update(openLanguage); return; }
@@ -25,7 +28,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.lang = language === "en" ? "en" : "zh-CN";
-    const title = "日衡 · DayBaseline";
+    const title = "DayBaseline";
     document.title = title;
     document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute("content", title);
     document.querySelector('link[rel="manifest"]')?.setAttribute("href", language === "en" ? "/manifest.en.webmanifest" : "/manifest.webmanifest");
@@ -35,6 +38,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     language,
     t: (message: string | TemplateStringsArray, ...values: unknown[]) => translate(language, message, ...values),
     setLanguage(next: Language) {
+      if (DEMO_EDITION) return;
       update(next);
       try { localStorage.setItem(storageKey, next); } catch { /* The switch still works in this tab. */ }
       const url = new URL(window.location.href);

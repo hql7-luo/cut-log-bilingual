@@ -63,8 +63,11 @@ function moveDefinition(draft: StrengthMoveDraft, translate: (name: string) => s
   const original = draft.source?.name;
   const canonical = original && normalize(name) === normalize(translate(original)) ? original
     : common[draft.muscle].find((choice) => normalize(name) === normalize(translate(choice))) ?? name;
+  const originalVariant = draft.source?.variant;
+  const variant = draft.variant.trim();
   return {
-    name: canonical, muscle: draft.muscle, mode: draft.mode, variant: draft.variant.trim(),
+    name: canonical, muscle: draft.muscle, mode: draft.mode,
+    variant: originalVariant && normalize(variant) === normalize(translate(originalVariant)) ? originalVariant : variant,
     ...(draft.mode === "dumbbell" ? { dumbbells: draft.dumbbells } : {}),
     ...(draft.mode === "plates" ? { bar: barWeight === null ? null : { weight: barWeight, unit: draft.barUnit } } : {}),
   };
@@ -316,7 +319,7 @@ function MoveEditor({ move, index, history, catalog, favoriteIds, setCount, draf
           <option key={mode} value={mode}>{loadNames[mode][language === "en" ? 1 : 0]}</option>)}
       </select></Field>
       <Field label={copy("变式（选填）", "Variation (optional)")}>
-        <input maxLength={70} value={move.variant} onChange={(event) => change({ variant: event.target.value })}
+        <input maxLength={70} value={t(move.variant)} onChange={(event) => change({ variant: event.target.value })}
           placeholder={copy("如上斜 30°、宽握", "e.g. 30° incline, wide grip")}/>
       </Field>
     </div>
@@ -363,7 +366,7 @@ function MoveEditor({ move, index, history, catalog, favoriteIds, setCount, draf
 function choiceLabel(choice: StrengthFavorite, language: "zh" | "en", translate: (name: string) => string) {
   const count = choice.dumbbells ?? 2;
   const equipment = loadNames[choice.mode][language === "en" ? 1 : 0];
-  return [translate(choice.name), choice.variant, equipment,
+  return [translate(choice.name), translate(choice.variant), equipment,
     choice.mode === "dumbbell" ? (language === "en" ? `${count} total` : `${count} 只`) : ""].filter(Boolean).join(" · ");
 }
 
