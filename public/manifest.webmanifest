@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "日衡 · DayBaseline",
-  "short_name": "日衡",
+  "name": "DayBaseline",
+  "short_name": "DayBaseline",
   "description": "个人饮食、训练和体重记录",
   "lang": "zh-CN",
   "start_url": "/",

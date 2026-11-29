@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "日衡 · DayBaseline · Food and Workouts",
+    "title": "DayBaseline · Food and Workouts",
     "version": "1.1.0",
     "description": "Read and write nutrition totals and append authorized workouts. Store the bearer token in secure connector credentials."
   },
