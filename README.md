@@ -8,14 +8,16 @@ DayBaseline is a personal health and fitness analytics platform. It brings nutri
 
 | Area | What it does |
 | --- | --- |
-| Daily overview | Review sleep, nutrition, weight, and the day's workouts. Browse earlier dates and check the evidence behind suggestions. |
-| Nutrition | Enter meals in natural language or by hand, review portions and nutrition, and reuse saved foods. Mark a complete day to compare intake with estimated expenditure. |
+| Daily overview | See sleep, nutrition, weight and training in one view. Compare burn so far and projected full-day burn with logged intake. Browse earlier dates and see coverage in 7- and 30-day estimates. |
+| Nutrition | Enter meals in natural language or by hand, review portions and nutrition, and reuse saved foods. A completed food log is optional and can support 14- or 30-day calibration in a personal journal. |
 | Sleep | Browse duration, estimated stages, timing, and 7- and 30-day trends. An optional private deployment can import authorized Apple Health summaries through Muse. |
-| Training | Log a workout in seconds or record individual sets. Copy recent work, switch between lb and kg, and review personal records, load, reps, volume, and frequency. |
+| Training | Log a session with its duration, intensity or pace. See estimated extra burn by workout, track strength sets across lb and kg, and review personal records, volume and frequency. |
 | Progress | Review weight trends, filter history in the calendar, and export records to CSV. |
-| Health insights | Compare the records available for 1, 7, and 30 days. Each suggestion includes the underlying period and coverage. |
+| Health insights | Compare the records available for 1, 7, and 30 days. Explore a sample strength rotation and see how completed workouts and recovery shape suggestions. |
 
 The public demo opens in English with fictional records. Work you enter in the demo stays in your browser. Use Settings to clear the sample records and try an empty journal. Calorie burn and sleep stages are estimates.
+
+Workout energy combines the recorded duration and available measurements with [2024 Adult Compendium MET references](https://pacompendium.com/adult-compendium/) and [ACSM treadmill equations](https://bmjopensem.bmj.com/content/bmjosem/suppl/2021/06/08/7.2.e001106.DC1/bmjsem-2021-001106supp001_data_supplement.pdf). A device reading is saved as reference. A separately confirmed active-calorie correction can replace the estimate for that session.
 
 ## Run locally
 
