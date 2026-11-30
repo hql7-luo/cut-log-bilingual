@@ -225,7 +225,7 @@ function CheckInForm({ day, before, onSave, close }: { day: string; before: Trai
 function RecommendationEvidence({ result }: { result: TrainingAdvice }) {
   const { en, copy, muscles } = useCycleLabels();
   const { t } = useLanguage();
-  const { week, month, muscleDates, basketball, cardio, workload, sleep, nutrition } = result.evidence;
+  const { week, month, consecutive, muscleDates, basketball, cardio, workload, sleep, nutrition } = result.evidence;
   const fmt = new Intl.NumberFormat(en ? "en-US" : "zh-CN", { maximumFractionDigits: 1 });
   const strengthDays = copy(`近 7 天 ${week} 天 · 近 30 天 ${month} 天`, `${week} days in the last 7 · ${month} in the last 30`);
   const metric = (name: string, value: ReactNode) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>;
@@ -241,6 +241,7 @@ function RecommendationEvidence({ result }: { result: TrainingAdvice }) {
     <summary><Icon name="down" size={14}/>{copy("训练建议依据", "Training evidence")}</summary>
     <dl className="cycle-evidence-grid">
       {metric(copy("力量训练日", "Strength days"), strengthDays)}
+      {metric(copy("此前连续力量训练", "Consecutive strength days before today"), consecutive)}
       {[...new Set([...result.target, ...(result.alternate ? [result.alternate] : [])])].map((muscle) => {
         const recorded = muscleDates[muscle];
         return metric(copy(`${muscles([muscle])}上次训练`, `Last ${muscles([muscle]).toLowerCase()} session`),
@@ -276,65 +277,40 @@ export function TrainingRecommendation({ rows, profile, nights, day, today, demo
   const next = label(result.cycle.next, result.cycle.extraLabel);
   const extraMuscles = muscles(result.target);
   const nextLabel = result.cycle.next === "extra" ? copy(`${next}（${extraMuscles}）`, `${next} (${extraMuscles})`) : next;
-  const hasNoTime = result.checkIn.minutes === 0;
+  const recovery = result.advice === "rest" || result.advice === "light";
   const title = {
-    completed: copy("力量已记录，接下来留给恢复", "Strength logged. Leave the rest for recovery."),
-    rest: hasNoTime ? copy("今天留给休息", "Take a rest day") : copy("先安排休息或轻度恢复", "Prioritize rest or easy recovery"),
-    light: copy(`轻量练${nextLabel}或休息`, `Keep ${nextLabel} light or rest`),
-    conditional: result.light ? copy(`状态允许时可轻量练${nextLabel}`, `Keep ${nextLabel} light if you feel recovered`) :
-      copy(`状态允许时可练${nextLabel}`, `Train ${nextLabel} if you feel recovered`),
-    strength: result.alternate ? copy("今天可优先练腿", "Put legs first today") :
-      copy(`按轮转练${nextLabel}`, `Follow your rotation with ${nextLabel}`),
+    completed: copy("力量训练已完成", "Strength training complete"),
+    rest: result.checkIn.minutes === 0 || result.checkIn.condition === "unwell"
+      ? copy("休息", "Rest") : copy("休息 / 轻量有氧", "Rest or light cardio"),
+    light: copy("轻量训练 / 轻量有氧", "Light training or easy cardio"),
+    conditional: copy(`${nextLabel}训练`, `${nextLabel} training`),
+    strength: result.alternate ? copy("腿部训练", "Leg training") : copy(`${nextLabel}训练`, `${nextLabel} training`),
   }[result.advice];
-  const details = {
-    completed: copy(`下次力量训练轮到${nextLabel}。`, `${nextLabel} is next for strength training.`) +
-      (result.optionalCardio ? copy("如果还有时间和精力，可选轻松步行或骑车。", " An easy walk or ride is optional if you still feel up to it.") : ""),
-    rest: hasNoTime ? copy(`下次有时间再练${nextLabel}。`, `Pick up with ${nextLabel} when you have time.`) :
-      copy(`下次状态恢复后接着练${nextLabel}。`, `Pick up with ${nextLabel} when you feel recovered.`),
-    light: copy("从熟悉动作开始，减组或减负荷。", "Choose familiar exercises and reduce sets or load."),
-    conditional: result.checkIn.minutes === undefined && result.checkIn.fatigue === undefined
-      ? copy("疲劳程度和可用时间未知。时间少或感觉累时，轻量活动或休息。", "Time and fatigue are unknown. Choose easy activity or rest if time is tight or you feel tired.")
-      : result.checkIn.minutes === undefined ? copy("可用时间未知。时间少时，轻量活动或休息。", "Time is unknown. Choose easy activity or rest if time is tight.")
-        : copy("疲劳程度未知。按当天体感决定训练量。", "Fatigue is unknown. Use how you feel to choose how much to do."),
-    strength: result.alternate ? copy(`近期腿部记录较少。练完可按轮转接着练${nextLabel}。`,
-      `Few recent leg sessions are logged. You can pick up with ${nextLabel} next time.`) :
-      copy("用熟悉的动作和负荷，按有空的时间安排。", "Use familiar exercises and loads in the time you have."),
-  }[result.advice];
-  const reasonLabels: Record<TrainingAdvice["reasons"][number], string> = {
-    fatigue: copy("已填疲劳程度", "Reported fatigue"),
-    condition: copy("已填身体状态", "Reported physical condition"),
-    "no-time": copy("没留训练时间", "No training time available"),
-    "short-time": copy("可用时间短", "Short time available"),
-    sleep: copy("睡眠比参考时长短", "Sleep below your reference"),
-    "resting-heart-rate": copy("静息心率高于近期基线", "Resting heart rate above baseline"),
-    hrv: copy("HRV 低于近期基线", "HRV below baseline"),
-    "same-muscle": copy("目标肌群昨天练过", "Target muscle trained yesterday"),
-    basketball: copy("近期有篮球", "Recent basketball"),
-    cardio: copy("近期有较长或较强的有氧", "Recent lengthy or vigorous cardio"),
-    frequency: copy("近 7 天训练较密", "Recent training days are close together"),
-    workload: copy("近 7 天记录组数增加", "More working sets recorded this week"),
-    performance: copy("同动作近期表现下降", "Recent dip on a repeated exercise"),
-    nutrition: copy("近期确认饮食低于计划", "Several confirmed food days below target"),
-  };
-  const completed = [result.completed.strength && (result.completed.muscles.length
-    ? copy(`力量（${muscles(result.completed.muscles)}）`, `Strength (${muscles(result.completed.muscles)})`) : copy("力量", "Strength")),
-  result.completed.basketball && copy("篮球", "Basketball"), result.completed.cardio && copy("有氧", "Cardio")].filter(Boolean).join(" · ");
+  const streak = result.evidence.consecutive;
+  const details = result.advice === "completed" && result.optionalCardio
+    ? copy("还有精力的话，可以轻松步行或骑车。", "An easy walk or ride is optional.")
+    : result.advice === "rest" && streak >= 3
+      ? copy(`已连续练了 ${streak} 天，今天优先恢复。`, `${streak} consecutive strength days. Prioritize recovery today.`)
+      : recovery && result.reasons.includes("sleep")
+        ? copy("近期睡眠偏短，今天适当降低训练强度。", "Recent sleep was short. Ease the intensity today.")
+        : recovery && result.reasons.includes("vigorous-basketball")
+          ? copy("近期有高强度篮球，给恢复留点时间。", "Allow recovery time after recent vigorous basketball.")
+          : recovery && streak >= 2
+            ? copy("连续两天有力量训练，今天可以减少训练量。", "After two strength days, consider easing your training load.")
+            : result.advice === "light" ? copy("可减少组数或负荷。", "Reduce sets or load.") : "";
   const checkInAvailable = !!onSave && !DEMO_EDITION && !demoSleep;
 
   return <section className="cycle-recommendation">
     <div className="cycle-recommendation-head">
-      <div><h3>{result.day === today ? copy("今日训练与恢复", "Training and recovery today") : copy("当日训练与恢复", "Training and recovery")}</h3>
+      <div><h3>{result.day === today ? copy("今日训练建议", "Today’s training advice") : copy("当日训练建议", "Training advice for this day")}</h3>
         {result.day !== today && <time className="fine" dateTime={result.day}>{result.day}</time>}</div>
       {checkInAvailable && <Button variant="quiet" className="cycle-check-in-toggle" aria-expanded={editing} aria-controls={checkInId}
         onClick={() => setEditing((open) => !open)}>{copy("更新状态", "Update check-in")}</Button>}
     </div>
-    <div aria-live="polite" className="cycle-advice-summary">
+    <div aria-live="polite" className="cycle-advice-summary" data-recovery={recovery}>
       <strong>{title}</strong>
-      <p>{details}</p>
-      {completed && <p className="fine">{copy("当天已记录", "Logged that day")} · {completed}</p>}
-      {result.reasons.length > 0 && result.advice !== "completed" &&
-        <p className="fine">{result.reasons.map((reason) => reasonLabels[reason]).join(" · ")}</p>}
-      {result.example && <p className="fine">{copy("根据示例记录", "Based on sample records")}</p>}
+      {details && <p>{details}</p>}
+      <p className="cycle-advice-next">{copy(`下一次力量训练 · ${nextLabel}`, `Next in rotation · ${nextLabel}`)}</p>
     </div>
     {checkInAvailable && <div id={checkInId} hidden={!editing}>
       {editing && <CheckInForm key={`${result.day}:${result.checkIn.fatigue}:${result.checkIn.condition}:${result.checkIn.minutes}`} day={result.day}

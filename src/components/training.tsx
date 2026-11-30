@@ -8,6 +8,7 @@ import { compactDay, isDay, shiftDay } from "../lib/dates";
 import { MUSCLES, MUSCLE_LABELS, WORKOUT_KINDS, WORKOUT_LABELS, workoutMuscles, type Exercise, type LogRow,
   type Muscle, type StrengthFavorite, type StrengthHistoryLink, type StrengthMove, type Workout, type WorkoutKind, type WorkoutPreset } from "../lib/model";
 import { dualWeight, strengthCatalog, type StrengthEntry } from "../lib/strength";
+import { WorkoutAnalytics } from "./workout-analytics";
 import { weeklyWorkouts } from "../lib/trends";
 import { WorkoutList } from "./dashboard";
 import { checkStrengthCounts, draftStrengthMove, fitsStrengthRecord, legacyStrengthDraft, saveStrengthDraft,
@@ -362,12 +363,7 @@ export function TrainingPage({ today, day, selectDay, rows, presets, edit, remov
           <div><span>{t("篮球")}</span><strong>{stats.basketball} <small>{t("/ 2 天")}</small></strong><progress aria-label={t("本周篮球天数")} max={2} value={Math.min(2, stats.basketball)}/></div>
           <div><span>{t("腿部")}</span><strong className="leg-status">{stats.muscles.legs.size ? t("已训练") : t("待训练")}</strong><small>{t("每周至少 1 天")}</small></div>
         </div>
-        <details className="training-muscles">
-          <summary>{t("各肌群训练天数")}</summary>
-          <div className="muscle-grid">{MUSCLES.map((muscle) => <div key={muscle}>
-            <span>{t(MUSCLE_LABELS[muscle])}</span><strong>{stats.muscles[muscle].size} <small>{t("天")}</small></strong>
-          </div>)}</div>
-        </details>
+        <WorkoutAnalytics rows={rows} today={today}/>
       </section>
     </div>
     <div className="dashboard-column">

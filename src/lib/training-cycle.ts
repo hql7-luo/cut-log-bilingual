@@ -244,7 +244,7 @@ function foodEvidence(rows: Row[], profile: Profile, day: string, today: string)
 }
 
 type AdviceReason = "fatigue" | "condition" | "no-time" | "short-time" | "sleep" | "resting-heart-rate" | "hrv"
-  | "same-muscle" | "basketball" | "cardio" | "frequency" | "workload" | "performance" | "nutrition";
+  | "strength-streak" | "vigorous-basketball" | "same-muscle" | "basketball" | "cardio" | "frequency" | "workload" | "performance" | "nutrition";
 type AdviceKind = "completed" | "rest" | "light" | "conditional" | "strength";
 
 const isCardio = (workout: Workout) => workout.kind !== "strength" && workout.kind !== "basketball";
@@ -265,6 +265,7 @@ export function recommendTraining({ rows, profile, nights, day: selected, today,
   const todays = workouts.filter(({ payload }) => payload.day === day).map(({ payload }) => payload);
   const todaysStrength = todays.filter((workout) => workout.kind === "strength");
   const basketball = workouts.findLast(({ payload }) => payload.kind === "basketball")?.payload.day ?? null;
+  const hardBasketball = workouts.findLast(({ payload }) => payload.kind === "basketball" && payload.intensity === "vigorous")?.payload.day;
   const cardio = workouts.findLast(({ payload }) => isCardio(payload))?.payload.day ?? null;
   const lastHardCardio = workouts.findLast(({ payload }) => demandingCardio(payload))?.payload.day;
   const daysSince = (date: string | null | undefined) => date ? dayIndex(day) - dayIndex(date) : Infinity;
@@ -275,6 +276,10 @@ export function recommendTraining({ rows, profile, nights, day: selected, today,
       week: days.filter((date) => daysSince(date) < 7).length, month: days.filter((date) => daysSince(date) < 30).length }];
   })) as Record<Muscle, { last: string | null; week: number; month: number }>;
   const trainingDays = [...new Set(strength.map(({ payload }) => payload.day))];
+  const strengthDates = new Set(trainingDays);
+  let consecutive = 0;
+  // Count completed strength dates before today. Cardio does not advance the count.
+  while (strengthDates.has(shiftDay(day, -1 - consecutive))) consecutive++;
   const week = trainingDays.filter((date) => daysSince(date) < 7).length;
   const month = trainingDays.filter((date) => daysSince(date) < 30).length;
   const workload = strengthEvidence(strength, day, target);
@@ -286,7 +291,8 @@ export function recommendTraining({ rows, profile, nights, day: selected, today,
   const sameMuscle = target.some((muscle) => daysSince(muscleDates[muscle].last) === 1);
   const recentBasketball = daysSince(basketball) <= 1 && (target.includes("legs") || basketball === day);
   const recentCardio = daysSince(lastHardCardio) <= 1 && (target.includes("legs") || lastHardCardio === day);
-  const recentLoad = sameMuscle || recentBasketball || recentCardio;
+  const recentHardBasketball = daysSince(hardBasketball) <= 1;
+  const recentLoad = sameMuscle || recentBasketball || recentCardio || recentHardBasketball;
   const physiologicalSignals = Number(sleep.shortNight || sleep.shortWeek) + Number(sleep.higherHeartRate) + Number(sleep.lowerHrv);
   const frequent = week >= 4 && (month <= 14 || physiologicalSignals > 0);
 
@@ -297,7 +303,9 @@ export function recommendTraining({ rows, profile, nights, day: selected, today,
   if (sleep.higherHeartRate) reasons.push("resting-heart-rate");
   if (sleep.lowerHrv) reasons.push("hrv");
   if (sameMuscle) reasons.push("same-muscle");
-  if (recentBasketball) reasons.push("basketball");
+  if (recentHardBasketball) reasons.push("vigorous-basketball");
+  else if (recentBasketball) reasons.push("basketball");
+  if (consecutive >= 2) reasons.push("strength-streak");
   if (recentCardio) reasons.push("cardio");
   if (frequent) reasons.push("frequency");
   if (workload.volumeUp) reasons.push("workload");
@@ -305,12 +313,14 @@ export function recommendTraining({ rows, profile, nights, day: selected, today,
   if (nutrition.earlierLow) reasons.push("nutrition");
 
   if (checkIn.condition === "sore" || checkIn.condition === "unwell") reasons.unshift("condition");
-  const rest = checkIn.minutes === 0 || checkIn.fatigue === "high" || checkIn.condition === "unwell" || sleep.veryShortNight || physiologicalSignals >= 2
+  const recoveryAfterTwo = consecutive >= 2 && (physiologicalSignals > 0 || recentHardBasketball ||
+    workload.volumeUp || workload.weaker !== null || checkIn.condition === "sore" || checkIn.fatigue === "moderate");
+  const rest = consecutive >= 3 || (consecutive >= 2 && physiologicalSignals > 0) || checkIn.minutes === 0 || checkIn.fatigue === "high" || checkIn.condition === "unwell" || sleep.veryShortNight || physiologicalSignals >= 2
     || ((recentLoad || frequent) && (physiologicalSignals > 0 || checkIn.fatigue === "moderate"));
-  const light = recentLoad || frequent || workload.volumeUp || workload.weaker !== null || nutrition.earlierLow || physiologicalSignals > 0
+  const light = recoveryAfterTwo || recentLoad || frequent || workload.volumeUp || workload.weaker !== null || nutrition.earlierLow || physiologicalSignals > 0
     || checkIn.fatigue === "moderate" || checkIn.condition === "sore" || (checkIn.minutes !== undefined && checkIn.minutes < 20);
   const unknown = checkIn.fatigue === undefined || checkIn.minutes === undefined;
-  const advice: AdviceKind = todaysStrength.length ? "completed" : rest ? "rest" : unknown ? "conditional" : light ? "light" : "strength";
+  const advice: AdviceKind = todaysStrength.length ? "completed" : rest ? "rest" : light ? "light" : unknown ? "conditional" : "strength";
   // A pending, infrequently logged muscle can move up for this recommendation without editing the rotation.
   const legCoverage = muscleDates.legs;
   const alternate = advice === "strength" && checkIn.condition === "normal" && month >= 6
@@ -323,7 +333,7 @@ export function recommendTraining({ rows, profile, nights, day: selected, today,
   return { day, cycle, target, advice, reasons, light, checkIn, alternate, optionalCardio, example: source.example || exampleSleep,
     completed: { strength: todaysStrength.length > 0, muscles: [...new Set(todaysStrength.flatMap(workoutMuscles))],
       basketball: basketball === day, cardio: cardio === day },
-    evidence: { week, month, muscleDates, basketball, cardio, workload, sleep, nutrition } };
+    evidence: { week, month, consecutive, muscleDates, basketball, cardio, workload, sleep, nutrition } };
 }
 
 export type TrainingAdvice = ReturnType<typeof recommendTraining>;

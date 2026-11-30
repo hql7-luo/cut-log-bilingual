@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { ServiceWorker } from "../components/service-worker";
 import { DEMO_EDITION } from "../lib/public-config";
 import "./globals.css";
+import "./analytics.css";
 import "./training-editor.css";
 import "./strength-insights.css";
 import "./health-advice.css";

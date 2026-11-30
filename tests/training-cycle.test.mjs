@@ -216,3 +216,18 @@ test("reported physical condition changes advice and can prioritize a pending un
   assert.equal(advice({ rows: finished }, { fatigue: "low", condition: "normal", minutes: 30 }).optionalCardio, true);
   assert.equal(advice({ rows: finished }, { fatigue: "low", condition: "sore", minutes: 30 }).optionalCardio, false);
 });
+
+test("Recovery guidance considers consecutive strength dates and vigorous basketball without advancing rotation", () => {
+  const rows = [workout("chest", 2, ["chest"]), workout("back", 1, ["back"]),
+    workout("same-date", 1, ["back"]), workout("easy cardio", 0, [], { kind: "walking", minutes: 15 })];
+  const two = advice({ rows });
+  assert.equal(two.evidence.consecutive, 2);
+  assert.equal(two.advice, "conditional");
+  const hard = advice({ rows: [...rows, workout("basketball", 0, [], { kind: "basketball", intensity: "vigorous", minutes: 35 })] });
+  assert.equal(hard.advice, "light");
+  assert.ok(hard.reasons.includes("vigorous-basketball"));
+  const three = advice({ rows: [...rows, workout("legs", 3, ["legs"])] });
+  assert.equal(three.advice, "rest");
+  assert.equal(three.evidence.consecutive, 3);
+  assert.equal(three.cycle.next, trainingCycle([...rows, workout("legs", 3, ["legs"])], today).next);
+});

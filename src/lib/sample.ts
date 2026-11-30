@@ -95,9 +95,16 @@ export function sampleRows(today: string): Row[] {
     day: shiftDay(monday, 2), kind: "basketball", exercises: [], minutes: 65, note: "", time: 0,
   } });
 
+  // Prior-week cardio and meals are fictional examples for the longer analytics views.
+  for (let week = 1; week <= 10; week++) {
+    for (const [offset, kind, minutes] of [[2, "basketball", 46 + week * 2], [4, "cycling", 22 + week]] as const) {
+      const day = shiftDay(monday, offset - 7 * week);
+      add({ kind: "workout", id: `example-activity-${day}`, payload: { day, kind, minutes, exercises: [], note: "", time: 0 } });
+    }
+  }
   const profile = sampleProfile(today);
   add({ kind: "profile", id: "personal", payload: profile });
-  for (const back of [3, 4, 6, 8, 10, 13, 17, 19, 23, 27]) {
+  for (const back of [3, 4, 6, 8, 10, 13, 17, 19, 23, 27, 32, 34, 40, 42, 47, 49, 53, 57, 61, 64, 69, 75, 81, 85]) {
     const day = shiftDay(today, -back);
     eat(day, "breakfast", "燕麦片（干）", 80, "g");
     eat(day, "breakfast", "鸡蛋", 3, "个");
@@ -108,6 +115,10 @@ export function sampleRows(today: string): Row[] {
     add({ kind: "food_day", id: day, payload: { day } });
   }
 
+  for (let week = 6; week <= 12; week++) {
+    const day = shiftDay(today, -week * 7);
+    add({ kind: "weight", id: day, payload: { day, kg: 76.5 + (week - 5) * .21 } });
+  }
   const weights = [76.6, 76.5, 76.7, 76.3, 76.2, 76.3, 76.15, 76.2, 76.05, 75.95, 75.8, 75.85, 75.7, 75.8, 75.5, 75.4, 75.3, 75.35, 75];
   for (let i = 0; i < weights.length; i++) {
     const day = shiftDay(today, (i - weights.length + 1) * 2);
