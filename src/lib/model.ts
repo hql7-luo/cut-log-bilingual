@@ -139,7 +139,12 @@ export const DEFAULT_DEFICIT = { min: 600, max: 750 } as const;
 
 export type StrengthHistoryLink = { setup: string; ids: string[] };
 
+export type BodyMeasurement = {
+  id: string; day: string; source: "tape" | "scale" | "clinic" | "other"; waist?: number; fat?: number;
+};
+
 export type Profile = {
+  bodyMeasurements?: BodyMeasurement[];
   sex: "male" | "female";
   age: number | null;
   height: number;
