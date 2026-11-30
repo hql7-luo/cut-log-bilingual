@@ -4,15 +4,20 @@ import { useId, useState, type CSSProperties } from "react";
 import { compactDay, dateTitle, dayIndex } from "../lib/dates";
 import { useLanguage } from "./language";
 
-export type PlotPoint = { day: string; values: (number | null)[]; details?: string; label?: string };
+export type PlotPoint = {
+  day: string; values: (number | null)[]; details?: string; label?: string;
+  axisCaption?: string; barLabel?: string; state?: "missing" | "future";
+};
 export type PlotKey = { label: string; color: string; dashed?: boolean };
+type DurationDisplay = { format: (value: number, compact?: boolean) => string; ticks: (peak: number) => number[] };
 const width = 720;
 const height = 160;
 
 // All points get the same time slot. Unrecorded values interrupt lines and leave bars empty.
-export function AnalyticsPlot({ points, series, unit, kind = "line", reference, label, zero = false, showLegend = true, calendar = false, connect = false, selectedDay, onSelectDay }: {
+export function AnalyticsPlot({ points, series, unit, kind = "line", reference, label, zero = false, showLegend = true, calendar = false, connect = false, selectedDay, onSelectDay, duration }: {
   points: PlotPoint[]; series: PlotKey[]; unit: string; kind?: "line" | "stack" | "bars";
   reference?: number | null; label: string; zero?: boolean; showLegend?: boolean; calendar?: boolean; connect?: boolean; selectedDay?: string; onSelectDay?: (day: string) => void;
+  duration?: DurationDisplay;
 }) {
   const { language } = useLanguage();
   const en = language === "en";
@@ -20,16 +25,18 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
   const [active, setActive] = useState<string | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   const fallback = points.findLastIndex((point) => point.values[0] !== null);
-  const selected = points[hover ?? -1] ?? points.find((point) => point.day === (selectedDay ?? active)) ?? points[fallback >= 0 ? fallback : points.length - 1];
+  const selected = points[hover ?? -1] ?? points.find((point) => point.day === (selectedDay ?? active)) ??
+    (fallback >= 0 ? points[fallback] : points.findLast((point) => point.state !== "future") ?? points.at(-1));
   const values = points.flatMap((point) => kind === "stack" ? point.values.some((value) => value !== null) ? [point.values.reduce<number>((sum, value) => sum + (value ?? 0), 0)] : []
     : point.values.filter((value): value is number => value !== null));
   if (reference != null) values.push(reference);
-  if (!points.length || !values.length) return <p className="analytics-empty">{en ? "No recorded data for this view." : "这段时间暂无可用记录。"}</p>;
+  if (!selected || (!values.length && !duration)) return <p className="analytics-empty">{en ? "No recorded data for this view." : "这段时间暂无可用记录。"}</p>;
   const lo = Math.min(...values, ...(zero || kind !== "line" ? [0] : []));
   const hi = Math.max(...values, ...(zero || kind !== "line" ? [0] : []));
   const pad = Math.max((hi - lo) * .08, hi === lo ? Math.max(Math.abs(hi) * .03, 1) : 0.01);
   const min = lo === 0 && (zero || kind !== "line") ? 0 : lo - pad;
-  const max = hi + pad;
+  const durationTicks = duration?.ticks(hi);
+  const max = durationTicks?.at(-1) ?? hi + pad;
   const span = dayIndex(points.at(-1)!.day) - dayIndex(points[0].day);
   const x = (index: number) => calendar && span > 0
     ? 12 + (width - 24) * (dayIndex(points[index].day) - dayIndex(points[0].day)) / span
@@ -39,13 +46,15 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
     if (!calendar) return Math.min(points.length - 1, Math.max(0, Math.floor(relative * points.length)));
     return points.reduce((nearest, _, index) => Math.abs(x(index) - here) < Math.abs(x(nearest) - here) ? index : nearest, 0);
   };
-  const y = (value: number) => 4 + (height - 8) * (max - value) / (max - min);
+  const top = duration ? 24 : 4;
+  const y = (value: number) => top + (height - top - 4) * (max - value) / (max - min);
   const index = points.indexOf(selected);
   const formatter = new Intl.NumberFormat(en ? "en-US" : "zh-CN", { maximumFractionDigits: 1 });
   const fmt = (value: number) => formatter.format(value);
   const noData = en ? "No record" : "暂无记录";
-  const describe = (point: PlotPoint) => point.values.map((value, i) => `${series[i].label} ${value === null ? noData : `${fmt(value)} ${unit}`}`).join(" · ");
-  const ticks = min < 0 && max > 0 ? [min, 0, max] : [min, (min + max) / 2, max];
+  const describe = (point: PlotPoint) => point.state ? point.details : point.values.map((value, i) =>
+    `${series[i].label} ${value === null ? noData : duration ? duration.format(value) : `${fmt(value)} ${unit}`}`).join(" · ");
+  const ticks = durationTicks ?? (min < 0 && max > 0 ? [min, 0, max] : [min, (min + max) / 2, max]);
   const rawDates = points.length <= 7 ? points.map((_, i) => i) : [0, 1, 2, 3, 4].map((i) => Math.round(i * (points.length - 1) / 4));
   const dateTicks = calendar ? rawDates.filter((i, j) => j === 0 || j === rawDates.length - 1 ||
     x(i) - x(rawDates[j - 1]) > 100 && x(rawDates.at(-1)!) - x(i) > 100) : rawDates;
@@ -53,11 +62,11 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
     <div className="analytics-readout" aria-live="polite">
       <strong>{selected.label ?? dateTitle(selected.day, language)}</strong>
       <span>{describe(selected)}</span>
-      {selected.details && <small>{selected.details}</small>}
+      {!selected.state && selected.details && <small>{selected.details}</small>}
     </div>
     <div className="analytics-plot-frame">
       <div className="analytics-y" aria-hidden="true">{ticks.map((value) =>
-        <span key={value} style={{ top: `${y(value) / height * 100}%` }}>{fmt(value)}</span>)}</div>
+        <span key={value} style={{ top: `${y(value) / height * 100}%` }}>{duration ? duration.format(value) : fmt(value)}</span>)}</div>
       <div className="analytics-plot">
         <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
           {ticks.map((value) => <line className="analytics-grid-line" key={value} x1={0} x2={width} y1={y(value)} y2={y(value)}/>)}
@@ -88,6 +97,11 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
             </g>;
           })}
         </svg>
+        {duration && <div className="analytics-bar-labels" aria-hidden="true">{points.map((point, i) => {
+          if (!point.barLabel) return null;
+          const total = point.values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+          return <span key={point.day} data-state={point.state} style={{ left: `${x(i) / width * 100}%`, top: `${y(total) / height * 100}%` }}>{point.barLabel}</span>;
+        })}</div>}
         <button type="button" className="analytics-hit" aria-label={`${label} · ${selected.label ?? dateTitle(selected.day, language)} · ${describe(selected)}`}
           aria-describedby={id} onPointerMove={(event) => {
             if (event.pointerType === "mouse" || event.pointerType === "pen") {
@@ -111,8 +125,11 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
             setActive(points[i].day);
             onSelectDay?.(points[i].day);
           }}/>
-        <div className="analytics-x" aria-hidden="true">{dateTicks.map((i) =>
-          <span key={i} style={{ left: `${x(i) / width * 100}%` }}>{compactDay(points[i].day)}</span>)}</div>
+        {duration ? <div className="analytics-slot-labels" aria-hidden="true">{points.map((point, i) =>
+          <span key={point.day} data-state={point.state} style={{ left: `${x(i) / width * 100}%` }}>
+            {compactDay(point.day)}{point.axisCaption && <small>{point.axisCaption}</small>}
+          </span>)}</div> : <div className="analytics-x" aria-hidden="true">{dateTicks.map((i) =>
+          <span key={i} style={{ left: `${x(i) / width * 100}%` }}>{compactDay(points[i].day)}</span>)}</div>}
       </div>
     </div>
     <div className="analytics-plot-foot" id={id}>

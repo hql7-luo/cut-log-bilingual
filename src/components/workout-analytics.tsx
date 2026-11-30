@@ -1,34 +1,90 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { shiftDay } from "../lib/dates";
+import { compactDay, dateTitle, shiftDay, weekStart } from "../lib/dates";
 import { MUSCLE_LABELS, type LogRow } from "../lib/model";
-import { number } from "../lib/nutrition";
-import { workoutAnalytics } from "../lib/workout-analytics";
-import { AnalyticsPlot, AnalyticsSelect } from "./analytics-plot";
+import { formatWorkoutDuration, workoutAnalytics, workoutDurationTicks } from "../lib/workout-analytics";
+import { AnalyticsPlot, AnalyticsSelect, type PlotPoint } from "./analytics-plot";
 import { useLanguage } from "./language";
+import { IconButton } from "./ui";
+
+const weekdays = {
+  en: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+  zh: ["周一", "周二", "周三", "周四", "周五", "周六", "周日"],
+};
 
 export function WorkoutAnalytics({ rows, today }: { rows: LogRow<"workout">[]; today: string }) {
   const { language, t } = useLanguage();
   const en = language === "en";
   const [range, setRange] = useState<"week" | 7 | 30>("week");
-  const stats = useMemo(() => workoutAnalytics(rows, today, range), [rows, today, range]);
-  const unit = en ? "min" : "分钟";
+  const [view, setView] = useState<"day" | "week">("day");
+  const [browsingWeek, setBrowsingWeek] = useState<string>();
+  const currentStart = weekStart(today);
+  const dailyStart = browsingWeek ?? currentStart;
+  const stats = useMemo(() => workoutAnalytics(rows, today, range, dailyStart), [rows, today, range, dailyStart]);
   const current = stats.buckets.at(-1)!;
+  const dayView = view === "day";
+  const thisWeek = en ? "This week" : "本周";
+  const format = (value: number, compact?: boolean) => formatWorkoutDuration(value, language, compact);
+  const totalMinutes = (minutes: number[]) => minutes.reduce((a, b) => a + b, 0);
+
+  // Carry the day status through to the plot and its interaction details.
+  const points = (dayView ? stats.days : stats.buckets).map((bucket, i): PlotPoint => {
+    const future = bucket.day > today;
+    const state = future ? "future" : bucket.timed ? undefined : "missing";
+    const activeWeek = !dayView && bucket.day === currentStart;
+    const total = totalMinutes(bucket.minutes);
+    const missingDuration = en ? `${bucket.untimed} sessions without duration` : `${bucket.untimed} 次运动未填时长`;
+    const weekEnd = activeWeek ? today : shiftDay(bucket.day, 6);
+    return {
+      day: bucket.day,
+      label: dayView ? dateTitle(bucket.day, language)
+        : `${compactDay(bucket.day)}–${compactDay(weekEnd)}${activeWeek ? ` · ${thisWeek}` : ""}`,
+      axisCaption: dayView ? weekdays[language][i] : activeWeek ? thisWeek : undefined,
+      values: bucket.timed ? bucket.minutes : [null, null, null],
+      state,
+      barLabel: dayView ? future ? "○" : bucket.timed ? format(total, true) : "—" : undefined,
+      details: future ? en ? "Future date" : "未来日期"
+        : [bucket.timed ? `${en ? "Total" : "合计"} ${format(total)}` : "",
+          bucket.untimed ? missingDuration : "",
+          !bucket.timed && !bucket.untimed ? en ? "No workouts logged" : "暂无运动记录" : "",
+        ].filter(Boolean).join(" · "),
+    };
+  });
   return <div className="analytics-group workout-analytics">
-    <h3>{en ? "Workout time by week" : "每周运动时长"}</h3>
-    <div className="analytics-stats">
-      <div><span>{en ? "Logged minutes this week" : "本周已记时长"}</span><strong>{current.timed ? `${number.format(current.minutes.reduce((a, b) => a + b, 0))} ${unit}` : "—"}</strong></div>
-      <div><span>{en ? "Active days · 7 / 30 days" : "运动天数 · 近 7 / 30 天"}</span><strong>{stats.week} / {stats.month}</strong></div>
+    <div className="workout-duration-head">
+      <h3>{en ? "Workout duration" : "运动时长"}</h3>
+      <div className="segments compact" role="group" aria-label={en ? "Workout duration view" : "运动时长视图"}>
+        <button type="button" aria-pressed={dayView} onClick={() => setView("day")}>{en ? "By day" : "按日"}</button>
+        <button type="button" aria-pressed={!dayView} onClick={() => setView("week")}>{en ? "By week" : "按周"}</button>
+      </div>
     </div>
-    <AnalyticsPlot kind="stack" label={en ? "Weekly workout duration" : "每周运动时长"} unit={unit}
+    <div className="analytics-stats">
+      <div><span>{en ? "Logged time this week" : "本周已记时长"}</span><strong>{current.timed ? format(totalMinutes(current.minutes)) : "—"}</strong></div>
+      <div><span>{en ? "Active days" : "运动天数"}</span>
+        <span className="workout-active-days">
+          <span>{en ? "Last 7 days: " : "近 7 天："}<strong>{stats.week}{en ? stats.week === 1 ? " day" : " days" : " 天"}</strong></span>
+          <span>{en ? "Last 30 days: " : "近 30 天："}<strong>{stats.month}{en ? stats.month === 1 ? " day" : " days" : " 天"}</strong></span>
+        </span>
+      </div>
+    </div>
+    {dayView && <div className="workout-period">
+      <div className="workout-week-navigation" role="group" aria-label={en ? "Select week" : "选择周"}>
+        <IconButton icon="arrow" label={en ? "Previous week" : "上一周"} className="workout-week-back"
+          onClick={() => setBrowsingWeek(shiftDay(dailyStart, -7))}/>
+        <strong aria-live="polite">{compactDay(dailyStart)}–{compactDay(shiftDay(dailyStart, 6))}</strong>
+        <IconButton icon="arrow" label={en ? "Next week" : "下一周"} disabled={dailyStart >= currentStart}
+          onClick={() => setBrowsingWeek(shiftDay(dailyStart, 7))}/>
+      </div>
+      {dailyStart === currentStart ? <span>{thisWeek}</span> :
+        <button type="button" className="text-link" onClick={() => setBrowsingWeek(undefined)}>{en ? "Back to this week" : "返回本周"}</button>}
+    </div>}
+    <AnalyticsPlot key={dayView ? dailyStart : "weekly"} kind="stack" label={en ? "Workout duration" : "运动时长"} unit=""
+      duration={{ format, ticks: workoutDurationTicks }}
       series={[{ label: t("力量训练"), color: "var(--accent)" }, { label: t("篮球"), color: "var(--amber)" },
         { label: en ? "Other cardio" : "其他有氧", color: "var(--good)" }]}
-      points={stats.buckets.map((week) => ({ day: week.day, label: `${week.day} – ${week.day === current.day ? today : shiftDay(week.day, 6)}`,
-        values: week.timed ? week.minutes : [null, null, null], details: [
-          week.timed ? `${en ? "Total" : "合计"} ${number.format(week.minutes.reduce((a, b) => a + b, 0))} ${unit}` : "",
-          week.untimed ? (en ? `${week.untimed} sessions have no duration` : `${week.untimed} 次未填时长`) : "",
-        ].filter(Boolean).join(" · ") }))}/>
+      points={points}/>
+    {dayView && <p className="fine workout-duration-key">{en ? "— No duration logged   ○ Future date" : "— 无时长记录　○ 未来日期"}</p>}
     <p className="fine">{en ? "Each logged session contributes its time once. Sessions without a duration still count toward active days."
       : "每次运动的时长只统计一次。未填写时长的记录仍计入有运动的日期。"}</p>
     <details className="analytics-food-sources">
