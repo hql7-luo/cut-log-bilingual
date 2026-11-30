@@ -502,8 +502,8 @@ html[lang="en"] .training-dates .calendar-day span { white-space: nowrap; overfl
 .sleep-page, .sleep-grid { display: grid; gap: 13px; min-width: 0; }
 .overview-health { margin-bottom: 13px; align-items: start; }
 .overview-health .sleep-card > .card-head { margin-bottom: 0; }
-.sleep-grid > section, .sleep-trend, .sleep-report { display: grid; gap: 12px; align-content: start; min-width: 0; }
-.sleep-grid .card-head, .sleep-trend .card-head { flex-wrap: wrap; }
+.sleep-grid > section, .sleep-page > .sleep-card, .sleep-trend, .sleep-report { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.sleep-card .card-head, .sleep-trend .card-head { flex-wrap: wrap; }
 .sleep-number { font-size: clamp(1.7rem, 6vw, 2.6rem); font-weight: 750; line-height: 1.13; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
 .sleep-details, .sleep-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
 .sleep-details dt, .sleep-metrics dt, .sleep-caption { font-size: .84rem; color: var(--muted); }
@@ -519,12 +519,22 @@ html[lang="en"] .training-dates .calendar-day span { white-space: nowrap; overfl
 .sleep-stages i.deep { background: var(--violet); }
 .sleep-stages i.rem { background: var(--good); }
 .sleep-stages i.awake { background: var(--amber); }
-/* The overview shows proportions without repeating the sleep detail page. */
-.sleep-stage-scale { display: grid; gap: 6px; min-width: 0; }
-.sleep-stage-bar { display: flex; gap: 2px; height: 8px; border-radius: 999px; overflow: hidden; background: var(--inset); }
+/* Use a compact summary and keep supporting sleep information together. */
+.sleep-summary { display: contents; }
+.overview-health .sleep-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 19px; }
+.overview-health .sleep-summary .sleep-details { flex: 1 1 auto; grid-template-columns: repeat(2, minmax(3.5rem, 1fr)); }
+.sleep-overview-foot { display: flex; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; justify-content: space-between; }
+.sleep-overview-foot dl { display: flex; align-items: baseline; gap: 4px 9px; flex-wrap: wrap; margin: 0; font-size: .82rem; }
+.sleep-overview-foot dt { color: var(--muted); }
+.sleep-overview-foot dd { font-weight: 670; font-variant-numeric: tabular-nums; }
+.sleep-overview-foot dt span { font-size: .74rem; }
+.sleep-stage-scale { display: grid; gap: 7px; min-width: 0; border-top: 1px solid var(--border); padding-top: 10px; }
+.sleep-stage-bar { display: flex; gap: 2px; height: 10px; border-radius: 999px; overflow: hidden; background: var(--inset); }
 .sleep-stage-bar > span { flex-basis: 0; min-width: 1px; }
 .sleep-stage-key { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; padding: 0; list-style: none; }
-.sleep-stage-key li { display: flex; align-items: center; gap: 5px; font-size: .78rem; color: var(--muted); }
+.sleep-stage-key li { flex: 1 1 auto; display: grid; gap: 1px; min-width: 0; font-size: .78rem; color: var(--muted); }
+.sleep-stage-key li > span { display: flex; align-items: center; gap: 5px; }
+.sleep-stage-key strong { color: var(--text); font-variant-numeric: tabular-nums; }
 .sleep-stage-key i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .sleep-stage-scale [data-stage="core"] { background: var(--blue); }
 .sleep-stage-scale [data-stage="deep"] { background: var(--violet); }
@@ -532,23 +542,100 @@ html[lang="en"] .training-dates .calendar-day span { white-space: nowrap; overfl
 .sleep-stage-scale [data-stage="unclassified"] { background: var(--muted); }
 .sleep-vitals { border-top: 1px solid var(--border); padding-top: 10px; }
 .sleep-metrics > div { padding: 8px; background: var(--inset); border-radius: 8px; }
-.sleep-bars { display: grid; gap: 2px; height: 114px; border-bottom: 1px solid var(--border); }
-.sleep-bars button { display: flex; align-items: end; justify-content: center; min-width: 0; border-radius: 4px; padding: 0 1px; }
-.sleep-bars button:hover { background: var(--hover); }
-.sleep-bars button > span { display: block; width: 73%; max-width: 30px; border-radius: 4px 4px 0 0; background: var(--blue); }
-.sleep-bars .empty-night > span { background: var(--track); }
-.sleep-bars [aria-current="date"] > span { background: var(--accent); }
-.sleep-axis { display: flex; justify-content: space-between; font-size: .82rem; color: var(--muted); }
+/* Keep labels and hit areas aligned to the wake-date columns. */
+.sleep-chart { --sleep-plot-height: 148px; min-width: 0; }
+.sleep-chart-heading {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px 14px;
+  margin-bottom: 24px; flex-wrap: wrap;
+}
+.sleep-chart-browse { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.sleep-chart-reading {
+  display: grid; align-content: center; gap: 2px; min-width: 0;
+  color: var(--muted); font-size: .78rem; line-height: 1.32;
+}
+@media (min-width: 690px) {
+  .sleep-chart-browse { gap: 10px; }
+  .sleep-chart-reading { min-width: 148px; }
+}
+.sleep-chart-reading strong { color: var(--text); font-size: .98rem; font-variant-numeric: tabular-nums; }
+.sleep-chart-goal { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: .76rem; }
+.sleep-chart-goal i { width: 16px; border-top: 1px dashed var(--accent-text); opacity: .8; }
+.sleep-chart-grid {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; margin-bottom: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.sleep-chart-y, .sleep-chart-body { position: relative; height: var(--sleep-plot-height); }
+.sleep-chart-y { width: 2rem; font-size: .7rem; color: var(--muted); text-align: right; }
+.sleep-chart-y span { position: absolute; inset-inline-end: 0; transform: translateY(50%); white-space: nowrap; }
+.sleep-chart-guides { position: absolute; inset: 0; pointer-events: none; }
+.sleep-chart-guides i { position: absolute; inset-inline: 0; border-top: 1px solid var(--border); }
+.sleep-chart-guides .sleep-chart-goal-line {
+  z-index: 2; border-top: 1px dashed var(--accent-text); opacity: .65;
+}
+.sleep-chart-columns { position: relative; display: grid; height: 100%; }
+.sleep-chart-night {
+  position: relative; min-width: 0; height: 100%; padding: 0; border-radius: 5px 5px 0 0;
+}
+.sleep-chart-night[data-inspected="true"] { background: color-mix(in srgb, var(--tint) 60%, transparent); }
+.sleep-chart-night:focus-visible { z-index: 3; outline-offset: -2px; }
+.sleep-chart-bar {
+  position: absolute; inset-inline-start: 50%; bottom: 0; width: 63%; max-width: 64px;
+  transform: translateX(-50%); border-radius: 4px 4px 0 0;
+  background: color-mix(in srgb, var(--blue) 86%, var(--panel));
+}
+.sleep-chart[data-range="30"] .sleep-chart-bar { width: 69%; max-width: 23px; border-radius: 3px 3px 0 0; }
+.sleep-chart-night[data-inspected="true"] .sleep-chart-bar,
+.sleep-chart-night[aria-current="date"] .sleep-chart-bar { background: var(--accent); }
+.sleep-chart-value, .sleep-chart-date {
+  position: absolute; z-index: 3; inset-inline-start: 50%; transform: translateX(-50%);
+  white-space: nowrap; pointer-events: none;
+}
+.sleep-chart-value { font-size: clamp(.59rem, 2.56vw, .79rem); line-height: 1.25; font-weight: 690; color: var(--text); padding-inline: 2px; background: var(--panel); }
+.sleep-chart-date { top: calc(100% + 6px); font-size: clamp(.64rem, 2.58vw, .79rem); color: var(--muted); }
+.sleep-chart-night[aria-current="date"] .sleep-chart-date { font-weight: 730; color: var(--accent-text); }
+.sleep-chart[data-range="30"] .sleep-chart-night:first-child .sleep-chart-date { inset-inline-start: 0; transform: none; }
+.sleep-chart[data-range="30"] .sleep-chart-night:last-child .sleep-chart-date { inset-inline: auto 0; transform: none; }
+.sleep-chart-missing {
+  position: absolute; inset-inline-start: 50%; bottom: 4px; width: min(58%, 13px);
+  transform: translateX(-50%); border-top: 2px dashed var(--subtle); opacity: .78;
+}
+@media (min-width: 690px) {
+  .sleep-chart { --sleep-plot-height: 164px; }
+  .sleep-chart-grid { gap: 9px; }
+}
+@media (max-width: 420px) {
+  .sleep-chart-value:lang(zh) { display: grid; padding-inline: 1px; line-height: 1.05; }
+}
+@media (max-width: 365px) {
+  .sleep-chart-y { width: 1.4rem; }
+}
 .health-facts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .health-facts li { font-size: .8rem; color: var(--muted); background: var(--inset); border-radius: 6px; padding: 3px 6px; }
 .muse-advice { border-left: 2px solid var(--accent); padding-left: 10px; }
 .muse-advice span { font-size: .82rem; color: var(--accent-text); font-weight: 700; }
 .sleep-report p { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (min-width: 690px) {
-  .sleep-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .overview-health { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .sleep-grid, .sleep-page { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sleep-page { align-items: start; }
+  .sleep-page > :not(.sleep-card, .health-advice) { grid-column: 1 / -1; }
+  .sleep-page > .health-advice { grid-area: 1 / 2; }
+  .overview-health { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
   .sleep-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .sleep-bars { gap: 5px; height: 133px; }
+}
+/* On wide screens, put the two short recommendations on one row. */
+@media (min-width: 1120px) {
+  .overview-health > .health-advice {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+    grid-template-areas: "head head" "priority training" "note training" "evidence evidence";
+    align-items: start; gap: 8px 16px;
+  }
+  .overview-health > .health-advice > .card-head { grid-area: head; }
+  .overview-health > .health-advice > .health-priority { grid-area: priority; }
+  .overview-health > .health-advice > .health-detail-note { grid-area: note; }
+  .overview-health > .health-advice > .cycle-recommendation {
+    grid-area: training; padding: 0 0 0 15px; border-top: 0; border-inline-start: 1px solid var(--border);
+  }
+  .overview-health > .health-advice > .health-disclosure { grid-area: evidence; border-top: 1px solid var(--border); }
 }
 .sleep-key { width: 100%; padding: 7px; border: 1px solid var(--border); border-radius: 8px; background: var(--inset); }
 
