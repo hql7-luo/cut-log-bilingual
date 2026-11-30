@@ -61,7 +61,6 @@ function SleepStageScale({ night }: { night: Night }) {
   const text = entries.map(({ label, minutes }) => `${label} ${sleepDuration(minutes, en)}`).join(en ? ", " : "、");
   return <div className="sleep-stage-scale">
     <p className="sleep-caption">{en ? "Estimated sleep stages" : "睡眠阶段估算"}</p>
-    <p className="sleep-caption">{en ? "Estimated sleep stages" : "睡眠阶段估算"}</p>
     <div className="sleep-stage-bar" role="img" aria-label={(en ? "Asleep stages. " : "睡眠阶段。") + text}>
       {entries.map(({ stage, minutes }) => <span key={stage} data-stage={stage} style={{ flexGrow: minutes }}/>)}
     </div>
