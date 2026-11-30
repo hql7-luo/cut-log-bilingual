@@ -137,6 +137,8 @@ export type CalibrationWindow = 14 | 30;
 export type TdeeCalibration = { baseline: number; tdee: number; fromDay: string; days: CalibrationWindow };
 export const DEFAULT_DEFICIT = { min: 600, max: 750 } as const;
 
+export type StrengthHistoryLink = { setup: string; ids: string[] };
+
 export type Profile = {
   sex: "male" | "female";
   age: number | null;
@@ -155,6 +157,7 @@ export type Profile = {
   deficitLower?: number;
   deficitUpper?: number;
   energyCalibrations?: TdeeCalibration[];
+  strengthHistoryLinks?: StrengthHistoryLink[];
   trainingCycle?: TrainingCycleSettings;
 };
 
