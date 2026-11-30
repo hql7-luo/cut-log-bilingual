@@ -78,3 +78,33 @@ test("Activity duration counts each session once and separates unmeasured durati
   assert.equal(stats.week, 1);
   assert.equal(stats.muscles.find(({ muscle }) => muscle === "back").days, 1);
 });
+
+test("Daily activity spans Monday through Sunday and keeps weekly counts independent", async () => {
+  const { workoutAnalytics } = await import("../src/lib/workout-analytics.ts");
+  const workout = (day, kind, minutes) => ({ id: `${day}-${kind}`, kind: "workout",
+    payload: { day, kind, minutes, exercises: [] }, revision: 1, cursor: 1 });
+  const rows = [workout("2026-11-30", "strength", 50), workout("2026-11-30", "basketball", 150),
+    workout("2026-12-01", "running", null), workout("2026-12-02", "walking", 30),
+    workout("2026-11-29", "cycling", 45), workout("2026-06-15", "cycling", 20)];
+  const current = workoutAnalytics(rows, "2026-12-01", "week");
+  assert.deepEqual(current.days.map(({ day }) => day), [
+    "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06",
+  ]);
+  assert.deepEqual(current.days[0].minutes, [50, 150, 0]);
+  assert.deepEqual([current.days[1].untimed, current.days[2].timed], [1, 0]);
+  assert.deepEqual(current.buckets.at(-1).minutes, [50, 150, 0]);
+  assert.equal(current.week, 3);
+  const history = workoutAnalytics(rows, "2026-12-01", "week", "2026-06-15");
+  assert.deepEqual(history.days[0].minutes, [0, 0, 20]);
+  assert.deepEqual(history.buckets, current.buckets);
+});
+
+test("Workout duration labels and chart ticks use readable hours and minutes", async () => {
+  const { formatWorkoutDuration, workoutDurationTicks } = await import("../src/lib/workout-analytics.ts");
+  assert.deepEqual([50, 150, 680].map((value) => formatWorkoutDuration(value, "zh")), ["50分钟", "2小时30分", "11小时20分"]);
+  assert.equal(formatWorkoutDuration(150, "en"), "2h 30m");
+  assert.deepEqual(workoutDurationTicks(50), [0, 30, 60]);
+  assert.deepEqual(workoutDurationTicks(150), [0, 60, 120, 180]);
+  assert.deepEqual(workoutDurationTicks(680), [0, 180, 360, 540, 720]);
+  assert.deepEqual(workoutDurationTicks(0), [0, 30, 60]);
+});
