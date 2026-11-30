@@ -5,6 +5,8 @@ import { calibrateTdee, type CalibrationResult } from "../lib/calibration";
 import { calendarStats } from "../lib/calendar";
 import { activeCalibration, suggestedIntake } from "../lib/energy";
 import type { CalibrationWindow, Profile, Row } from "../lib/model";
+import { DEMO_EDITION } from "../lib/public-config";
+import { sampleCalibrationRows } from "../lib/sample";
 import { number, whole } from "../lib/nutrition";
 import { useLanguage } from "./language";
 import { Button, CardHead, ErrorText, Modal } from "./ui";
@@ -57,7 +59,11 @@ export function TdeeCalibration({ records, profile, today, confirm }: {
   const [pending, setPending] = useState<CalibrationResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const result = useMemo(() => calibrateTdee(records, profile, today, days), [records, profile, today, days]);
+  const example = DEMO_EDITION && records.some(({ sample }) => sample)
+    && !records.some(({ sample, kind, payload }) => !sample && payload !== null && ["food", "weight", "workout"].includes(kind));
+  const exampleRows = useMemo(() => example ? sampleCalibrationRows(today) : null, [example, today]);
+  const result = useMemo(() => calibrateTdee(exampleRows ?? records, profile, today, days, example),
+    [exampleRows, records, profile, today, days, example]);
   const active = activeCalibration(profile, today);
   const alreadyApplied = active?.fromDay === today && active.days === days &&
     active.tdee === result.suggestion?.tdee && active.baseline === result.suggestion?.baseline;
@@ -101,7 +107,7 @@ export function TdeeCalibration({ records, profile, today, confirm }: {
           onClick={() => setDays(window)}>{window} {t("天")}</button>)}
       </div>
     </CardHead>
-    <p className="fine">{result.start} – {result.end}</p>
+    <p className="fine">{example && (en ? "Fictional calibration example · " : "模拟校准示例 · ")}{result.start} – {result.end}</p>
     <dl className="calibration-evidence">
       {evidence.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
     </dl>
@@ -113,15 +119,15 @@ export function TdeeCalibration({ records, profile, today, confirm }: {
     {result.suggestion && <div><Button icon="check" disabled={alreadyApplied}
       onClick={() => { setError(""); setPending(result); }}>{alreadyApplied ? copy.applied : copy.review}</Button></div>}
     {pending && candidate && <Modal title={copy.review} close={() => { if (!busy) setPending(null); }} footer={
-      <><Button disabled={busy} onClick={() => setPending(null)}>{t("取消")}</Button>
-        <Button variant="primary" disabled={busy} onClick={apply}>{busy ? t("正在保存…") : copy.confirm}</Button></>
+      <><Button disabled={busy} onClick={() => setPending(null)}>{t(example ? "关闭" : "取消")}</Button>
+        {!example && <Button variant="primary" disabled={busy} onClick={apply}>{busy ? t("正在保存…") : copy.confirm}</Button>}</>
     }>
       <p className="fine">{pending.start} – {pending.end} · {copy.tdee} {kcal(candidate.tdee)}</p>
       <dl className="calibration-evidence">
         <div><dt>{copy.baseline}</dt><dd>{kcal(current?.energy?.baseline ?? null)} → {kcal(candidate.baseline)}</dd></div>
         <div><dt>{copy.todayIntake}</dt><dd>{range(current?.intakeRange ?? null)} → {range(newIntake)}</dd></div>
       </dl>
-      <p className="fine">{t("蛋白质")} {number.format(profile.protein)} g / {t("天")} · {copy.effective}</p>
+      <p className="fine">{t("蛋白质")} {number.format(profile.protein)} g / {t("天")} · {example ? (en ? "Example values" : "以上为示例") : copy.effective}</p>
       <ErrorText>{error}</ErrorText>
     </Modal>}
   </section>;

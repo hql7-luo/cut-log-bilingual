@@ -1,14 +1,15 @@
+import { useState, type ReactNode } from "react";
 import { useLanguage } from "./language";
 import { MEALS, MEAL_LABELS, MUSCLE_LABELS, WORKOUT_LABELS, workoutMuscles,
   type LogRow, type Meal, type Profile, type Row, type Workout } from "../lib/model";
 import { foodTotals, MACROS, NUTRIENT_LABEL, number, portionText, sourceLabel, sum, whole } from "../lib/nutrition";
-import type { CalendarDayStats } from "../lib/calendar";
-import { compactDay } from "../lib/dates";
+import { calendarStats, type CalendarDayStats } from "../lib/calendar";
+import { compactDay, shiftDay } from "../lib/dates";
 import { estimateWorkoutEnergy, type WorkoutEnergy } from "../lib/energy";
 import { dualWeight, loadNames, workoutStrength } from "../lib/strength";
 import { translate, type Language } from "../lib/locale";
 import { trend } from "../lib/trends";
-import { BalanceAverages, balanceKind, energyCopy, EnergyMeasures, historyBalance, IntakeSuggestion, intakeStatus } from "./energy-balance";
+import { BalanceAverages, balanceKind, energyCopy, intakeStatus } from "./energy-balance";
 import { Button, CardHead, Empty, Icon, IconButton, type IconName } from "./ui";
 import { WeightPlot } from "./weight-plot";
 import { WorkoutMeasurementsSummary } from "./workout-measurements";
@@ -144,28 +145,30 @@ export function WorkoutList({ rows, onEdit, onDelete, showDetails = false, showS
 }
 
 // Completion is optional for estimates and can be confirmed when the day's food is fully logged.
-export function DailyBalanceStatus({ day, onFoodComplete, showBurnStatus = true }: {
-  day: CalendarDayStats; onFoodComplete?: (complete: boolean) => void; showBurnStatus?: boolean;
+export function DailyBalanceStatus({ day, onFoodComplete, showBurnStatus = true, embedded = false }: {
+  day: CalendarDayStats; onFoodComplete?: (complete: boolean) => void; showBurnStatus?: boolean; embedded?: boolean;
 }) {
   const { language } = useLanguage();
   const copy = nutritionCopy[language];
   const status = intakeStatus(day, language);
   const canComplete = day.kcal !== null && day.uncomputedFood === 0;
   const needsDuration = showBurnStatus && Boolean(day.energy?.unestimatedWorkouts);
+  const controls = <>
+    <p className="fine">{copy.optional}</p>
+    <Button variant="quiet" onClick={() => onFoodComplete?.(!day.foodMarked)}>{day.foodMarked ? copy.reopen : copy.mark}</Button>
+  </>;
   return <>
     <p className="fine">{status}{needsDuration && ` · ${energyCopy[language].trainingPartial}`}</p>
-    {onFoodComplete && (day.foodMarked || canComplete) && <details className="energy-breakdown">
-      <summary>{copy.foodReview}</summary>
-      <p className="fine">{copy.optional}</p>
-      <Button variant="quiet" onClick={() => onFoodComplete(!day.foodMarked)}>{day.foodMarked ? copy.reopen : copy.mark}</Button>
-    </details>}
+    {onFoodComplete && (day.foodMarked || canComplete) && (embedded ? controls : <details className="energy-breakdown">
+      <summary>{copy.foodReview}</summary>{controls}
+    </details>)}
     {showBurnStatus && day.expenditure === null && <a className="text-link" href="#settings">{copy.profile}</a>}
   </>;
 }
 
 // Explain the same training assumptions on the overview and the calendar.
-export function TrainingEstimateNotes({ day, isToday, expanded = false }: {
-  day: CalendarDayStats; isToday: boolean; expanded?: boolean;
+export function TrainingEstimateNotes({ day, isToday, expanded = false, embedded = false }: {
+  day: CalendarDayStats; isToday: boolean; expanded?: boolean; embedded?: boolean;
 }) {
   const { language, t } = useLanguage();
   const { energy, weight, weightDay } = day;
@@ -179,22 +182,23 @@ export function TrainingEstimateNotes({ day, isToday, expanded = false }: {
       {detail.grossKcal !== null && <small>{language === "en" ? "Gross" : "运动总消耗"} {whole.format(detail.grossKcal)} kcal</small>}
     </dd>
   </div>;
-  return <>
-    {(energy.baseline !== null || energy.workoutDetails.length > 0) && <details className="energy-breakdown" open={expanded || undefined}>
-      <summary>{copy.energyBasis}</summary>
-      <dl>
-        {energy.baseline !== null && <div><dt>{energy.source === "calibrated" ? copy.calibration : copy.formula}</dt>
-          <dd>{whole.format(energy.baseline)} kcal</dd></div>}
-        {energy.workoutDetails.map(byMode)}
-      </dl>
-      <p className="fine">{weightDay ? t`${compactDay(weightDay)} 实测` : copy.defaultWeight} · {number.format(weight)} kg</p>
-      {isToday && <p className="fine">{copy.liveNote}</p>}
-    </details>}
+  if (energy.baseline === null && !energy.workoutDetails.length) return null;
+  const content = <>
+    <dl>
+      {energy.baseline !== null && <div><dt>{energy.source === "calibrated" ? copy.calibration : copy.formula}</dt>
+        <dd>{whole.format(energy.baseline)} kcal</dd></div>}
+      {energy.workoutDetails.map(byMode)}
+    </dl>
+    <p className="fine">{weightDay ? t`${compactDay(weightDay)} 实测` : copy.defaultWeight} · {number.format(weight)} kg</p>
+    {isToday && !embedded && <p className="fine">{copy.liveNote}</p>}
   </>;
+  return embedded ? <div>{content}</div> : <details className="energy-breakdown" open={expanded || undefined}>
+    <summary>{copy.energyBasis}</summary>{content}
+  </details>;
 }
 
-function Budget({ day, rows, records, profile, today, onFoodComplete }: {
-  day: CalendarDayStats; rows: LogRow<"food">[]; records: Row[]; profile: Profile; today: string; onFoodComplete: (complete: boolean) => void;
+function Budget({ day, records, profile, today, onFoodComplete }: {
+  day: CalendarDayStats; records: Row[]; profile: Profile; today: string; onFoodComplete: (complete: boolean) => void;
 }) {
   const { language, t } = useLanguage();
   const copy = nutritionCopy[language];
@@ -204,13 +208,17 @@ function Budget({ day, rows, records, profile, today, onFoodComplete }: {
   const consumed = day.nutritionIntake;
   const left = consumed && target ? target.kcal - consumed.kcal : null;
   const overBudget = left !== null && left < 0;
-  const estimated = rows.some(({ payload }) => payload.spec?.source === "estimate" || payload.estimatedPortion);
   const range = isToday ? "今日" : "当天";
   const nutritionLabel = t(`${range}营养`);
-  const balance = isToday ? day.accumulatedBalance : historyBalance(day);
-  const balanceLabel = isToday ? copyEnergy.liveBalance : day.shortfall === null ? copyEnergy.estimate : copyEnergy.completeEstimate;
+  const balance = day.expenditure === null || day.kcal === null ? null : day.expenditure - day.kcal;
+  const balanceLabel = language === "en" ? "Est. full-day balance" : "全天预计热量差";
+  const measures = [
+    { label: copyEnergy.intake, value: day.kcal },
+    { label: language === "en" ? "Daily intake goal" : "每日动态摄入目标", value: day.target },
+    { label: copyEnergy.projectedBurn, value: day.expenditure },
+  ];
   return <section className="card budget-card" aria-label={nutritionLabel} data-over={overBudget}>
-    <CardHead title={nutritionLabel}>{estimated && <span className="fine">{t("含估算")}</span>}</CardHead>
+    <CardHead title={nutritionLabel}/>
     <dl className="energy-summary">
       <div className="energy-primary energy-budget">
         <dt>{overBudget ? copy.overBudget : copy.budgetLeft}</dt>
@@ -222,34 +230,65 @@ function Budget({ day, rows, records, profile, today, onFoodComplete }: {
           <dd><strong>{whole.format(Math.abs(balance))}</strong><small>kcal</small></dd>}
       </div>
     </dl>
-    <EnergyMeasures day={day} isToday={isToday}/>
-    {consumed && target && <progress className="energy-progress" max={target.kcal || 1} value={Math.min(target.kcal || 1, consumed.kcal)}
-      aria-label={t(`${range}热量进度`)}/>}
-    <div className="energy-notes">
-      <DailyBalanceStatus day={day} onFoodComplete={onFoodComplete}/>
-      {!isToday && target && <p className="fine">{day.targetSaved ? copy.savedTarget : copy.currentTarget}</p>}
-    </div>
+    <dl className="energy-measures">{measures.map(({ label, value }) => <div key={label}>
+      <dt>{label}</dt><dd>{value === null ? "—" : <>{whole.format(value)} <small>kcal</small></>}</dd>
+    </div>)}</dl>
     <div className="macros">{MACROS.map((macro) => {
       const goal = target?.[macro] ?? (macro === "carbs" ? null : profile[macro]);
-      const delta = consumed && goal !== null ? goal - consumed[macro] : null;
       return <div className={`macro ${macro}`} key={macro}>
         <div className="macro-title"><span/>{t(NUTRIENT_LABEL[macro])}</div>
         <p><strong>{consumed ? number.format(consumed[macro]) : "—"}</strong><span>{goal === null ? " g" : ` / ${number.format(goal)} g`}</span></p>
         {consumed && goal !== null && <progress max={goal || 1} value={Math.min(goal || 1, consumed[macro])}
           aria-label={isToday ? t`今日${t(NUTRIENT_LABEL[macro])}进度` : t`当天${t(NUTRIENT_LABEL[macro])}进度`}/>}
-        {delta !== null && <small>{delta < -0.05 ? t("超出") : t("剩余")} {number.format(Math.abs(delta))} g</small>}
       </div>;
     })}</div>
-    {isToday && <IntakeSuggestion day={day}/>}
-    <BalanceAverages rows={records} profile={profile} day={day.day} today={today}/>
+    <details className="energy-breakdown nutrition-details">
+      <summary>{language === "en" ? "Nutrition details" : "营养详情"}</summary>
+      <DailyBalanceStatus day={day} onFoodComplete={onFoodComplete} embedded/>
+      {!isToday && target && <p className="fine">{day.targetSaved ? copy.savedTarget : copy.currentTarget}</p>}
+      <BalanceAverages rows={records} profile={profile} day={day.day} today={today} embedded/>
+      <TrainingEstimateNotes day={day} isToday={isToday} embedded/>
+    </details>
   </section>;
 }
 
+// Offer yesterday's confirmation after the calorie card. Dismissal is local to this account and date.
+function YesterdayFoodReminder({ records, profile, today, scope, complete }: {
+  records: Row[]; profile: Profile; today: string; scope: string; complete: (day: string) => Promise<void>;
+}) {
+  const { language } = useLanguage();
+  const en = language === "en";
+  const yesterday = shiftDay(today, -1);
+  const key = `cut-log:food-reminder:v1:${scope}`;
+  const [ignored, setIgnored] = useState(() => {
+    try { return localStorage.getItem(key); } catch { return null; }
+  });
+  const [busy, setBusy] = useState(false);
+  const personal = records.filter(({ sample }) => !sample);
+  const [day] = calendarStats(personal, profile, yesterday, yesterday, today).days;
+  if (ignored === yesterday || day.foodMarked || day.kcal === null || day.uncomputedFood > 0) return null;
+
+  return <aside className="notice food-confirm-reminder" aria-label={en ? "Optional food log check" : "可选饮食确认"}>
+    <p>{en ? "Did you finish logging yesterday’s food?" : "昨天的饮食记全了吗？"}</p>
+    <div className="inline-actions wrap">
+      <Button disabled={busy} onClick={async () => {
+        setBusy(true);
+        try { await complete(yesterday); } finally { setBusy(false); }
+      }}>{en ? "Mark complete" : "确认记全"}</Button>
+      <button type="button" className="text-link" onClick={() => {
+        setIgnored(yesterday);
+        try { localStorage.setItem(key, yesterday); } catch { /* In-memory dismissal still applies. */ }
+      }}>{en ? "Skip" : "忽略"}</button>
+    </div>
+  </aside>;
+}
+
 export function Dashboard({ today, profile, dayStats, records, foods, workouts, weights, onFood,
-  onWeight, onFoodComplete, onFoodEdit, onFoodDelete, onWorkoutEdit, onWorkoutDelete }: {
+  onWeight, onFoodComplete, onFoodEdit, onFoodDelete, onWorkoutEdit, onWorkoutDelete, overviewHealth, accountScope, confirmYesterday }: {
   today: string; profile: Profile; dayStats: CalendarDayStats; records: Row[];
   foods: LogRow<"food">[]; workouts: LogRow<"workout">[]; weights: LogRow<"weight">[];
   onFood: () => void; onWeight: () => void; onFoodComplete: (complete: boolean) => void;
+  overviewHealth: ReactNode; accountScope: string; confirmYesterday: (day: string) => Promise<void>;
   onFoodEdit: (row: LogRow<"food">) => void; onFoodDelete: (row: LogRow<"food">) => void;
   onWorkoutEdit: (row: LogRow<"workout">) => void; onWorkoutDelete: (row: LogRow<"workout">) => void;
 }) {
@@ -265,9 +304,12 @@ export function Dashboard({ today, profile, dayStats, records, foods, workouts, 
   const { energy } = dayStats;
   const en = language === "en";
 
-  return <div className="dashboard-grid">
+  return <div className="dashboard-overview">
+    <Budget day={dayStats} records={records} profile={profile} today={today} onFoodComplete={onFoodComplete}/>
+    {isToday && <YesterdayFoodReminder key={accountScope} records={records} profile={profile} today={today} scope={accountScope} complete={confirmYesterday}/>}
+    {overviewHealth}
+    <div className="dashboard-grid">
     <div className="dashboard-column">
-      <Budget day={dayStats} rows={dailyFoods} records={records} profile={profile} today={today} onFoodComplete={onFoodComplete}/>
       <section className="card meals-card">
         <CardHead title={t(isToday ? "今日饮食" : "当天饮食")} icon="food"><a className="text-link" href="#food">{t("饮食历史")}</a></CardHead>
         {dailyFoods.length ? <FoodList rows={dailyFoods} onEdit={onFoodEdit} onDelete={onFoodDelete}/> :
@@ -287,7 +329,6 @@ export function Dashboard({ today, profile, dayStats, records, foods, workouts, 
         </dl>
         {dailyWorkouts.length ? <WorkoutList rows={dailyWorkouts} energyWeight={dayStats.weight} onEdit={onWorkoutEdit} onDelete={onWorkoutDelete}/> :
           <p className="muted inner-text">{copy.trainingEmpty}</p>}
-        <TrainingEstimateNotes day={dayStats} isToday={isToday}/>
       </section>
       <section className="card weight-card">
         <CardHead title={t("体重趋势")} icon="scale"><button type="button" className="text-link" onClick={onWeight}>{t("记录体重")}</button></CardHead>
@@ -302,6 +343,7 @@ export function Dashboard({ today, profile, dayStats, records, foods, workouts, 
           <a className="text-link" href="#progress">{t("查看进度")}</a>
         </div>
       </section>
+    </div>
     </div>
   </div>;
 }
