@@ -240,6 +240,9 @@ html[lang="en"] .calendar-day span { white-space: normal; text-align: center; ov
 .macro p strong { font-size: clamp(1rem,4.15vw,1.42rem); letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
 .macro p span { font-size: clamp(.67rem,2.8vw,.82rem); color: var(--muted); }
 .macro small { color: var(--muted); white-space: nowrap; font-size: .75rem; }
+.macro .macro-balance { display: block; margin-top: 3px; }
+.macro .macro-balance[data-over="true"] { color: var(--danger); }
+.workout-draft-badge { color: var(--accent); font-size: .72rem; white-space: nowrap; }
 progress { display: block; appearance: none; width: 100%; height: 6px; border-radius: 999px; background: var(--track); overflow: hidden; border: 0; }
 progress::-webkit-progress-bar { background: var(--track); border-radius: 999px; }
 progress::-webkit-progress-value { background: var(--macro,var(--accent)); border-radius: 999px; }
