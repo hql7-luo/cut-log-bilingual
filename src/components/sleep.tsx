@@ -1,14 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { compactDay, dateTitle, isDay, shiftDay } from "../lib/dates";
+import { dateTitle, isDay, shiftDay } from "../lib/dates";
 import { sleepClock, sleepDuration, sleepStamp, sleepSyncFreshness, sleepTrend, type Night } from "../lib/sleep";
 import type { Profile, Row } from "../lib/model";
 import type { SleepView } from "../lib/use-sleep";
 import { HealthAdvice } from "./health-advice";
+import { SleepTrendPlot } from "./sleep-trend-plot";
 import type { SaveTrainingCycle } from "./training-cycle";
 import { useLanguage } from "./language";
-import { CardHead, IconButton } from "./ui";
+import { CardHead } from "./ui";
 
 const names = {
   core: { zh: "核心", en: "Core" }, deep: { zh: "深睡", en: "Deep" },
@@ -20,11 +21,13 @@ function SleepDetails({ night, stages }: { night: Night; stages: boolean }) {
   const en = language === "en";
   const values = { core: night.core_minutes, deep: night.deep_minutes, rem: night.rem_minutes, awake: night.awake_minutes };
   return <>
-    <div className="sleep-number">{sleepDuration(night.asleep_minutes, en)}</div>
-    <dl className="sleep-details">
-      <div><dt>{en ? "Asleep" : "入睡"}</dt><dd>{sleepClock(night.start_at)}</dd></div>
-      <div><dt>{en ? "Wake" : "起床"}</dt><dd>{sleepClock(night.end_at)}</dd></div>
-    </dl>
+    <div className="sleep-summary">
+      <div className="sleep-number">{sleepDuration(night.asleep_minutes, en)}</div>
+      <dl className="sleep-details">
+        <div><dt>{en ? "Asleep" : "入睡"}</dt><dd>{sleepClock(night.start_at)}</dd></div>
+        <div><dt>{en ? "Wake" : "起床"}</dt><dd>{sleepClock(night.end_at)}</dd></div>
+      </dl>
+    </div>
     {stages && <>
       <p className="sleep-caption">{en ? "Apple Watch estimates" : "Apple Watch 阶段估算"}</p>
       <div className="sleep-stages">
@@ -39,6 +42,34 @@ function SleepDetails({ night, stages }: { night: Night; stages: boolean }) {
       </dl>}
     </>}
   </>;
+}
+
+// Use the recorded asleep stages and leave the remaining time unclassified.
+function SleepStageScale({ night }: { night: Night }) {
+  const { language } = useLanguage();
+  const en = language === "en";
+  const entries = [
+    { stage: "core", minutes: night.core_minutes, label: names.core[language] },
+    { stage: "deep", minutes: night.deep_minutes, label: names.deep[language] },
+    { stage: "rem", minutes: night.rem_minutes, label: names.rem[language] },
+  ].flatMap(({ stage, minutes, label }) =>
+    typeof minutes === "number" && Number.isFinite(minutes) && minutes > 0 ? [{ stage, minutes, label }] : []);
+  const classified = entries.reduce((sum, item) => sum + item.minutes, 0);
+  if (!classified || classified > night.asleep_minutes + 2) return null;
+  const remaining = night.asleep_minutes - classified;
+  if (remaining > 0) entries.push({ stage: "unclassified", minutes: remaining, label: en ? "Unclassified" : "未分期" });
+  const text = entries.map(({ label, minutes }) => `${label} ${sleepDuration(minutes, en)}`).join(en ? ", " : "、");
+  return <div className="sleep-stage-scale">
+    <p className="sleep-caption">{en ? "Estimated sleep stages" : "睡眠阶段估算"}</p>
+    <p className="sleep-caption">{en ? "Estimated sleep stages" : "睡眠阶段估算"}</p>
+    <div className="sleep-stage-bar" role="img" aria-label={(en ? "Asleep stages. " : "睡眠阶段。") + text}>
+      {entries.map(({ stage, minutes }) => <span key={stage} data-stage={stage} style={{ flexGrow: minutes }}/>)}
+    </div>
+    <ul className="sleep-stage-key">{entries.map(({ stage, label, minutes }) => <li key={stage}>
+      <span><i data-stage={stage} aria-hidden="true"/>{label}</span>
+      <strong>{sleepDuration(minutes, en)}</strong>
+    </li>)}</ul>
+  </div>;
 }
 
 function SleepEmpty({ status }: Pick<SleepView, "status">) {
@@ -56,13 +87,20 @@ export function SleepOverview({ view, day, today, rows, profile, saveTrainingCyc
   const { language } = useLanguage();
   const en = language === "en";
   const night = view.nights.find((item) => item.day === day);
+  const recent = sleepTrend(view.nights, shiftDay(day, -1), 7);
   return <div className="sleep-grid overview-health">
     <section className="card padded sleep-card">
       <CardHead title={day === today ? (en ? "Last night" : "昨夜睡眠") : (en ? "Sleep on this date" : "这一天的睡眠")} icon="moon">
         <a className="text-link" href="#sleep">{en ? "Sleep details" : "睡眠详情"}</a>
       </CardHead>
-      {night ? <SleepDetails night={night} stages={false}/> : <SleepEmpty status={view.status}/>}
-      {view.status === "demo" && <p className="sleep-caption">{en ? "Sample data" : "模拟数据"}</p>}
+      {night ? <><SleepDetails night={night} stages={false}/><SleepStageScale night={night}/></> : <SleepEmpty status={view.status}/>}
+      {((night && recent.count > 1 && recent.average !== null) || view.status === "demo") && <div className="sleep-overview-foot">
+        {night && recent.count > 1 && recent.average !== null && <dl>
+          <dt>{en ? "Prior 7-night average" : "前 7 晚平均"} <span>· {recent.count}/7</span></dt>
+          <dd>{sleepDuration(recent.average, en)}</dd>
+        </dl>}
+        {view.status === "demo" && <p className="sleep-caption">{en ? "Sample data" : "模拟数据"}</p>}
+      </div>}
     </section>
     <HealthAdvice view={view} rows={rows} profile={profile} day={day} today={today} training saveTrainingCycle={saveTrainingCycle}/>
   </div>;
@@ -115,13 +153,10 @@ export function SleepPage({ view, day, today, select, rows, profile }: {
   const weekly = view.reports.find(({ kind, day: reportDay }) => kind === "weekly" && reportDay <= day);
   const sampleWeek = sleepTrend(view.nights, day, 7);
   const sampleMonth = sleepTrend(view.nights, day, 30);
-  const chartScale = Math.max(540, ...trend.slots.map(({ night: item }) => item?.asleep_minutes ?? 0));
-  const previousDay = shiftDay(day, -1);
-  const nextDay = shiftDay(day, 1);
   const readFailed = view.status === "error";
   const showMetrics = view.status === "ready" || view.status === "demo" || trend.count > 0;
   let gap = en ? "No record" : "暂无记录";
-  let chartNote = en ? "Gaps indicate missing data. Averages use recorded nights." : "空白代表缺少记录，平均值按已记录晚数计算。";
+  let chartNote = en ? "Dashed marks indicate missing nights. Averages use recorded nights." : "底部短虚线表示暂无记录，平均值按已记录晚数计算。";
   if (view.status === "loading") {
     gap = en ? "Reading…" : "正在读取…";
     chartNote = en ? "Reading the selected date range…" : "正在读取这段日期的睡眠…";
@@ -136,20 +171,17 @@ export function SleepPage({ view, day, today, select, rows, profile }: {
       (en ? "Could not read sleep for this range." : "暂时无法读取这段日期的睡眠。");
   }
   return <div className="sleep-page">
-    <div className="sleep-grid">
-      <section className="card padded sleep-card">
-        <CardHead title={en ? "Nightly sleep" : "当晚睡眠"} icon="moon">
-          <input className="sleep-date" type="date" aria-label={en ? "Sleep wake date" : "睡眠醒来日期"}
-            max={today} value={day} onChange={(event) => {
-              const value = event.currentTarget.value;
-              if (isDay(value) && value <= today) select(value);
-            }}/>
-        </CardHead>
-        {night ? <SleepDetails night={night} stages/> : <SleepEmpty status={view.status}/>}
-        {view.status === "demo" && <p className="sleep-caption">{en ? "Sample data" : "模拟数据"}</p>}
-      </section>
-      <HealthAdvice view={view} rows={rows} profile={profile} day={day} today={today} showMuse={false}/>
-    </div>
+    <section className="card padded sleep-card">
+      <CardHead title={en ? "Nightly sleep" : "当晚睡眠"} icon="moon">
+        <input className="sleep-date" type="date" aria-label={en ? "Sleep wake date" : "睡眠醒来日期"}
+          max={today} value={day} onChange={(event) => {
+            const value = event.currentTarget.value;
+            if (isDay(value) && value <= today) select(value);
+          }}/>
+      </CardHead>
+      {night ? <SleepDetails night={night} stages/> : <SleepEmpty status={view.status}/>}
+      {view.status === "demo" && <p className="sleep-caption">{en ? "Sample data" : "模拟数据"}</p>}
+    </section>
     <section className="card padded sleep-trend">
       <CardHead title={en ? "Sleep trends" : "睡眠趋势"} icon="chart">
         <div className="sleep-period" role="group" aria-label={en ? "Trend range" : "趋势范围"}>
@@ -163,27 +195,10 @@ export function SleepPage({ view, day, today, select, rows, profile }: {
         <div><dt>{en ? "Typical sleep / wake" : "常见入睡 / 起床"}</dt><dd>{trend.bedtime && trend.wake ? `${trend.bedtime.typical} / ${trend.wake.typical}` : "—"}</dd></div>
         <div><dt>{en ? "Wake-time range" : "起床时间波动"}</dt><dd>{trend.wake && trend.count > 1 ? sleepDuration(trend.wake.spread, en) : "—"}</dd></div>
       </dl>
-      <div className="inline-heading" role="group" aria-label={en ? "Browse sleep dates" : "浏览睡眠日期"}>
-        <IconButton icon="arrow" className="date-step date-step-back" label={en ? "Previous day" : "前一天"}
-          disabled={!isDay(previousDay)} onClick={() => select(previousDay)}/>
-        <div style={{ textAlign: "center" }} aria-live="polite">
-          <time dateTime={day}>{dateTitle(day, language)}</time>
-          <p className="sleep-caption">{night ? sleepDuration(night.asleep_minutes, en) : gap}</p>
-        </div>
-        <IconButton icon="arrow" className="date-step" label={en ? "Next day" : "后一天"}
-          disabled={day >= today} onClick={() => select(nextDay)}/>
-      </div>
-      <div className="sleep-bars" style={{ gridTemplateColumns: `repeat(${windowDays}, minmax(0, 1fr))` }}>
-        {trend.slots.map(({ day: date, night: item }) => <button key={date} type="button" className={item ? "has-night" : "empty-night"}
-          aria-label={dateTitle(date, language) + " · " + (item ? sleepDuration(item.asleep_minutes, en) : gap)}
-          aria-current={date === day ? "date" : undefined} title={dateTitle(date, language) + " · " + (item ? sleepDuration(item.asleep_minutes, en) : gap)}
-          onClick={() => select(date)}>
-          <span style={{ height: item ? `${item.asleep_minutes * 100 / chartScale}%` : "3px" }}/>
-        </button>)}
-      </div>
-      <div className="sleep-axis"><span>{compactDay(trend.slots[0].day)}</span><span>{compactDay(day)}</span></div>
+      <SleepTrendPlot slots={trend.slots} day={day} today={today} goal={profile.sleepGoalMinutes} gap={gap} select={select}/>
       <p className="sleep-caption" role={readFailed ? "status" : undefined}>{chartNote}</p>
     </section>
+    <HealthAdvice view={view} rows={rows} profile={profile} day={day} today={today} showMuse={false}/>
     {view.sync && <SleepSyncStatus sync={view.sync} today={today}/>}
     {daily && <section className="card padded sleep-report">
       <CardHead title={en ? "Muse nightly analysis" : "Muse 当晚分析"} icon="sparkle"/>
