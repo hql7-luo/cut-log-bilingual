@@ -17,6 +17,8 @@ import { useCloudAuth, useTracker, useTrackerClock } from "../lib/use-tracker";
 import { Dashboard, FoodList } from "./dashboard";
 import { CalendarPage, MonthDatePicker } from "./calendar";
 import { FoodModal, type Providers } from "./food-modal";
+import { BodyMetrics, ProgressAnalytics, type SaveMeasurement } from "./progress-analytics";
+import { NutritionAnalytics } from "./nutrition-analytics";
 import { ProgressPage, WeightModal } from "./progress";
 import { SettingsPage, type Theme } from "./settings";
 import { SleepOverview, SleepPage } from "./sleep";
@@ -207,10 +209,21 @@ function Tracker() {
     await store.save((rows) => {
       const current = recordsOf(rows, "profile")[0]?.payload ?? profile;
       return [{ kind: "profile", id: "personal", payload: { ...nextProfile,
-        trainingCycle: current.trainingCycle, energyCalibrations: current.energyCalibrations, handledReview: current.handledReview, strengthHistoryLinks: current.strengthHistoryLinks } }];
+        trainingCycle: current.trainingCycle, energyCalibrations: current.energyCalibrations, handledReview: current.handledReview, strengthHistoryLinks: current.strengthHistoryLinks, bodyMeasurements: current.bodyMeasurements } }];
     });
     notify("已保存设置。");
   }
+
+  // Patch this section against the latest profile so settings and measurements can coexist.
+  const saveBodyMeasurement: SaveMeasurement = async (id, measurement) => {
+    await store.save((rows) => {
+      const row = recordsOf(rows, "profile").find((item) => item.id === "personal");
+      const current = row?.payload ?? profile;
+      const bodyMeasurements = (current.bodyMeasurements ?? []).filter((item) => item.id !== id);
+      if (measurement) bodyMeasurements.push(measurement);
+      return [{ kind: "profile", id: "personal", payload: { ...current, bodyMeasurements } }];
+    });
+  };
 
   async function acknowledgeReview(day: string) {
     await store.save((rows) => [{ kind: "profile", id: "personal", payload: {
@@ -395,18 +408,23 @@ function Tracker() {
           onFoodComplete={(complete) => markFoodComplete(viewedDay, complete)}
           onFood={() => openFood(viewedDay, { keepDay: Boolean(recordDay) })} onWeight={addWeight}
           onFoodEdit={editFood} onFoodDelete={remove} onWorkoutEdit={editWorkout} onWorkoutDelete={remove}/>}
-        {page === "food" && <FoodHistory today={today} day={viewedDay} stats={dayStats}
+        {page === "food" && <div className="dashboard-column"><FoodHistory today={today} day={viewedDay} stats={dayStats}
           onFoodComplete={(complete) => markFoodComplete(viewedDay, complete)} showToday={() => selectDay(today)}
           rows={foods} presets={presets} open={addFoodOnDate} edit={editFood} remove={remove}
-          copy={(meal, items) => openFood(today, { meal, items: items.map(({ payload }) => payload), keepDay: true })} deletePreset={remove}/>}
+          copy={(meal, items) => openFood(today, { meal, items: items.map(({ payload }) => payload), keepDay: true })} deletePreset={remove}/>
+          <NutritionAnalytics records={store.rows} profile={profile} day={viewedDay} today={today}/>
+        </div>}
         {page === "training" && <div className="dashboard-column">
           <TrainingCyclePanel rows={store.rows} today={today} settings={profile.trainingCycle} onSave={saveTrainingCycle}/>
           <TrainingPage today={today} day={viewedDay} selectDay={selectDay} rows={workouts} presets={workoutPresets} edit={editWorkout}
             add={addWorkout} remove={remove} deletePreset={remove} favorites={strengthFavorites} removeFavorite={remove} focus={trainingFocus}
             historyLinks={historyLinks} saveHistoryLink={saveStrengthHistoryLink} draftBadge={draftBadge}/>
         </div>}
-        {page === "progress" && <ProgressPage today={today} rows={weights} records={store.rows} profile={profile} add={addWeight}
-          edit={editWeight} remove={remove} confirm={acknowledgeReview} confirmCalibration={saveCalibration}/>}
+        {page === "progress" && <div className="dashboard-column"><ProgressPage today={today} rows={weights} records={store.rows} profile={profile} add={addWeight}
+          edit={editWeight} remove={remove} confirm={acknowledgeReview} confirmCalibration={saveCalibration}/>
+          <ProgressAnalytics rows={store.rows} profile={profile} today={today}/>
+          <BodyMetrics items={profile.bodyMeasurements} today={today} demo={DEMO_EDITION && hasSamples} save={saveBodyMeasurement}/>
+        </div>}
         {page === "calendar" && <CalendarPage rows={store.rows} profile={profile} today={today} now={now} addFood={addFoodOnDate}
           onFoodComplete={markFoodComplete}/>}
         {page === "settings" && <SettingsPage profile={profile} latest={latest} today={today} theme={theme} setTheme={themeChange} auth={auth}

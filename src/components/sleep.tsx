@@ -6,6 +6,7 @@ import { sleepClock, sleepDuration, sleepStamp, sleepSyncFreshness, sleepTrend, 
 import type { Profile, Row } from "../lib/model";
 import type { SleepView } from "../lib/use-sleep";
 import { HealthAdvice } from "./health-advice";
+import { SleepAnalytics } from "./sleep-analytics";
 import { SleepTrendPlot } from "./sleep-trend-plot";
 import type { SaveTrainingCycle } from "./training-cycle";
 import { useLanguage } from "./language";
@@ -197,6 +198,7 @@ export function SleepPage({ view, day, today, select, rows, profile }: {
       <SleepTrendPlot slots={trend.slots} day={day} today={today} goal={profile.sleepGoalMinutes} gap={gap} select={select}/>
       <p className="sleep-caption" role={readFailed ? "status" : undefined}>{chartNote}</p>
     </section>
+    <SleepAnalytics nights={view.nights} day={day}/>
     <HealthAdvice view={view} rows={rows} profile={profile} day={day} today={today} showMuse={false}/>
     {view.sync && <SleepSyncStatus sync={view.sync} today={today}/>}
     {daily && <section className="card padded sleep-report">

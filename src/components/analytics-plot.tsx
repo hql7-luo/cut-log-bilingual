@@ -1,0 +1,132 @@
+"use client";
+
+import { useId, useState, type CSSProperties } from "react";
+import { compactDay, dateTitle, dayIndex } from "../lib/dates";
+import { useLanguage } from "./language";
+
+export type PlotPoint = { day: string; values: (number | null)[]; details?: string; label?: string };
+export type PlotKey = { label: string; color: string; dashed?: boolean };
+const width = 720;
+const height = 160;
+
+// All points get the same time slot. Unrecorded values interrupt lines and leave bars empty.
+export function AnalyticsPlot({ points, series, unit, kind = "line", reference, label, zero = false, showLegend = true, calendar = false, connect = false, selectedDay, onSelectDay }: {
+  points: PlotPoint[]; series: PlotKey[]; unit: string; kind?: "line" | "stack" | "bars";
+  reference?: number | null; label: string; zero?: boolean; showLegend?: boolean; calendar?: boolean; connect?: boolean; selectedDay?: string; onSelectDay?: (day: string) => void;
+}) {
+  const { language } = useLanguage();
+  const en = language === "en";
+  const id = useId();
+  const [active, setActive] = useState<string | null>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  const fallback = points.findLastIndex((point) => point.values[0] !== null);
+  const selected = points[hover ?? -1] ?? points.find((point) => point.day === (selectedDay ?? active)) ?? points[fallback >= 0 ? fallback : points.length - 1];
+  const values = points.flatMap((point) => kind === "stack" ? point.values.some((value) => value !== null) ? [point.values.reduce<number>((sum, value) => sum + (value ?? 0), 0)] : []
+    : point.values.filter((value): value is number => value !== null));
+  if (reference != null) values.push(reference);
+  if (!points.length || !values.length) return <p className="analytics-empty">{en ? "No recorded data for this view." : "这段时间暂无可用记录。"}</p>;
+  const lo = Math.min(...values, ...(zero || kind !== "line" ? [0] : []));
+  const hi = Math.max(...values, ...(zero || kind !== "line" ? [0] : []));
+  const pad = Math.max((hi - lo) * .08, hi === lo ? Math.max(Math.abs(hi) * .03, 1) : 0.01);
+  const min = lo === 0 && (zero || kind !== "line") ? 0 : lo - pad;
+  const max = hi + pad;
+  const span = dayIndex(points.at(-1)!.day) - dayIndex(points[0].day);
+  const x = (index: number) => calendar && span > 0
+    ? 12 + (width - 24) * (dayIndex(points[index].day) - dayIndex(points[0].day)) / span
+    : width * (index + .5) / points.length;
+  const indexAt = (relative: number) => {
+    const here = relative * width;
+    if (!calendar) return Math.min(points.length - 1, Math.max(0, Math.floor(relative * points.length)));
+    return points.reduce((nearest, _, index) => Math.abs(x(index) - here) < Math.abs(x(nearest) - here) ? index : nearest, 0);
+  };
+  const y = (value: number) => 4 + (height - 8) * (max - value) / (max - min);
+  const index = points.indexOf(selected);
+  const formatter = new Intl.NumberFormat(en ? "en-US" : "zh-CN", { maximumFractionDigits: 1 });
+  const fmt = (value: number) => formatter.format(value);
+  const noData = en ? "No record" : "暂无记录";
+  const describe = (point: PlotPoint) => point.values.map((value, i) => `${series[i].label} ${value === null ? noData : `${fmt(value)} ${unit}`}`).join(" · ");
+  const ticks = min < 0 && max > 0 ? [min, 0, max] : [min, (min + max) / 2, max];
+  const rawDates = points.length <= 7 ? points.map((_, i) => i) : [0, 1, 2, 3, 4].map((i) => Math.round(i * (points.length - 1) / 4));
+  const dateTicks = calendar ? rawDates.filter((i, j) => j === 0 || j === rawDates.length - 1 ||
+    x(i) - x(rawDates[j - 1]) > 100 && x(rawDates.at(-1)!) - x(i) > 100) : rawDates;
+  return <div className="analytics-chart">
+    <div className="analytics-readout" aria-live="polite">
+      <strong>{selected.label ?? dateTitle(selected.day, language)}</strong>
+      <span>{describe(selected)}</span>
+      {selected.details && <small>{selected.details}</small>}
+    </div>
+    <div className="analytics-plot-frame">
+      <div className="analytics-y" aria-hidden="true">{ticks.map((value) =>
+        <span key={value} style={{ top: `${y(value) / height * 100}%` }}>{fmt(value)}</span>)}</div>
+      <div className="analytics-plot">
+        <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
+          {ticks.map((value) => <line className="analytics-grid-line" key={value} x1={0} x2={width} y1={y(value)} y2={y(value)}/>)}
+          {reference != null && <line className="analytics-reference-line" x1={0} x2={width} y1={y(reference)} y2={y(reference)}/>}
+          <line className="analytics-cursor-line" x1={x(index)} x2={x(index)} y1={0} y2={height}/>
+          {kind !== "line" ? points.map((point, i) => {
+            let offset = 0;
+            const barWidth = Math.min(32, width / points.length * .62);
+            return point.values.map((value, j) => {
+              if (value === null || (kind === "stack" && value === 0)) return null;
+              const bottom = kind === "stack" ? offset : 0;
+              offset += value;
+              return <rect key={`${point.day}-${j}`} x={x(i) - barWidth / 2} y={Math.min(y(bottom), y(bottom + value))}
+                width={barWidth} height={Math.max(value === 0 ? 1 : 0, Math.abs(y(bottom) - y(bottom + value)))}
+                fill={series[j].color} opacity={i === index ? 1 : .83}/>;
+            });
+          }) : series.map((key, j) => {
+            const path = points.map((point, i) => {
+              const value = point.values[j];
+              if (value === null) return "";
+              return `${i && (connect || points[i - 1].values[j] !== null) ? "L" : "M"}${x(i)} ${y(value)}`;
+            }).join(" ");
+            return <g key={key.label}>
+              <path className="analytics-series-line" d={path} stroke={key.color} strokeDasharray={key.dashed ? "4 5" : undefined}/>
+              {points.map((point, i) => point.values[j] !== null && (!key.dashed && points.length <= 32 ||
+                i === index || (points[i - 1]?.values[j] == null && points[i + 1]?.values[j] == null))
+                ? <circle key={point.day} cx={x(i)} cy={y(point.values[j]!)} r={i === index ? 3.7 : 2.4} fill={key.color}/> : null)}
+            </g>;
+          })}
+        </svg>
+        <button type="button" className="analytics-hit" aria-label={`${label} · ${selected.label ?? dateTitle(selected.day, language)} · ${describe(selected)}`}
+          aria-describedby={id} onPointerMove={(event) => {
+            if (event.pointerType === "mouse" || event.pointerType === "pen") {
+              const box = event.currentTarget.getBoundingClientRect();
+              const i = indexAt((event.clientX - box.left) / box.width);
+              setHover(i);
+              onSelectDay?.(points[i].day);
+            }
+          }} onPointerLeave={() => setHover(null)} onClick={(event) => {
+            if (!event.detail) return;
+            const box = event.currentTarget.getBoundingClientRect();
+            const i = indexAt((event.clientX - box.left) / box.width);
+            setActive(points[i].day);
+            onSelectDay?.(points[i].day);
+          }} onKeyDown={(event) => {
+            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+            event.preventDefault();
+            setHover(null);
+            const i = event.key === "Home" ? 0 : event.key === "End" ? points.length - 1 :
+              Math.max(0, Math.min(points.length - 1, index + (event.key === "ArrowLeft" ? -1 : 1)));
+            setActive(points[i].day);
+            onSelectDay?.(points[i].day);
+          }}/>
+        <div className="analytics-x" aria-hidden="true">{dateTicks.map((i) =>
+          <span key={i} style={{ left: `${x(i) / width * 100}%` }}>{compactDay(points[i].day)}</span>)}</div>
+      </div>
+    </div>
+    <div className="analytics-plot-foot" id={id}>
+      {showLegend && series.map((key) => <span key={key.label}><i data-dashed={key.dashed} style={{ "--series-color": key.color } as CSSProperties}/>{key.label}</span>)}
+      <span className="analytics-a11y">{en ? "Use left and right arrows to browse dates." : "用左右方向键逐日查看。"}</span>
+    </div>
+  </div>;
+}
+
+export function AnalyticsSelect<T extends string | number>({ value, onChange, label, options }: {
+  value: T; onChange: (value: T) => void; label: string; options: readonly (readonly [T, string])[];
+}) {
+  return <label className="analytics-select"><span>{label}</span><select value={value} onChange={(event) => {
+    const chosen = options.find(([key]) => String(key) === event.target.value);
+    if (chosen) onChange(chosen[0]);
+  }}>{options.map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>;
+}
