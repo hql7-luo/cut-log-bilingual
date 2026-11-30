@@ -37,3 +37,15 @@
 .cycle-evidence-grid small { display: block; font-weight: 450; }
 .cycle-check-in { display: grid; gap: 8px; padding: 8px; border-radius: 8px; background: var(--inset); }
 .cycle-check-in :is(input, select) { background-color: var(--panel); }
+
+.cycle-advice-summary { padding: 9px 11px; border-radius: 8px; background: var(--tint); }
+.cycle-advice-summary > strong { font-size: clamp(1.28rem, 2.3vw, 1.63rem); line-height: 1.14; }
+.cycle-advice-next { color: var(--muted); font-size: .8rem; }
+@media (max-width: 689px) {
+  .overview-health > .health-advice { order: -1; }
+  .overview-health > .health-advice > .cycle-recommendation { grid-row: 2; border-top: 0; padding-top: 0; }
+}
+@media (min-width: 1120px) {
+  .overview-health > .health-advice { grid-template-areas: "head head" "training priority" "training note" "evidence evidence"; }
+  .overview-health > .health-advice > .cycle-recommendation { border-inline-start: 0; padding-inline: 0; }
+}
