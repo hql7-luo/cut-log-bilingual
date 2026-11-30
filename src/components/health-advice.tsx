@@ -5,6 +5,7 @@ import { TrainingRecommendation, type SaveTrainingCycle } from "./training-cycle
 import { useMemo, useState, type ReactNode } from "react";
 import { HEALTH_WINDOWS, focusHealth, healthSummary, type HealthSummary, type HealthWindow } from "../lib/health";
 import type { Translate } from "../lib/locale";
+import { deficitGoal, weeklyLossGoal } from "../lib/energy";
 import { number, whole } from "../lib/nutrition";
 import { sleepDuration } from "../lib/sleep";
 import type { Profile, Row } from "../lib/model";
@@ -146,6 +147,7 @@ function WeightEvidence({ summary, profile, en }: { summary: HealthSummary; prof
   const pace = rounded === null ? "—" : rounded === 0 ? paceFormat(0) : rounded > 0 ?
     `${en ? "Down" : "下降"} ${paceFormat(rounded)}` : `${en ? "Up" : "上升"} ${paceFormat(-rounded)}`;
   const windowText = ({ start, end, count, average }: typeof recent) => `${dateRange(start, end)} · ${numberAndUnit(average, "kg")} · ${en ? `${count} weigh-ins` : `${count} 次`}`;
+  const goal = weeklyLossGoal(deficitGoal(profile));
   return <section className="health-evidence">
     <h3><Icon name="scale" size={16}/>{en ? "Weight and goal" : "体重与目标"}</h3>
     <dl className="health-evidence-metrics">
@@ -154,7 +156,7 @@ function WeightEvidence({ summary, profile, en }: { summary: HealthSummary; prof
         value={numberAndUnit(weight.current.average, "kg")} note={en ? `${weight.current.count}/${window} days with weigh-ins` : `${weight.current.count}/${window} 天有称重`}/>
       <Metric label={en ? "Weight goal" : "目标体重"} value={numberAndUnit(profile.goalWeight, "kg")} note={profile.goalDay}/>
       <Metric label={en ? "Rate of change" : "均重变化速度"} value={pace}
-        note={en ? `Goal ${profile.paceMin}–${profile.paceMax} kg/week loss` : `目标每周下降 ${profile.paceMin}–${profile.paceMax} kg`}/>
+        note={en ? `Goal ${goal.min.toFixed(2)}–${goal.max.toFixed(2)} kg/week loss` : `目标每周下降 ${goal.min.toFixed(2)}–${goal.max.toFixed(2)} kg`}/>
     </dl>
     {rate !== null ? <p className="health-detail-note">{windowText(earlier)}<br/>{windowText(recent)}</p> : <p className="health-detail-note">{window === 30 ?
       (en ? "A monthly comparison needs 14 weigh-ins with at least 5 in each half." : "30 天趋势需要至少 14 天称重，且前后半段各至少 5 天。") :

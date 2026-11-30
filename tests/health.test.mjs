@@ -135,13 +135,13 @@ test("personal sleep comparisons require enough nights in each half for each met
 
 test("weight pace uses repeated covered weeks and ignores duplicated or future measurements", () => {
   const rows = Array.from({ length: 21 }, (_, index) => row("weight", {
-    day: shiftDay(day, index - 20), kg: 80 - index * 0.07,
+    day: shiftDay(day, index - 20), kg: 80 - index * 0.08,
   }, `weight-${index}`, index + 1));
   rows.push(row("weight", { day, kg: 180 }, "old-duplicate"));
   rows.push(row("weight", { day: shiftDay(day, 1), kg: 200 }, "future", 22));
   const { weight } = summarize({ rows });
   assert.equal(weight.current.count, 7);
-  assert.equal(weight.latest.kg, 78.6);
+  assert.equal(weight.latest.kg, 78.4);
   assert.equal(weight.pattern, "at-goal");
   assert.equal(weight.patternWindows.length, 3);
   const singleComparison = summarize({ rows: rows.slice(7) });

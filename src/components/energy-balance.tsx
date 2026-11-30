@@ -92,13 +92,12 @@ export function IntakeSuggestion({ day }: { day: CalendarDayStats }) {
 }
 
 // Averages share the historical calculation and keep its coverage next to each figure.
-export function BalanceAverages({ rows, profile, day, today }: { rows: Row[]; profile: Profile; day: string; today: string }) {
+export function BalanceAverages({ rows, profile, day, today, embedded = false }: { rows: Row[]; profile: Profile; day: string; today: string; embedded?: boolean }) {
   const { language, t } = useLanguage();
   const copy = energyCopy[language];
   const periods = useMemo(() => [7, 30].map((window) => historicalEnergyStats(rows, profile, day, today, window)),
     [rows, profile, day, today]);
-  return <details className="energy-breakdown energy-averages" open>
-    <summary>{copy.averages}</summary>
+  const content = <>
     <dl>{periods.map(({ window, estimatedDays, estimatedAverage, completeFoodDays }) => <div key={window}>
       <dt>{language === "en" ? `${window} days` : `近 ${window} 天`}</dt>
       <dd>{balanceAmount(estimatedAverage, t)}
@@ -107,5 +106,7 @@ export function BalanceAverages({ rows, profile, day, today }: { rows: Row[]; pr
       </dd>
     </div>)}</dl>
     <p className="fine">{copy.averageNote}</p>
-  </details>;
+  </>;
+  return embedded ? <div className="energy-averages">{content}</div> :
+    <details className="energy-breakdown energy-averages" open><summary>{copy.averages}</summary>{content}</details>;
 }

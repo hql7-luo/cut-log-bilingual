@@ -180,9 +180,12 @@ html[lang="en"] .calendar-day span { white-space: normal; text-align: center; ov
 .inline-heading { display: flex; justify-content: space-between; align-items: center; gap: 9px; }
 
 /* Dashboard cards */
-.dashboard-grid, .dashboard-column, .subpage-grid, .progress-layout { display: grid; gap: 13px; align-content: start; align-items: start; min-width: 0; }
+.dashboard-overview, .dashboard-grid, .dashboard-column, .subpage-grid, .progress-layout { display: grid; gap: 13px; align-content: start; align-items: start; min-width: 0; }
 .dashboard-grid > .dashboard-column { display: contents; }
-.budget-card { order: 1; }
+.dashboard-overview > .overview-health { margin-bottom: 0; }
+.food-confirm-reminder { display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; }
+.workout-draft-close { width: 100%; display: grid; gap: 7px; }
+.workout-draft-close p { color: var(--soft); font-size: .875rem; }
 .today-workouts { order: 2; }
 .meals-card { order: 3; }
 .weight-card { order: 4; }
@@ -221,6 +224,8 @@ html[lang="en"] .calendar-day span { white-space: normal; text-align: center; ov
 .energy-breakdown dl > div { display: flex; justify-content: space-between; gap: 8px; }
 .energy-breakdown dd { margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .energy-averages { margin-top: 7px; }
+.nutrition-details { margin-top: 12px; }
+.nutrition-details > div { margin-top: 10px; }
 .energy-averages dd { text-align: right; white-space: normal; }
 .energy-averages dd small { display: block; }
 .budget-card[data-over="true"] .energy-budget strong { color: var(--danger); }
@@ -332,9 +337,11 @@ html[lang="en"] .food-tabs button { min-width: 0; padding-inline: 4px; white-spa
 .history-row { min-width: 0; min-height: 42px; display: flex; align-items: center; gap: 10px; padding: 4px 0; overflow-wrap: anywhere; }
 .history-row > :first-child { flex: 1; }
 .history-row strong { color: var(--text); }
+.training-dates { grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.75rem), 1fr)); }
 .training-dates .calendar-day { min-height: 60px; gap: 3px; }
 .training-dates .calendar-day strong { font-size: .74rem; white-space: nowrap; }
 .training-dates .calendar-day span { font-size: .68rem; }
+html[lang="en"] .training-dates .calendar-day span { white-space: nowrap; overflow-wrap: normal; }
 .training-day-records { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
 .training-day-records h3 { font-size: .94rem; font-weight: 700; }
 .training-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 11px; margin-bottom: 15px; }
@@ -490,7 +497,8 @@ html[lang="en"] .food-tabs button { min-width: 0; padding-inline: 4px; white-spa
 .bottom-nav { grid-template-columns: repeat(7, minmax(0, 1fr)); padding-inline: 4px; }
 .bottom-nav a { font-size: clamp(.63rem, 2.5vw, .8125rem); }
 .sleep-page, .sleep-grid { display: grid; gap: 13px; min-width: 0; }
-.overview-health { margin-bottom: 13px; }
+.overview-health { margin-bottom: 13px; align-items: start; }
+.overview-health .sleep-card > .card-head { margin-bottom: 0; }
 .sleep-grid > section, .sleep-trend, .sleep-report { display: grid; gap: 12px; align-content: start; min-width: 0; }
 .sleep-grid .card-head, .sleep-trend .card-head { flex-wrap: wrap; }
 .sleep-number { font-size: clamp(1.7rem, 6vw, 2.6rem); font-weight: 750; line-height: 1.13; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
@@ -508,6 +516,17 @@ html[lang="en"] .food-tabs button { min-width: 0; padding-inline: 4px; white-spa
 .sleep-stages i.deep { background: var(--violet); }
 .sleep-stages i.rem { background: var(--good); }
 .sleep-stages i.awake { background: var(--amber); }
+/* The overview shows proportions without repeating the sleep detail page. */
+.sleep-stage-scale { display: grid; gap: 6px; min-width: 0; }
+.sleep-stage-bar { display: flex; gap: 2px; height: 8px; border-radius: 999px; overflow: hidden; background: var(--inset); }
+.sleep-stage-bar > span { flex-basis: 0; min-width: 1px; }
+.sleep-stage-key { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; padding: 0; list-style: none; }
+.sleep-stage-key li { display: flex; align-items: center; gap: 5px; font-size: .78rem; color: var(--muted); }
+.sleep-stage-key i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.sleep-stage-scale [data-stage="core"] { background: var(--blue); }
+.sleep-stage-scale [data-stage="deep"] { background: var(--violet); }
+.sleep-stage-scale [data-stage="rem"] { background: var(--good); }
+.sleep-stage-scale [data-stage="unclassified"] { background: var(--muted); }
 .sleep-vitals { border-top: 1px solid var(--border); padding-top: 10px; }
 .sleep-metrics > div { padding: 8px; background: var(--inset); border-radius: 8px; }
 .sleep-bars { display: grid; gap: 2px; height: 114px; border-bottom: 1px solid var(--border); }
@@ -524,7 +543,18 @@ html[lang="en"] .food-tabs button { min-width: 0; padding-inline: 4px; white-spa
 .sleep-report p { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (min-width: 690px) {
   .sleep-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .overview-health { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
   .sleep-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .sleep-bars { gap: 5px; height: 133px; }
 }
 .sleep-key { width: 100%; padding: 7px; border: 1px solid var(--border); border-radius: 8px; background: var(--inset); }
+
+/* Increase frequently used mobile targets without changing the navigation. */
+@media (max-width: 600px) {
+  .text-link:where(.card-head *, .weight-card-footer *, .page-heading *, .food-confirm-reminder *, .toast *) {
+    display: inline-flex; align-items: center; min-height: 44px; padding-inline: 4px;
+  }
+  .page-actions .button, .dialog .button, .food-confirm-reminder .button { min-height: 44px; }
+  .dialog-head .icon-button, .topbar .icon-button, .page-heading .date-step { min-width: 44px; min-height: 44px; }
+  .overview-health .cycle-check-in-toggle { min-height: 44px; }
+}

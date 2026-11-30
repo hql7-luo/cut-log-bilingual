@@ -242,6 +242,8 @@ function Tracker() {
     [store.rows, profile, viewedDay, today, liveNow]);
   const hasSamples = store.rows.some((row) => row.sample);
   const session = auth.session;
+  const workoutDraftKey = dialog?.kind === "training"
+    ? `cut-log:workout-draft:v1:${session?.user.id ?? "guest"}:${dialog.row ? `edit:${dialog.row.id}` : "new"}` : "";
   const providers = session ? providerFlags : offline;
   const status = !store.ready ? "载入中" : session ? store.problem ? "同步暂停" :
     Object.keys(store.snapshot.conflicts).length ? "待处理冲突" : store.snapshot.pending.length ? "待同步" :
@@ -355,11 +357,12 @@ function Tracker() {
       </div>
       {store.volatile && <p className="notice storage-notice">{t("浏览器仅允许临时保存。关闭页面前可在设置中导出 CSV。")}</p>}
       {!store.ready ? <div className="card loading-card" role="status">{t(store.problem || "正在载入记录…")}</div> : <>
-        {page === "today" && <SleepOverview view={sleep} rows={store.rows} profile={profile} day={viewedDay} today={today}
-          saveTrainingCycle={saveTrainingCycle}/>}
         {page === "sleep" && <SleepPage view={sleep} rows={store.rows} profile={profile} day={viewedDay} today={today} select={selectDay}/>}
         {page === "today" && <Dashboard today={today} profile={profile} dayStats={dayStats}
           records={store.rows} foods={foods} workouts={workouts} weights={weights}
+          accountScope={session?.user.id ?? "guest"} confirmYesterday={(day) => markFoodComplete(day, true)}
+          overviewHealth={<SleepOverview view={sleep} rows={store.rows} profile={profile} day={viewedDay} today={today}
+            saveTrainingCycle={saveTrainingCycle}/>}
           onFoodComplete={(complete) => markFoodComplete(viewedDay, complete)}
           onFood={() => openFood(viewedDay, { keepDay: Boolean(recordDay) })} onWeight={addWeight}
           onFoodEdit={editFood} onFoodDelete={remove} onWorkoutEdit={editWorkout} onWorkoutDelete={remove}/>}
@@ -406,8 +409,8 @@ function Tracker() {
           ? [old]
           : changes.map(({ kind, id }) => ({ kind, id, payload: null })));
       }}/>}
-    {dialog?.kind === "training" && <WorkoutModal today={today} date={dialog.day} initial={dialog.row} presets={workoutPresets} close={close}
-      detailed={page === "training"} history={workoutHistory} workouts={workouts} favorites={strengthFavorites}
+    {dialog?.kind === "training" && <WorkoutModal key={workoutDraftKey} today={today} date={dialog.day} initial={dialog.row} presets={workoutPresets} close={close}
+      draftKey={workoutDraftKey} history={workoutHistory} workouts={workouts} favorites={strengthFavorites}
       onViewHistory={viewExerciseHistory}
       save={async (workout, preset, savedExercises = []) => {
         if (!isDay(workout.day) || workout.day > today) throw new Error("请选择有效的训练日期。");
@@ -427,8 +430,12 @@ function Tracker() {
           changes.push({ kind: "strength_exercise", id, payload: favorite });
           undo.push(previous ?? { kind: "strength_exercise", id, payload: null });
         }
-        await store.save(changes);
-        close();
+        await store.save((rows) => {
+          if (old && recordsOf(rows, "workout").find((row) => row.id === old.id)?.revision !== old.revision) {
+            throw new Error(language === "en" ? "This workout has changed. Reopen it to edit the latest version." : "这条训练已更新，请重新打开最新版本编辑。");
+          }
+          return changes;
+        });
         notify("训练已保存。", undo);
       }}/>}
     {dialog?.kind === "weight" && <WeightModal today={today} date={dialog.day} initial={dialog.row} close={close} save={async (day, kg) => {

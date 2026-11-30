@@ -255,7 +255,7 @@ function PreviousMove({ previous, onCopy, onHistory, canCopy, draftChanged }: {
       </Button>
     </div>
     {confirm && <div className="strength-history-confirm">
-      <p role="status">{copy("打开历史会关闭这次未保存的草稿。", "Opening history closes this unsaved draft.")}</p>
+      <p role="status">{copy("打开历史后，可回到训练弹窗继续编辑这份草稿。", "Reopen this workout to continue editing the draft after viewing history.")}</p>
       <div className="strength-editor-actions">
         <Button onClick={() => setConfirm(false)}>{copy("继续编辑", "Keep editing")}</Button>
         <Button onClick={() => onHistory(move.exerciseId)}>{copy("打开历史", "Open history")}</Button>

@@ -1,7 +1,7 @@
 import { CATALOG } from "./catalog.ts";
 import { shiftDay, weekStart } from "./dates.ts";
 import { DEFAULT_PROFILE, type Change, type Meal, type Profile, type Row, type StrengthMove, type Workout } from "./model.ts";
-import { fromSpec } from "./nutrition.ts";
+import { fromSpec, withNutritionTotals } from "./nutrition.ts";
 
 const sampleProfile = (today: string): Profile => ({
   ...DEFAULT_PROFILE, age: 29, height: 175, weight: 75, goalWeight: 70, goalDay: shiftDay(today, 120),
@@ -95,4 +95,22 @@ export function sampleRows(today: string): Row[] {
     add({ kind: "weight", id: day, payload: { day, kg: weights[i] } });
   }
   return [...rows, ...sampleStrengthRows(today)];
+}
+
+// Use a separate, entirely fictional set of complete days to demonstrate the calibration.
+export function sampleCalibrationRows(today: string): Row[] {
+  const rows = sampleRows(today).filter(({ kind }) => kind === "weight" || kind === "workout");
+  const food = CATALOG.find(({ name }) => name === "鸡胸肉（熟）")!;
+  for (let offset = 1; offset <= 30; offset++) {
+    const day = shiftDay(today, -offset);
+    const kcal = 1950 + (offset % 5) * 55;
+    const entry = withNutritionTotals({ ...fromSpec(food, 1, "份"), name: "Example daily meals", grams: null },
+      { kcal, protein: 142, fat: 65, carbs: (kcal - 142 * 4 - 65 * 9) / 4 });
+    rows.push(
+      { kind: "food", id: `calibration-food-${day}`, revision: 0, cursor: 0, sample: true,
+        payload: { ...entry, day, meal: "lunch", time: 0 } },
+      { kind: "food_day", id: day, revision: 0, cursor: 0, sample: true, payload: { day, complete: true } },
+    );
+  }
+  return rows;
 }

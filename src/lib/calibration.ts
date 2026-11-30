@@ -1,12 +1,11 @@
 import { calendarStats } from "./calendar.ts";
 import { dayIndex, shiftDay } from "./dates.ts";
+import { KCAL_PER_KG } from "./energy.ts";
 import { type CalibrationWindow, type Profile, type Row } from "./model.ts";
 import { datedWeighIns, type WeighIn } from "./trends.ts";
 
 export type CalibrationReason = "food-coverage" | "weight-coverage" | "workout-coverage" | "invalid-estimate";
 
-// This conversion is a rough energy-balance heuristic for a weight trend over several weeks.
-const KCAL_PER_KG = 7700;
 const average = (values: number[]) => values.reduce((total, value) => total + value, 0) / values.length;
 
 // A Theil–Sen slope uses the median of date-separated pairs to reduce the influence of individual weigh-ins.
@@ -34,14 +33,14 @@ function weightCoverage(weights: WeighIn[], mid: string, days: CalibrationWindow
 }
 
 // Estimate the window's average TDEE and the baseline that can receive separate workout calories.
-export function calibrateTdee(rows: Row[], profile: Profile, today: string, days: CalibrationWindow) {
+export function calibrateTdee(rows: Row[], profile: Profile, today: string, days: CalibrationWindow, sample = false) {
   const end = shiftDay(today, -1);
   const start = shiftDay(today, -days);
   const mid = shiftDay(start, days / 2);
-  const personal = rows.filter(({ sample }) => !sample);
-  const calendar = calendarStats(personal, profile, start, end, today);
+  const selected = rows.filter((row) => Boolean(row.sample) === sample);
+  const calendar = calendarStats(selected, profile, start, end, today);
   const complete = calendar.days.filter(({ foodComplete }) => foodComplete);
-  const weights = datedWeighIns(personal).filter(({ day }) => day >= start && day <= end);
+  const weights = datedWeighIns(selected).filter(({ day }) => day >= start && day <= end);
   const requiredFoodDays = Math.ceil(days * 0.8);
   const requiredWeightDays = days === 14 ? 6 : 10;
   const averageIntake = complete.length ? average(complete.map(({ kcal }) => kcal!)) : null;

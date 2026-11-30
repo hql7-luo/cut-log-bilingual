@@ -4,7 +4,7 @@ import { SleepConnection } from "./sleep-connection";
 import { useLanguage } from "./language";
 import { useState } from "react";
 import { calendarStats } from "../lib/calendar";
-import { deficitGoal, intakeSafetyFloor, validDeficit } from "../lib/energy";
+import { deficitGoal, intakeSafetyFloor, validDeficit, weeklyLossGoal } from "../lib/energy";
 import { ACTIVITY_LEVELS, energyEstimate, MEAL_LABELS, type FoodLog, type Profile, type Row } from "../lib/model";
 import { foodTotals, number, portionText, whole } from "../lib/nutrition";
 import { CLOUD_ENABLED } from "../lib/public-config";
@@ -68,7 +68,11 @@ function ProfileForm({ profile, latest, records, today, save }: {
   const [review, setReview] = useState<Profile | null>(null);
   const update = (change: Partial<Profile>) => setDraft((before) => ({ ...before, ...change }));
   const energy = energyEstimate({ ...draft, weight: latest ?? draft.weight });
-  const weeklyGoal = draft.paceMin > 0 && draft.paceMin <= draft.paceMax ? (draft.paceMin + draft.paceMax) / 2 : null;
+  const lower = Number(deficitLower);
+  const upper = Number(deficitUpper);
+  const weeklyGoal = deficitLower !== "" && deficitUpper !== "" && validDeficit(lower, upper)
+    ? weeklyLossGoal({ min: lower, max: upper }) : null;
+  const weeklyText = weeklyGoal ? `${weeklyGoal.min.toFixed(2)}–${weeklyGoal.max.toFixed(2)} kg/${en ? "week" : "周"}` : "—";
   const estimates = review && [profile, review].map((candidate) => calendarStats(records, candidate, today, today, today).days[0]);
   const formatted = (range: { min: number; max: number } | null) => !range ? "—" :
     `${whole.format(range.min)}${range.min === range.max ? "" : `–${whole.format(range.max)}`} kcal`;
@@ -90,8 +94,8 @@ function ProfileForm({ profile, latest, records, today, save }: {
       setError(en ? "Enter a deficit range with the lower value first." : "请输入有效的缺口区间，下限应小于或等于上限。");
       return;
     }
-    if (draft.paceMin > draft.paceMax) { setError("每周目标的下限应小于或等于上限。"); return; }
-    const next = { ...draft, deficitLower: min, deficitUpper: max };
+    const pace = weeklyLossGoal({ min, max });
+    const next = { ...draft, deficitLower: min, deficitUpper: max, paceMin: pace.min, paceMax: pace.max };
     const goalChanges = min !== savedDeficit.min || max !== savedDeficit.max ||
       (["age", "sex", "height", "weight", "protein", "fat"] as const).some((key) => profile[key] !== draft[key]);
     if (goalChanges) setReview(next);
@@ -138,6 +142,7 @@ function ProfileForm({ profile, latest, records, today, save }: {
           <Field label={en ? "Upper limit (kcal)" : "缺口上限（kcal）"}><input type="number" inputMode="numeric" min="0"
             required value={deficitUpper} onChange={(e) => setDeficitUpper(e.target.value)}/></Field>
         </div>
+        {weeklyGoal && <p className="fine">{en ? "Approximate weekly loss" : "对应每周减重参考"} <strong>{weeklyText}</strong></p>}
       </div>
       <div className="goal-fields" role="group" aria-labelledby="intake-goal-heading">
         <h3 id="intake-goal-heading">{en ? "Nutrition targets" : "宏量营养目标"}</h3>
@@ -148,17 +153,6 @@ function ProfileForm({ profile, latest, records, today, save }: {
           <Field label={t("脂肪目标（g/天）")}><input type="number" inputMode="decimal" min="0" max="500" step="any" required value={draft.fat}
             onChange={(e) => update({ fat: Number(e.target.value) })}/></Field>
         </div>
-      </div>
-      <div className="goal-fields" role="group" aria-labelledby="weekly-goal-heading">
-        <h3 id="weekly-goal-heading">{t("每周体重趋势目标")}</h3>
-        {weeklyGoal !== null && <p className="fine">{t`参考速度约 ${Number(weeklyGoal.toFixed(2))} kg/周（${Number((weeklyGoal * 2).toFixed(2))} 斤/周）`}</p>}
-        <div className="form-grid">
-          <Field label={t("每周减重下限（kg）")}><input type="number" inputMode="decimal" min="0.05" max="3" step=".01" required
-            value={draft.paceMin || ""} onChange={(e) => update({ paceMin: Number(e.target.value) })}/></Field>
-          <Field label={t("每周减重上限（kg）")}><input type="number" inputMode="decimal" min="0.05" max="3" step=".01" required
-            value={draft.paceMax || ""} onChange={(e) => update({ paceMax: Number(e.target.value) })}/></Field>
-        </div>
-        <p className="fine">{t("进度页比较连续两周的平均体重。体重也会随水分变化。")}</p>
       </div>
       <Field label={language === "en" ? "Sleep goal (hours, optional)" : "睡眠目标（小时，可选）"}>
         <input type="number" inputMode="decimal" min="4" max="14" step="0.25"
