@@ -39,6 +39,25 @@ export function sampleStrengthRows(today: string): Row[] {
   return rows;
 }
 
+// Pick sample portions from the same food catalog as the logging form.
+export function sampleFoodPresets(): Row[] {
+  const portions = [
+    { id: "oats", name: "燕麦片（干）", amount: 55, unit: "g" },
+    { id: "chicken", name: "鸡胸肉（熟）", amount: 150, unit: "g" },
+    { id: "rice", name: "白米饭", amount: 150, unit: "g" },
+    { id: "banana", name: "香蕉", amount: 1, unit: "根" },
+  ];
+  const rows: Row[] = [];
+  for (const { id, name, amount, unit } of portions) {
+    const spec = CATALOG.find((food) => food.name === name);
+    if (!spec) continue;
+    const { grams } = fromSpec(spec, amount, unit);
+    rows.push({ kind: "food_preset", id: `example-preset-${id}`, revision: 0, cursor: 0, sample: true,
+      payload: { spec, amount, unit, grams } });
+  }
+  return rows;
+}
+
 // Example rows are visibly marked and stay separate from synced personal records.
 export function sampleRows(today: string): Row[] {
   const rows: Row[] = [];
@@ -94,7 +113,7 @@ export function sampleRows(today: string): Row[] {
     const day = shiftDay(today, (i - weights.length + 1) * 2);
     add({ kind: "weight", id: day, payload: { day, kg: weights[i] } });
   }
-  return [...rows, ...sampleStrengthRows(today)];
+  return [...rows, ...sampleStrengthRows(today), ...sampleFoodPresets()];
 }
 
 // Use a separate, entirely fictional set of complete days to demonstrate the calibration.

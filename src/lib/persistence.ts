@@ -1,5 +1,5 @@
 import { makeId, rowKey, type Change, type Row } from "./model.ts";
-import { sampleRows, sampleStrengthRows } from "./sample.ts";
+import { sampleFoodPresets, sampleRows, sampleStrengthRows } from "./sample.ts";
 import type { Mutation } from "./supabase.ts";
 
 export type Snapshot = {
@@ -17,18 +17,21 @@ export function initialSnapshot(scope: string, today: string) {
   const snapshot = emptySnapshot();
   if (scope === "guest") {
     for (const row of sampleRows(today)) snapshot.rows[rowKey(row)] = row;
-    snapshot.sampleVersion = 2;
+    snapshot.sampleVersion = 3;
   }
   return snapshot;
 }
 
 // Refresh old example-only sessions once. Keep real entries and cleared demos as they are.
 function updateExamples(saved: Snapshot, scope: string, today: string): Snapshot {
-  if (scope !== "guest" || saved.sampleVersion === 2 || !Object.values(saved.rows).some((row) => row.sample)
+  if (scope !== "guest" || (saved.sampleVersion ?? 0) >= 3 || !Object.values(saved.rows).some((row) => row.sample)
     || Object.values(saved.rows).some((row) => !row.sample)) return saved;
   const rows = { ...saved.rows };
-  for (const row of sampleStrengthRows(today)) rows[rowKey(row)] ??= row;
-  return { ...saved, rows, sampleVersion: 2 };
+  if ((saved.sampleVersion ?? 0) < 2) {
+    for (const row of sampleStrengthRows(today)) rows[rowKey(row)] ??= row;
+  }
+  for (const row of sampleFoodPresets()) rows[rowKey(row)] ??= row;
+  return { ...saved, rows, sampleVersion: 3 };
 }
 
 export function visibleRows(snapshot: Snapshot) {

@@ -7,6 +7,7 @@ import type { CalibrationResult } from "../lib/calibration";
 import { compactDay } from "../lib/dates";
 import type { LogRow, Profile, Row } from "../lib/model";
 import { number } from "../lib/nutrition";
+import { DEMO_EDITION } from "../lib/public-config";
 import { trend, trendReview } from "../lib/trends";
 import { Button, CardHead, Empty, ErrorText, Field, IconButton, Modal } from "./ui";
 import { WeightPlot } from "./weight-plot";
@@ -59,7 +60,9 @@ export function ProgressPage({ today, rows, records, profile, add, edit, remove,
   const [error, setError] = useState("");
   const actual = rows.map(({ payload }) => payload);
   const stats = trend(actual, today, profile);
-  const review = trendReview(rows.filter((row) => !row.sample).map(({ payload }) => payload), today, profile);
+  const realWeights = rows.filter((row) => !row.sample);
+  const exampleReview = DEMO_EDITION && !realWeights.length && rows.some((row) => row.sample);
+  const review = trendReview(exampleReview ? actual : realWeights.map(({ payload }) => payload), today, profile);
   const reviewDirection = review?.adjustment ?? 0;
   async function handleReview() {
     if (!review?.day || busy) return;
@@ -81,7 +84,7 @@ export function ProgressPage({ today, rows, records, profile, add, edit, remove,
           <small>{stats.latest ? t`${compactDay(stats.latest.day)} 实测` : t("设置体重")}</small></div>
         <div><span>{t("7 日平均")}</span><strong>{stats.recent ? number.format(stats.recent.kg) : "—"} <small>kg</small></strong>
           <small>{stats.recent ? t`近 7 天记录 ${stats.recent.coverage} 次` : t("等待记录")}</small></div>
-        <div><span>{t("每周变化")}</span><strong className="rate-value">{rateText(stats.rate, t)}</strong><small>{t("对比最近两个 7 天")}</small></div>
+        <div><span>{language === "en" ? "Recent weekly averages" : "最近两周均重变化"}</span><strong className="rate-value">{rateText(stats.rate, t)}</strong><small>{t("对比最近两个 7 天")}</small></div>
         <div><span>{t("距离")} {number.format(profile.goalWeight)} kg</span><strong>{number.format(stats.remaining)} <small>kg</small></strong>
           <small>{stats.eta ? t`预计约 ${stats.eta}` : stats.latest && stats.remaining === 0 ? t("已达到目标体重") : t`目标日期 ${profile.goalDay}`}</small></div>
       </div>
@@ -92,19 +95,23 @@ export function ProgressPage({ today, rows, records, profile, add, edit, remove,
       <div className="dashboard-column">
         <TdeeCalibration records={records} profile={profile} today={today} confirm={confirmCalibration}/>
         <section className="card padded">
-          <CardHead title={t("14 天趋势复盘")} icon="pulse"/>
+          <CardHead title={t("14 天趋势复盘")} icon="pulse">
+            {exampleReview && <span className="fine">{language === "en" ? "Fictional example" : "模拟示例"}</span>}
+          </CardHead>
           {!review ? <p className="muted">{t("首次录入实际体重后，开始计算第一个 14 天周期。")}</p> :
             <>
               {review.day ? <p>{t("上次评估")} {compactDay(review.day)} · {rateText(review.rate, t)}</p> :
                 <p className="muted">{t("正在积累第一个周期的体重记录。")}</p>}
-              {reviewDirection !== 0 && <div className="review-suggestion">
+              {!exampleReview && reviewDirection !== 0 && <div className="review-suggestion">
                 <p>{language === "en"
                   ? `Weight loss was ${reviewDirection < 0 ? "slower" : "faster"} than your goal across two weeks. Compare the burn calibration and recovery before changing your goal.`
                   : `连续两周体重降幅${reviewDirection < 0 ? "低于" : "高于"}目标。调整缺口前，可先比较消耗校准与恢复情况。`}</p>
                 <a className="text-link" href="#settings">{language === "en" ? "Review deficit goal" : "查看缺口目标"}</a>
                 <Button variant="quiet" onClick={handleReview} disabled={busy}>{t("保留当前目标")}</Button>
               </div>}
-              {review.day && !reviewDirection && <p className="fine">{t("需要连续两周都有可比趋势，每 7 天至少 3 次，覆盖至少 4 个日历日。")}</p>}
+              {review.day && (exampleReview || !reviewDirection) && <p className="fine">{exampleReview && review.rate !== null
+                ? (language === "en" ? "Compares the two weekly averages in this review period." : "比较这次复盘内相邻的两个 7 天均值。")
+                : t("需要连续两周都有可比趋势，每 7 天至少 3 次，覆盖至少 4 个日历日。")}</p>}
               <p className="fine">{t("下次评估")} {review.next}</p>
             </>}
           <ErrorText>{error}</ErrorText>

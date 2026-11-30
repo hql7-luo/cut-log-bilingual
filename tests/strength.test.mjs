@@ -3,8 +3,8 @@ import test from "node:test";
 import { recordsCsv } from "../src/lib/export.ts";
 import { recordsOf } from "../src/lib/model.ts";
 import { initialSnapshot, visibleRows } from "../src/lib/persistence.ts";
-import { compareStrength, dualWeight, sameLoad, sessionVolume, setKg, strengthDirection, strengthEntries,
-  toKg, topSet, workoutStrength } from "../src/lib/strength.ts";
+import { compareStrength, dualWeight, linkedExerciseId, matchingStrengthHistories, sameLoad, sessionVolume, setKg, strengthDirection, strengthEntries,
+  strengthHistorySetup, toKg, topSet, workoutStrength } from "../src/lib/strength.ts";
 
 const press = { exerciseId: "press", name: "哑铃卧推", muscle: "chest", mode: "dumbbell", variant: "平板", dumbbells: 2 };
 const sets = (definition, weight, unit, reps) => ({ ...definition, sets: [{ weight, unit, reps }] });
@@ -61,4 +61,43 @@ test("CSV exports original weights per set, session duration once, and no demons
   assert.deepEqual(lines.slice(1).map((line) => cells(line)[12]), ["45", "", ""]);
   assert.deepEqual(lines.slice(2).map((line) => cells(line).slice(14, 16)), [["55", "lb"], ["24.9", "kg"]]);
   assert.equal(cells(lines[3])[19], "'=1+1");
+});
+
+test("only explicitly selected histories with matching equipment and loading conventions are linked", () => {
+  const alias = { ...press, exerciseId: "press-alias" };
+  const future = { ...press, exerciseId: "press-future" };
+  const legacy = { ...alias, mode: "unknown" };
+  const single = { ...alias, dumbbells: 1 };
+  const incline = { ...alias, variant: "Incline" };
+  const first = sets(press, 60, "lb", 8);
+  const second = sets(alias, 27.2, "kg", 9);
+  const rows = [
+    workout([first, second, sets(legacy, 25, "kg", 10), sets(single, 35, "lb", 7), sets(incline, 35, "lb", 7)]),
+    workout([sets(alias, 27.2, "kg", 10)], "2026-11-24"),
+    workout([sets(future, 60, "lb", 6)], "2026-11-26"),
+  ];
+  const original = structuredClone(rows);
+  const separate = strengthEntries(rows);
+  const setup = strengthHistorySetup(press);
+  const links = [{ setup, ids: ["press", "press-alias"] }];
+  const linked = strengthEntries(rows, undefined, links);
+  assert.deepEqual(new Set(matchingStrengthHistories(separate, press).map(({ id }) => id)),
+    new Set(["press", "press-alias", "press-future"]));
+  assert.equal(linked.filter(({ move }) => move.exerciseId === "press").length, 2);
+  assert.deepEqual(linked.find(({ day, move }) => day === "2026-11-22" && move.exerciseId === "press").move.sets,
+    [...first.sets, ...second.sets]);
+  assert.equal(linkedExerciseId(future, links), "press-future");
+  assert.equal(linkedExerciseId(legacy, links), "press-alias");
+  assert.equal(linkedExerciseId(single, links), "press-alias");
+  assert.equal(linkedExerciseId(incline, links), "press-alias");
+  assert.deepEqual(matchingStrengthHistories(separate, legacy), []);
+  assert.deepEqual(strengthEntries(rows, undefined, []), separate);
+  assert.deepEqual(rows, original);
+});
+
+test("bar weight must be present and plates-only is separate from total barbell load", () => {
+  const plates = { ...press, mode: "plates", bar: { weight: 20, unit: "kg" } };
+  assert.equal(strengthHistorySetup({ ...plates, bar: null }), null);
+  assert.notEqual(strengthHistorySetup(plates), strengthHistorySetup({ ...plates, mode: "barbell" }));
+  assert.notEqual(strengthHistorySetup(plates), strengthHistorySetup({ ...plates, bar: { weight: 15, unit: "kg" } }));
 });

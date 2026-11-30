@@ -1,5 +1,5 @@
 import { recordsOf, type LoadMode, type LogRow, type Row, type StrengthDefinition, type StrengthFavorite,
-  type StrengthMove, type StrengthSet, type WeightUnit, type Workout } from "./model.ts";
+  type StrengthMove, type StrengthHistoryLink, type StrengthSet, type WeightUnit, type Workout } from "./model.ts";
 import { normalize } from "./nutrition.ts";
 
 export const LB_IN_KG = 0.45359237;
@@ -47,6 +47,36 @@ export function definitionKey(move: Omit<StrengthDefinition, "exerciseId">) {
     mode === "dumbbell" ? move.dumbbells ?? 2 : 0]);
 }
 
+// History linking requires the same equipment and original loading convention.
+export function strengthHistorySetup(move: Omit<StrengthDefinition, "exerciseId">) {
+  if (move.mode === "unknown") return null;
+  const barKg = move.bar ? toKg(move.bar.weight, move.bar.unit) : null;
+  if (move.mode === "plates" && (barKg === null || !Number.isFinite(barKg))) return null;
+  return JSON.stringify([definitionKey(move), move.mode, move.mode === "plates" ? barKg : null]);
+}
+
+export function linkedExerciseId(move: StrengthDefinition, links?: StrengthHistoryLink[]) {
+  const setup = strengthHistorySetup(move);
+  if (!setup) return move.exerciseId;
+  return links?.find((link) => link.setup === setup && link.ids.includes(move.exerciseId))?.ids[0] ?? move.exerciseId;
+}
+
+// Only offer identifiers already observed in recorded workouts for this exact setup.
+export function matchingStrengthHistories(entries: StrengthEntry[], definition: StrengthDefinition) {
+  const setup = strengthHistorySetup(definition);
+  const matches = new Map<string, { id: string; first: string; last: string; sessions: Set<string> }>();
+  if (!setup) return [];
+  for (const { move, day, workoutId } of entries) {
+    if (strengthHistorySetup(move) !== setup || !/^[A-Za-z0-9_-]+$/.test(move.exerciseId)) continue;
+    const history = matches.get(move.exerciseId) ?? { id: move.exerciseId, first: day, last: day, sessions: new Set<string>() };
+    if (day < history.first) history.first = day;
+    if (day > history.last) history.last = day;
+    history.sessions.add(workoutId);
+    matches.set(move.exerciseId, history);
+  }
+  return [...matches.values()].map(({ sessions, ...history }) => ({ ...history, sessions: sessions.size }));
+}
+
 export function workoutStrength(workout: Pick<Workout, "kind" | "exercises" | "strengthDetails">): StrengthMove[] {
   if (workout.kind !== "strength") return [];
   if (Array.isArray(workout.strengthDetails)) return workout.strengthDetails;
@@ -62,17 +92,18 @@ export function workoutStrength(workout: Pick<Workout, "kind" | "exercises" | "s
 
 export type StrengthEntry = { id: string; workoutId: string; day: string; time: number; move: StrengthMove };
 
-export function strengthEntries(workouts: LogRow<"workout">[], through?: string): StrengthEntry[] {
+export function strengthEntries(workouts: LogRow<"workout">[], through?: string, links?: StrengthHistoryLink[]): StrengthEntry[] {
   return workouts.filter(({ payload }) => through === undefined || payload.day <= through).flatMap(({ id, payload }) => {
     // Count an exercise once per workout, even if a returning set was noted separately.
     const byExercise = new Map<string, StrengthEntry>();
-    for (const move of workoutStrength(payload)) {
-      const earlier = byExercise.get(move.exerciseId);
-      if (earlier && definitionKey(earlier.move) === definitionKey(move) && earlier.move.mode === move.mode
-        && JSON.stringify(earlier.move.bar ?? null) === JSON.stringify(move.bar ?? null)) {
+    for (const recorded of workoutStrength(payload)) {
+      const exerciseId = linkedExerciseId(recorded, links);
+      const move = exerciseId === recorded.exerciseId ? recorded : { ...recorded, exerciseId };
+      const key = JSON.stringify([exerciseId, definitionKey(move), move.mode, move.bar ?? null]);
+      const earlier = byExercise.get(key);
+      if (earlier) {
         earlier.move = { ...earlier.move, sets: [...earlier.move.sets, ...move.sets] };
       } else {
-        const key = earlier ? move.exerciseId + ":" + byExercise.size : move.exerciseId;
         byExercise.set(key, { id: id + ":" + key, workoutId: id, day: payload.day, time: payload.time, move });
       }
     }
@@ -180,6 +211,6 @@ export function strengthDirection(entries: StrengthEntry[]) {
   return changes.every((change) => change === "steady") ? "steady" : "unknown";
 }
 
-export function documentedStrength(rows: Row[], through: string) {
-  return strengthEntries(recordsOf(rows, "workout"), through);
+export function documentedStrength(rows: Row[], through: string, links?: StrengthHistoryLink[]) {
+  return strengthEntries(recordsOf(rows, "workout"), through, links);
 }

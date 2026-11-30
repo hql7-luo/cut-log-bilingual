@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { LOAD_MODES, MUSCLES, MUSCLE_LABELS, makeId, type Exercise, type LoadMode, type Muscle,
-  type StrengthDefinition, type StrengthFavorite, type StrengthMove, type StrengthSet, type WeightUnit,
+  type StrengthDefinition, type StrengthFavorite, type StrengthHistoryLink, type StrengthMove, type StrengthSet, type WeightUnit,
   type Workout, type WorkoutPreset } from "../lib/model";
 import { normalize } from "../lib/nutrition";
-import { definitionKey, dualWeight, LB_IN_KG, loadNames, setKg, strengthCatalog, toKg, workingSets, workoutStrength,
+import { definitionKey, dualWeight, LB_IN_KG, linkedExerciseId, loadNames, setKg, strengthCatalog, strengthHistorySetup, toKg, workingSets, workoutStrength,
   type StrengthEntry } from "../lib/strength";
 import { useLanguage } from "./language";
 import { Button, Field, IconButton } from "./ui";
@@ -209,13 +209,16 @@ function SetEditor({ set, index, mode, barWeight, barUnit, removable, update, re
 
 // Only comparable setups can use the "last comparable" label. Unknown legacy loads remain visible as history.
 function lastMove(draft: StrengthMoveDraft, history: StrengthEntry[], catalog: StrengthFavorite[],
-  translate: (name: string) => string) {
+  translate: (name: string) => string, links?: StrengthHistoryLink[]) {
   const definition = moveDefinition(draft, translate);
   if (!definition) return undefined;
   const identity = moveIdentity(draft, definition, catalog);
+  const canonical = identity ? linkedExerciseId({ ...definition, exerciseId: identity }, links) : identity;
   const key = definitionKey(definition);
+  const setup = strengthHistorySetup(definition);
   const entries = history.filter(({ move }) => definitionKey(move) === key
-    && (move.exerciseId === identity || (!identity && move.exerciseId === draft.source?.exerciseId)
+    && (!setup || strengthHistorySetup(move) === setup)
+    && (move.exerciseId === canonical || (!identity && move.exerciseId === draft.source?.exerciseId)
       || (definition.mode === "unknown" && (!identity || !validId(move.exerciseId)))));
   const comparable = definition.mode !== "unknown" && (definition.mode !== "plates" || Boolean(definition.bar))
     ? entries.find(({ move }) => workingSets(move).some((set) => move.mode === "bodyweight" || setKg(move, set) !== null))
@@ -264,15 +267,15 @@ function PreviousMove({ previous, onCopy, onHistory, canCopy, draftChanged }: {
   </div>;
 }
 
-function MoveEditor({ move, index, history, catalog, favoriteIds, setCount, draftChanged, update, remove, onViewHistory }: {
+function MoveEditor({ move, index, history, catalog, favoriteIds, historyLinks, setCount, draftChanged, update, remove, onViewHistory }: {
   move: StrengthMoveDraft; index: number; history: StrengthEntry[]; catalog: StrengthFavorite[]; favoriteIds: Set<string>;
-  setCount: number; draftChanged: boolean; update: (move: StrengthMoveDraft) => void; remove: () => void;
+  historyLinks?: StrengthHistoryLink[]; setCount: number; draftChanged: boolean; update: (move: StrengthMoveDraft) => void; remove: () => void;
   onViewHistory: (exerciseId: string) => void;
 }) {
   const { language, t } = useLanguage();
   const copy: Copy = (zh, en) => language === "en" ? en : zh;
   const [focusSet, setFocusSet] = useState("");
-  const previous = lastMove(move, history, catalog, t);
+  const previous = lastMove(move, history, catalog, t, historyLinks);
   const capacity = Math.min(MAX_MOVE_SETS, MAX_SESSION_SETS - setCount + move.sets.length);
   const id = `strength-move-${move.key}`;
   const definition = moveDefinition(move, t);
@@ -371,9 +374,9 @@ function choiceLabel(choice: StrengthFavorite, language: "zh" | "en", translate:
 }
 
 // Favorite shortcuts set up the equipment. Repeating a previous exercise copies its exact sets on demand.
-export function StrengthEditor({ moves, change, history, catalog, favoriteIds, defaultMuscle, draftChanged, onViewHistory }: {
+export function StrengthEditor({ moves, change, history, catalog, favoriteIds, historyLinks, defaultMuscle, draftChanged, onViewHistory }: {
   moves: StrengthMoveDraft[]; change: (moves: StrengthMoveDraft[]) => void; history: StrengthEntry[];
-  catalog: StrengthFavorite[]; favoriteIds: Set<string>; defaultMuscle?: Muscle; draftChanged: boolean;
+  catalog: StrengthFavorite[]; favoriteIds: Set<string>; historyLinks?: StrengthHistoryLink[]; defaultMuscle?: Muscle; draftChanged: boolean;
   onViewHistory: (exerciseId: string) => void;
 }) {
   const { language, t } = useLanguage();
@@ -381,6 +384,18 @@ export function StrengthEditor({ moves, change, history, catalog, favoriteIds, d
   const [focusMove, setFocusMove] = useState("");
   const favorites = catalog.filter(({ exerciseId }) => favoriteIds.has(exerciseId));
   const recent = strengthCatalog(history, []).filter(({ exerciseId }) => !favoriteIds.has(exerciseId)).slice(0, 30);
+  const labels = new Map<string, number>();
+  for (const movement of [...favorites, ...recent]) {
+    const label = choiceLabel(movement, language, t);
+    labels.set(label, (labels.get(label) ?? 0) + 1);
+  }
+  function historyLabel(movement: StrengthFavorite) {
+    const label = choiceLabel(movement, language, t);
+    if ((labels.get(label) ?? 0) < 2) return label;
+    const latest = history.find(({ move }) => move.exerciseId === movement.exerciseId
+      && definitionKey(move) === definitionKey(movement))?.day;
+    return latest ? `${label} · ${latest}` : label;
+  }
   const setCount = moves.reduce((count, move) => count + move.sets.length, 0);
   const canAdd = moves.length < MAX_MOVES && setCount < MAX_SESSION_SETS;
 
@@ -401,7 +416,7 @@ export function StrengthEditor({ moves, change, history, catalog, favoriteIds, d
       {moves.length > 0 && <span className="fine">{copy(`${moves.length} 个动作 · ${setCount} 组`, `${moves.length} exercises · ${setCount} sets`)}</span>}
     </div>
     {moves.map((move, index) => <MoveEditor key={move.key} move={move} index={index} history={history} catalog={catalog}
-      favoriteIds={favoriteIds} setCount={setCount} draftChanged={draftChanged} onViewHistory={onViewHistory}
+      favoriteIds={favoriteIds} historyLinks={historyLinks} setCount={setCount} draftChanged={draftChanged} onViewHistory={onViewHistory}
       update={(next) => change(moves.map((existing) => existing.key === move.key ? next : existing))}
       remove={() => change(moves.filter((existing) => existing.key !== move.key))}/>)}
     <div className="strength-editor-picker">
@@ -412,9 +427,9 @@ export function StrengthEditor({ moves, change, history, catalog, favoriteIds, d
         }}>
           <option value="">{copy("选择动作…", "Choose an exercise…")}</option>
           {favorites.length > 0 && <optgroup label={copy("常用动作", "Favorites")}>{favorites.map((choice) =>
-            <option key={choice.exerciseId} value={choice.exerciseId}>{choiceLabel(choice, language, t)}</option>)}</optgroup>}
+            <option key={choice.exerciseId} value={choice.exerciseId}>{historyLabel(choice)}</option>)}</optgroup>}
           {recent.length > 0 && <optgroup label={copy("最近动作", "Recent exercises")}>{recent.map((choice) =>
-            <option key={choice.exerciseId} value={choice.exerciseId}>{choiceLabel(choice, language, t)}</option>)}</optgroup>}
+            <option key={choice.exerciseId} value={choice.exerciseId}>{historyLabel(choice)}</option>)}</optgroup>}
         </select>
       </Field>}
       <div className="strength-editor-actions">

@@ -96,3 +96,8 @@
   .strength-plot-years [data-align="middle"] { display: none; }
   .strength-plot-years span { font-size: .6875rem; }
 }
+
+/* Keep history actions with their exercise filter. */
+.strength-history-actions { display: flex; flex-wrap: wrap; gap: 4px 15px; }
+.strength-history-actions .text-link { min-height: 36px; }
+.strength-link-choice { display: flex; gap: 10px; align-items: center; min-height: 44px; }

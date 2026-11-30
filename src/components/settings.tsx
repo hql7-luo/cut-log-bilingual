@@ -118,17 +118,20 @@ function ProfileForm({ profile, latest, records, today, save }: {
           onChange={(e) => update({ goalWeight: Number(e.target.value) })}/></Field>
         <Field label={t("目标日期")}><input type="date" required value={draft.goalDay} onChange={(e) => update({ goalDay: e.target.value })}/></Field>
       </div>
-      <Field label={t("日常活动水平")}><select value={draft.level} onChange={(e) => update({ level: e.target.value as Profile["level"] })}>
-        {Object.entries(ACTIVITY_LEVELS).map(([value, level]) => <option key={value} value={value}>{t(level.label)}</option>)}
-      </select></Field>
-      <div className="source-box">
-        {energy ? <>
-          <p>{t("基础代谢")} <strong>{whole.format(energy.bmr)}</strong> {t("kcal/日 · 日均消耗参考")} <strong>{whole.format(energy.tdee)}</strong> {t("kcal/日")}</p>
-          <p>{t("Mifflin–St Jeor 初始估算")}{latest !== undefined ? t` · 使用最新实测 ${number.format(latest)} kg` : ""}{t("。长期调整参考体重趋势。")}</p>
-        </> : <p>{t("填入年龄后，显示 Mifflin–St Jeor 的 BMR 和 TDEE 初始估算。")}</p>}
-        <p>{en ? "Activity level is for the reference above. The overview uses a low-activity or calibrated baseline plus extra burn from completed workouts." :
-          "活动水平用于上方日均参考。总览按低活动或已校准的日常消耗，加上已完成训练的额外消耗。"}</p>
-      </div>
+      <details className="energy-breakdown">
+        <summary>{en ? "Advanced · Metabolic estimates" : "高级 · 代谢估算参考"}</summary>
+        <Field label={t("日常活动水平")}><select value={draft.level} onChange={(e) => update({ level: e.target.value as Profile["level"] })}>
+          {Object.entries(ACTIVITY_LEVELS).map(([value, level]) => <option key={value} value={value}>{t(level.label)}</option>)}
+        </select></Field>
+        <div className="source-box">
+          {energy ? <>
+            <p>{t("基础代谢")} <strong>{whole.format(energy.bmr)}</strong> {t("kcal/日 · 日均消耗参考")} <strong>{whole.format(energy.tdee)}</strong> {t("kcal/日")}</p>
+            <p>{t("Mifflin–St Jeor 初始估算")}{latest !== undefined ? t` · 使用最新实测 ${number.format(latest)} kg` : ""}{t("。长期调整参考体重趋势。")}</p>
+          </> : <p>{t("填入年龄后，显示 Mifflin–St Jeor 的 BMR 和 TDEE 初始估算。")}</p>}
+          <p>{en ? "Activity level is for the reference above. The overview uses a low-activity or calibrated baseline plus extra burn from completed workouts." :
+            "活动水平用于上方日均参考。总览按低活动或已校准的日常消耗，加上已完成训练的额外消耗。"}</p>
+        </div>
+      </details>
     </section>
     <section className="card padded form-stack">
       <CardHead title={t("营养与减脂目标")} icon="bolt"/>

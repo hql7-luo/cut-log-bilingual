@@ -6,7 +6,7 @@ import { calendarDays } from "../lib/calendar";
 import { clearLocalDraft, readLocalDraft, writeLocalDraft } from "../lib/local-draft";
 import { compactDay, isDay, shiftDay } from "../lib/dates";
 import { MUSCLES, MUSCLE_LABELS, WORKOUT_KINDS, WORKOUT_LABELS, workoutMuscles, type Exercise, type LogRow,
-  type Muscle, type StrengthFavorite, type StrengthMove, type Workout, type WorkoutKind, type WorkoutPreset } from "../lib/model";
+  type Muscle, type StrengthFavorite, type StrengthHistoryLink, type StrengthMove, type Workout, type WorkoutKind, type WorkoutPreset } from "../lib/model";
 import { dualWeight, strengthCatalog, type StrengthEntry } from "../lib/strength";
 import { weeklyWorkouts } from "../lib/trends";
 import { WorkoutList } from "./dashboard";
@@ -38,9 +38,9 @@ type LocalWorkoutDraft = {
   copiedDay: string; detailed: boolean; revision: number | null;
 };
 
-export function WorkoutModal({ today, date, initial, presets, draftKey, history, favorites, workouts, save, close, onViewHistory }: {
+export function WorkoutModal({ today, date, initial, presets, draftKey, history, favorites, historyLinks, workouts, save, close, onViewHistory }: {
   today: string; date?: string; initial?: LogRow<"workout">; presets: LogRow<"workout_preset">[];
-  draftKey: string; history: StrengthEntry[]; favorites: LogRow<"strength_exercise">[]; workouts?: LogRow<"workout">[];
+  draftKey: string; history: StrengthEntry[]; favorites: LogRow<"strength_exercise">[]; historyLinks?: StrengthHistoryLink[]; workouts?: LogRow<"workout">[];
   save: (workout: Workout, preset?: WorkoutPreset, favorites?: StrengthFavorite[]) => Promise<void>;
   close: () => void; onViewHistory: (exerciseId: string) => void;
 }) {
@@ -280,7 +280,7 @@ export function WorkoutModal({ today, date, initial, presets, draftKey, history,
           {copy(`当前有 ${activeMoves.length} 个动作。`, `${activeMoves.length} exercises in this workout.`)}
         </p>}
         {detailed && !showLegacy && <StrengthEditor moves={strength.moves} change={changeMoves} history={past} catalog={catalog}
-          favoriteIds={favoriteIds} defaultMuscle={muscles[0]} draftChanged={draftChanged} onViewHistory={(id) => {
+          favoriteIds={favoriteIds} historyLinks={historyLinks} defaultMuscle={muscles[0]} draftChanged={draftChanged} onViewHistory={(id) => {
             if (draftChanged) writeLocalDraft(draftKey, draft);
             onViewHistory(id);
           }}/>}
@@ -304,11 +304,13 @@ function trainingTag(workout: Workout) {
   return muscles.length === 1 ? MUSCLE_LABELS[muscles[0]] : "力量";
 }
 
-export function TrainingPage({ today, day, selectDay, rows, presets, edit, remove, deletePreset, add, favorites, removeFavorite, focus }: {
+export function TrainingPage({ today, day, selectDay, rows, presets, edit, remove, deletePreset, add, favorites, removeFavorite, focus, historyLinks, saveHistoryLink, draftBadge }: {
   today: string; day: string; selectDay: (day: string) => void; rows: LogRow<"workout">[]; presets: LogRow<"workout_preset">[];
   edit: (row: LogRow<"workout">) => void; remove: (row: LogRow<"workout">) => void;
   deletePreset: (row: LogRow<"workout_preset">) => void; add: (day: string) => void;
   favorites: LogRow<"strength_exercise">[]; removeFavorite: (row: LogRow<"strength_exercise">) => void; focus?: string;
+  historyLinks?: StrengthHistoryLink[]; saveHistoryLink: (setup: string, ids: string[], unlink?: boolean) => Promise<void>;
+  draftBadge?: React.ReactNode;
 }) {
   const { language, t } = useLanguage();
   const ordered = useMemo(() => [...rows].sort((a, b) => b.payload.day.localeCompare(a.payload.day) || b.payload.time - a.payload.time), [rows]);
@@ -350,7 +352,7 @@ export function TrainingPage({ today, day, selectDay, rows, presets, edit, remov
         <section className="training-day-records" aria-labelledby="training-day-heading">
           <h3 id="training-day-heading">{t`${dateLabel(day)}的训练`}</h3>
           {dailyRows.length ? <WorkoutList rows={dailyRows} onEdit={edit} onDelete={remove} showDetails showStrengthDetails/> :
-            <Empty icon="lift" title={t("当天没有训练记录。")} action={<Button icon="plus" onClick={() => add(day)}>{t("添加当天训练")}</Button>}/>}
+            <Empty icon="lift" title={t("当天没有训练记录。")} action={<Button icon="plus" onClick={() => add(day)}>{t("添加当天训练")}{draftBadge}</Button>}/>}
         </section>
       </section>
       <section className="card padded">
@@ -369,7 +371,7 @@ export function TrainingPage({ today, day, selectDay, rows, presets, edit, remov
       </section>
     </div>
     <div className="dashboard-column">
-      <StrengthInsights rows={rows} today={today} focus={focus} favorites={favorites}/>
+      <StrengthInsights rows={rows} today={today} focus={focus} favorites={favorites} historyLinks={historyLinks} saveHistoryLink={saveHistoryLink}/>
       <section className="card padded">
         <CardHead title={t("训练模板")} icon="star"/>
         {presets.length ? presets.map((preset) => <div className="history-row" key={preset.id}>
