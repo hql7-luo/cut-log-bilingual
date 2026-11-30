@@ -10,7 +10,8 @@ import { DEFAULT_PROFILE, makeId, recordsOf, type Change,
   type FoodDraft, type LogRow, type Meal, type Profile, type Row } from "../lib/model";
 import { foodTotals, normalize, sum, whole } from "../lib/nutrition";
 import { CLOUD_ENABLED, DEMO_EDITION } from "../lib/public-config";
-import { strengthEntries } from "../lib/strength";
+import { linkedExerciseId, matchingStrengthHistories, strengthEntries, strengthHistorySetup } from "../lib/strength";
+import { readLocalDraft } from "../lib/local-draft";
 import { pullSleepExport } from "../lib/supabase";
 import { useCloudAuth, useTracker, useTrackerClock } from "../lib/use-tracker";
 import { Dashboard, FoodList } from "./dashboard";
@@ -206,7 +207,7 @@ function Tracker() {
     await store.save((rows) => {
       const current = recordsOf(rows, "profile")[0]?.payload ?? profile;
       return [{ kind: "profile", id: "personal", payload: { ...nextProfile,
-        trainingCycle: current.trainingCycle, energyCalibrations: current.energyCalibrations, handledReview: current.handledReview } }];
+        trainingCycle: current.trainingCycle, energyCalibrations: current.energyCalibrations, handledReview: current.handledReview, strengthHistoryLinks: current.strengthHistoryLinks } }];
     });
     notify("已保存设置。");
   }
@@ -220,7 +221,6 @@ function Tracker() {
 
   const foods = useMemo(() => recordsOf(store.rows, "food").sort((a, b) => b.payload.day.localeCompare(a.payload.day) || b.payload.time - a.payload.time), [store.rows]);
   const workouts = useMemo(() => recordsOf(store.rows, "workout"), [store.rows]);
-  const workoutHistory = useMemo(() => strengthEntries(workouts, today), [workouts, today]);
   const strengthFavorites = useMemo(() => recordsOf(store.rows, "strength_exercise"), [store.rows]);
   const weights = useMemo(() => recordsOf(store.rows, "weight"), [store.rows]);
   const presets = useMemo(() => recordsOf(store.rows, "food_preset"), [store.rows]);
@@ -230,6 +230,8 @@ function Tracker() {
     calories: { rest: 1900, strength: 2050, basketball: 2200, both: 2350 },
     protein: 140, fat: 60, goalDay: shiftDay(today, 84) }), [today]);
   const profile = recordsOf(store.rows, "profile")[0]?.payload ?? (auth.session ? DEFAULT_PROFILE : exampleProfile);
+  const historyLinks = profile.strengthHistoryLinks;
+  const workoutHistory = useMemo(() => strengthEntries(workouts, today, historyLinks), [workouts, today, historyLinks]);
   // Update just the rotation state against the latest profile snapshot.
   const saveTrainingCycle: SaveTrainingCycle = async (update) => {
     await store.save((rows) => {
@@ -237,13 +239,40 @@ function Tracker() {
       return [{ kind: "profile", id: "personal", payload: { ...current, trainingCycle: update(current.trainingCycle) } }];
     });
   };
+  // Save the association against the latest snapshot without editing workout records.
+  async function saveStrengthHistoryLink(setup: string, ids: string[], unlink = false) {
+    await store.save((rows) => {
+      const saved = recordsOf(rows, "profile")[0];
+      const current = saved?.payload ?? profile;
+      const links = current.strengthHistoryLinks ?? [];
+      if (unlink) {
+        return [{ kind: "profile", id: "personal", sample: saved?.sample, payload: { ...current,
+          strengthHistoryLinks: links.filter((link) => link.setup !== setup || link.ids[0] !== ids[0]) } }];
+      }
+      const entries = strengthEntries(recordsOf(rows, "workout"), today);
+      const selected = entries.find(({ move }) => move.exerciseId === ids[0] && strengthHistorySetup(move) === setup);
+      const candidates = selected ? matchingStrengthHistories(entries, selected.move) : [];
+      if (new Set(ids).size < 2 || ids.some((id) => !candidates.some((history) => history.id === id))) {
+        throw new Error(language === "en" ? "Workout history changed. Review the matches again." : "训练历史有变化，请重新检查候选记录。");
+      }
+      const touched = links.filter((link) => link.setup === setup && link.ids.some((id) => ids.includes(id)));
+      const linked = [...new Set([...ids, ...touched.flatMap((link) => link.ids)])];
+      return [{ kind: "profile", id: "personal", sample: saved?.sample, payload: { ...current,
+        strengthHistoryLinks: [...links.filter((link) => !touched.includes(link)), { setup, ids: linked }] } }];
+    });
+  }
   const liveNow = page === "today" && viewedDay === today ? now : undefined;
   const dayStats = useMemo(() => calendarStats(store.rows, profile, viewedDay, viewedDay, today, liveNow).days[0],
     [store.rows, profile, viewedDay, today, liveNow]);
   const hasSamples = store.rows.some((row) => row.sample);
   const session = auth.session;
-  const workoutDraftKey = dialog?.kind === "training"
-    ? `cut-log:workout-draft:v1:${session?.user.id ?? "guest"}:${dialog.row ? `edit:${dialog.row.id}` : "new"}` : "";
+  const workoutDraftPrefix = `cut-log:workout-draft:v1:${session?.user.id ?? "guest"}:`;
+  const newWorkoutDraftKey = workoutDraftPrefix + "new";
+  const workoutDraftKey = dialog?.kind === "training" && dialog.row ? workoutDraftPrefix + `edit:${dialog.row.id}` : newWorkoutDraftKey;
+  const hasWorkoutDraft = store.ready && Boolean(readLocalDraft(newWorkoutDraftKey));
+  const draftBadge = hasWorkoutDraft && <span className="workout-draft-badge">{language === "en" ? "Draft" : "草稿"}</span>;
+  const linkedFavorites = strengthFavorites.map((row) => ({ ...row,
+    payload: { ...row.payload, exerciseId: linkedExerciseId(row.payload, historyLinks) } }));
   const providers = session ? providerFlags : offline;
   const status = !store.ready ? "载入中" : session ? store.problem ? "同步暂停" :
     Object.keys(store.snapshot.conflicts).length ? "待处理冲突" : store.snapshot.pending.length ? "待同步" :
@@ -351,7 +380,7 @@ function Tracker() {
           {(page === "today" || page === "food") && <Button variant="primary" icon="plus" disabled={!store.ready}
             onClick={() => openFood(viewedDay, { keepDay: Boolean(recordDay) })}>{t("记录饮食")}</Button>}
           {(page === "today" || page === "training") && <Button variant={page === "today" ? "secondary" : "primary"} icon="plus"
-            disabled={!store.ready} onClick={() => addWorkout(viewedDay)}>{t("记录训练")}</Button>}
+            disabled={!store.ready} onClick={() => addWorkout(viewedDay)}>{t("记录训练")}{draftBadge}</Button>}
           {page === "progress" && <Button variant="primary" icon="plus" disabled={!store.ready} onClick={addWeight}>{t("记录体重")}</Button>}
         </div>}
       </div>
@@ -373,7 +402,8 @@ function Tracker() {
         {page === "training" && <div className="dashboard-column">
           <TrainingCyclePanel rows={store.rows} today={today} settings={profile.trainingCycle} onSave={saveTrainingCycle}/>
           <TrainingPage today={today} day={viewedDay} selectDay={selectDay} rows={workouts} presets={workoutPresets} edit={editWorkout}
-            add={addWorkout} remove={remove} deletePreset={remove} favorites={strengthFavorites} removeFavorite={remove} focus={trainingFocus}/>
+            add={addWorkout} remove={remove} deletePreset={remove} favorites={strengthFavorites} removeFavorite={remove} focus={trainingFocus}
+            historyLinks={historyLinks} saveHistoryLink={saveStrengthHistoryLink} draftBadge={draftBadge}/>
         </div>}
         {page === "progress" && <ProgressPage today={today} rows={weights} records={store.rows} profile={profile} add={addWeight}
           edit={editWeight} remove={remove} confirm={acknowledgeReview} confirmCalibration={saveCalibration}/>}
@@ -410,7 +440,7 @@ function Tracker() {
           : changes.map(({ kind, id }) => ({ kind, id, payload: null })));
       }}/>}
     {dialog?.kind === "training" && <WorkoutModal key={workoutDraftKey} today={today} date={dialog.day} initial={dialog.row} presets={workoutPresets} close={close}
-      draftKey={workoutDraftKey} history={workoutHistory} workouts={workouts} favorites={strengthFavorites}
+      draftKey={workoutDraftKey} history={workoutHistory} workouts={workouts} favorites={linkedFavorites} historyLinks={historyLinks}
       onViewHistory={viewExerciseHistory}
       save={async (workout, preset, savedExercises = []) => {
         if (!isDay(workout.day) || workout.day > today) throw new Error("请选择有效的训练日期。");

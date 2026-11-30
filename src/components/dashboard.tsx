@@ -214,7 +214,7 @@ function Budget({ day, records, profile, today, onFoodComplete }: {
   const balanceLabel = language === "en" ? "Est. full-day balance" : "全天预计热量差";
   const measures = [
     { label: copyEnergy.intake, value: day.kcal },
-    { label: language === "en" ? "Daily intake goal" : "每日动态摄入目标", value: day.target },
+    { label: language === "en" ? (isToday ? "Today’s goal" : "Daily goal") : (isToday ? "今日目标" : "当日目标"), value: day.target },
     { label: copyEnergy.projectedBurn, value: day.expenditure },
   ];
   return <section className="card budget-card" aria-label={nutritionLabel} data-over={overBudget}>
@@ -235,11 +235,16 @@ function Budget({ day, records, profile, today, onFoodComplete }: {
     </div>)}</dl>
     <div className="macros">{MACROS.map((macro) => {
       const goal = target?.[macro] ?? (macro === "carbs" ? null : profile[macro]);
+      const difference = consumed && goal !== null ? Math.round((goal - consumed[macro]) * 10) / 10 : null;
+      const grams = difference === null ? "" : `${number.format(Math.abs(difference))} g`;
       return <div className={`macro ${macro}`} key={macro}>
         <div className="macro-title"><span/>{t(NUTRIENT_LABEL[macro])}</div>
         <p><strong>{consumed ? number.format(consumed[macro]) : "—"}</strong><span>{goal === null ? " g" : ` / ${number.format(goal)} g`}</span></p>
         {consumed && goal !== null && <progress max={goal || 1} value={Math.min(goal || 1, consumed[macro])}
           aria-label={isToday ? t`今日${t(NUTRIENT_LABEL[macro])}进度` : t`当天${t(NUTRIENT_LABEL[macro])}进度`}/>}
+        {difference !== null && <small className="macro-balance" data-over={difference < 0}>
+          {language === "en" ? `${grams} ${difference < 0 ? "over" : "left"}` : `${difference < 0 ? "超出" : "剩余"} ${grams}`}
+        </small>}
       </div>;
     })}</div>
     <details className="energy-breakdown nutrition-details">

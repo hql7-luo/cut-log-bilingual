@@ -3,12 +3,12 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { compactDay, dayIndex, shiftDay, weekStart } from "../lib/dates";
 import { MUSCLES, MUSCLE_LABELS, workoutMuscles, type LogRow, type Muscle, type StrengthDefinition,
-  type StrengthMove, type StrengthSet } from "../lib/model";
+  type StrengthHistoryLink, type StrengthMove, type StrengthSet } from "../lib/model";
 import { number as formatNumber } from "../lib/nutrition";
-import { LB_IN_KG, definitionKey, dualWeight, loadNames, sameLoad, sessionVolume, setKg,
-  strengthEntries, workingSets, type StrengthEntry } from "../lib/strength";
+import { LB_IN_KG, definitionKey, dualWeight, linkedExerciseId, loadNames, matchingStrengthHistories, sameLoad, sessionVolume, setKg,
+  strengthEntries, strengthHistorySetup, workingSets, type StrengthEntry } from "../lib/strength";
 import { useLanguage } from "./language";
-import { Button, CardHead, Empty, Field, Icon, IconButton } from "./ui";
+import { Button, CardHead, Empty, ErrorText, Field, Icon, IconButton, Modal } from "./ui";
 
 const ranges = [30, 90, "all"] as const;
 type Range = typeof ranges[number];
@@ -20,7 +20,7 @@ type PlotPoint = { id: string; day: string; value: number; label: string; throug
 
 // Keep each equipment setup independent, including records imported with a reused ID.
 function exerciseKey(move: StrengthDefinition) {
-  return JSON.stringify([move.mode === "unknown" ? "unknown" : move.exerciseId, definitionKey(move)]);
+  return JSON.stringify([move.mode === "unknown" ? "unknown" : move.exerciseId, strengthHistorySetup(move) ?? definitionKey(move)]);
 }
 
 function workoutSessions(entries: StrengthEntry[]): Session[] {
@@ -424,9 +424,45 @@ function Frequency({ rows, muscle, window, en }: { rows: LogRow<"workout">[]; mu
   </>;
 }
 
-type InsightsProps = { rows: LogRow<"workout">[]; today: string; focus?: string; favorites: LogRow<"strength_exercise">[] };
+type InsightsProps = { rows: LogRow<"workout">[]; today: string; focus?: string; favorites: LogRow<"strength_exercise">[];
+  historyLinks?: StrengthHistoryLink[]; saveHistoryLink: (setup: string, ids: string[], unlink?: boolean) => Promise<void> };
 
-function InsightsCard({ rows, today, focus, favorites }: InsightsProps) {
+function HistoryLinkDialog({ label, candidates, initial, close, save }: {
+  label: string; candidates: ReturnType<typeof matchingStrengthHistories>; initial: string; close: () => void;
+  save: (ids: string[]) => Promise<void>;
+}) {
+  const { language } = useLanguage();
+  const en = language === "en";
+  const [selected, select] = useState<string[]>([initial]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function confirm() {
+    setBusy(true);
+    setError("");
+    try { await save(selected); close(); }
+    catch (failure) { setError((failure as Error).message); }
+    finally { setBusy(false); }
+  }
+  return <Modal title={en ? "Link exercise histories" : "关联动作历史"} close={() => { if (!busy) close(); }}
+    footer={<Button variant="primary" disabled={busy || selected.length < 2} onClick={confirm}>
+      {en ? "Confirm link" : "确认关联"}
+    </Button>}>
+    <div className="form-stack">
+      <p><strong>{label}</strong></p>
+      <p className="fine">{en
+        ? "Select histories from the same equipment and loading setup. Your original workouts and sets are kept."
+        : "请勾选使用相同器械和计重方式的历史。原有训练及逐组记录会保留。"}</p>
+      {candidates.map(({ id, first, last, sessions }) => <label key={id} className="strength-link-choice">
+        <input type="checkbox" checked={selected.includes(id)} disabled={id === initial || busy}
+          onChange={(event) => select(event.target.checked ? [...selected, id] : selected.filter((item) => item !== id))}/>
+        <span>{first === last ? first : `${first} – ${last}`} · {sessions} {en ? (sessions === 1 ? "workout" : "workouts") : "次训练"}</span>
+      </label>)}
+      <ErrorText>{error}</ErrorText>
+    </div>
+  </Modal>;
+}
+
+function InsightsCard({ rows, today, focus, favorites, historyLinks, saveHistoryLink }: InsightsProps) {
   const { language, t } = useLanguage();
   const en = language === "en";
   const [range, setRange] = useState<Range>(focus ? "all" : 30);
@@ -434,9 +470,14 @@ function InsightsCard({ rows, today, focus, favorites }: InsightsProps) {
   const [selected, select] = useState("");
   const [view, setView] = useState<View>();
   const [volumeAll, setVolumeAll] = useState(!focus);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkError, setLinkError] = useState("");
+  const [unlinkBusy, setUnlinkBusy] = useState(false);
   const workouts = useMemo(() => rows.filter(({ payload }) => payload.kind === "strength" && payload.day <= today)
     .sort((a, b) => b.payload.day.localeCompare(a.payload.day) || b.payload.time - a.payload.time), [rows, today]);
-  const entries = useMemo(() => strengthEntries(workouts), [workouts]);
+  const recorded = useMemo(() => strengthEntries(workouts), [workouts]);
+  const entries = useMemo(() => historyLinks?.length ? strengthEntries(workouts, undefined, historyLinks) : recorded,
+    [workouts, recorded, historyLinks]);
   const choices = useMemo(() => {
     const byKey = new Map<string, StrengthDefinition>();
     for (const { move } of entries) {
@@ -444,16 +485,17 @@ function InsightsCard({ rows, today, focus, favorites }: InsightsProps) {
       if (!byKey.has(key)) byKey.set(key, move);
     }
     for (const { payload } of favorites) {
-      const key = exerciseKey(payload);
-      if (!byKey.has(key)) byKey.set(key, payload);
+      const choice = { ...payload, exerciseId: linkedExerciseId(payload, historyLinks) };
+      const key = exerciseKey(choice);
+      if (!byKey.has(key)) byKey.set(key, choice);
     }
     return [...byKey.entries()];
-  }, [entries, favorites]);
+  }, [entries, favorites, historyLinks]);
   const comparable = useMemo(() => new Set(entries.filter(({ move }) => workingSets(move)
     .some((set) => (move.mode === "bodyweight" || setKg(move, set) !== null))).map(({ move }) => exerciseKey(move))), [entries]);
   const filtered = choices.filter(([, choice]) => !muscle || choice.muscle === muscle);
-  const focusedMove = focus ? entries.find(({ move }) => move.exerciseId === focus)?.move : undefined;
-  const focusedKey = focusedMove ? exerciseKey(focusedMove) : undefined;
+  const focusedMove = focus ? recorded.find(({ move }) => move.exerciseId === focus)?.move : undefined;
+  const focusedKey = focusedMove ? exerciseKey({ ...focusedMove, exerciseId: linkedExerciseId(focusedMove, historyLinks) }) : undefined;
   const selectedEntry = filtered.find(([key]) => key === selected)
     ?? (focus ? filtered.find(([key, choice]) => choice.exerciseId === focus || key === focusedKey) : undefined)
     ?? filtered.find(([key]) => comparable.has(key)) ?? filtered[0];
@@ -470,6 +512,38 @@ function InsightsCard({ rows, today, focus, favorites }: InsightsProps) {
   const optionLabel = (choice: StrengthDefinition) => [t(choice.name), t(choice.variant), loadNames[choice.mode][en ? 1 : 0],
     choice.mode === "dumbbell" ? (choice.dumbbells === 1 ? (en ? "1 dumbbell" : "单只") : (en ? "2 dumbbells" : "双只")) : "",
     t(MUSCLE_LABELS[choice.muscle])].filter(Boolean).join(" · ");
+
+  const choice = selectedEntry?.[1];
+  const setup = choice ? strengthHistorySetup(choice) : null;
+  const activeLink = historyLinks?.find((link) => link.setup === setup && link.ids[0] === choice?.exerciseId);
+  const matches = choice ? matchingStrengthHistories(recorded, choice) : [];
+  const candidates = matches.filter(({ id }) => !historyLinks?.some((link) => link.setup === setup && link.ids.includes(id) && link.ids[0] !== id));
+  const canLink = candidates.length > 1 && candidates.some(({ id }) => id === choice?.exerciseId);
+  const matchDates = new Map<string, string>();
+  for (const { move, day } of entries) {
+    const key = exerciseKey(move);
+    if (!matchDates.has(key)) matchDates.set(key, day);
+  }
+  const labelCounts = new Map<string, number>();
+  for (const [, movement] of filtered) {
+    const label = optionLabel(movement);
+    labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
+  }
+  function filterLabel(key: string, movement: StrengthDefinition, index: number) {
+    const label = optionLabel(movement);
+    return (labelCounts.get(label) ?? 0) > 1
+      ? `${label} · ${matchDates.get(key) ?? (en ? "Favorite" : "常用")} (#${index + 1})`
+      : label;
+  }
+
+  async function unlink() {
+    if (!activeLink) return;
+    setUnlinkBusy(true);
+    setLinkError("");
+    try { await saveHistoryLink(activeLink.setup, activeLink.ids, true); }
+    catch (failure) { setLinkError((failure as Error).message); }
+    finally { setUnlinkBusy(false); }
+  }
 
   return <section id="strength-insights" className="card padded strength-insights">
     <CardHead title={en ? "Strength trends" : "力量趋势"} icon="chart"/>
@@ -491,10 +565,24 @@ function InsightsCard({ rows, today, focus, favorites }: InsightsProps) {
             }}>
             {activeView === "volume" && <option value="">{en ? "All exercises" : "全部动作"}</option>}
             {activeView === "performance" && !filtered.length && <option value="">{en ? "No exercises" : "暂无动作"}</option>}
-            {filtered.map(([key, choice]) => <option key={key} value={key}>{optionLabel(choice)}</option>)}
+            {filtered.map(([key, movement], index) => <option key={key} value={key}>{filterLabel(key, movement, index)}</option>)}
           </select>
         </Field>}
       </div>
+      {!anyExercise && activeView !== "frequency" && (canLink || activeLink) && <div className="strength-history-actions">
+        {canLink && <button className="text-link" type="button" onClick={() => setLinkOpen(true)}>
+          {en ? "Review matching histories" : "查看可关联历史"}
+        </button>}
+        {activeLink && <button className="text-link" type="button" disabled={unlinkBusy} onClick={unlink}>
+          {en ? "Unlink histories" : "解除历史关联"}
+        </button>}
+      </div>}
+      <ErrorText>{linkError}</ErrorText>
+      {linkOpen && choice && setup && <HistoryLinkDialog label={optionLabel(choice)} candidates={candidates}
+        initial={choice.exerciseId} close={() => setLinkOpen(false)} save={async (ids) => {
+          await saveHistoryLink(setup, ids);
+          select(exerciseKey(choice));
+        }}/>}
       <div className="segments strength-ranges" role="group" aria-label={en ? "Date range" : "日期范围"}>
         {ranges.map((value) => <button key={value} type="button" aria-pressed={range === value} onClick={() => setRange(value)}>
           {value === "all" ? (en ? "All time" : "全部时间") : `${value} ${en ? "days" : "天"}`}</button>)}
