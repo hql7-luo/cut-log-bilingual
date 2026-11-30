@@ -58,7 +58,41 @@
 .timing-track i[data-repeated="true"] { background: var(--violet); }
 .timing-track small { position: relative; display: block; text-align: center; color: var(--muted); font-size: .67rem; }
 
-.workout-analytics { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.workout-analytics {
+  --workout-strength: #2563eb;
+  --workout-basketball: #f59e0b;
+  --workout-cardio: #10b981;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+:root[data-theme="dark"] .workout-analytics {
+  --workout-strength: #6195ff;
+  --workout-basketball: #ffb744;
+  --workout-cardio: #34d6a4;
+}
+/* Widen the bars within their existing slots and leave a fine edge between stacked segments. */
+.workout-analytics .analytics-plot svg > rect {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scaleX(1.5);
+  opacity: 1;
+  stroke: var(--panel);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+  paint-order: stroke fill;
+}
+.workout-analytics .analytics-cursor-line { opacity: .55; stroke-width: 1.4px; }
+.workout-analytics .analytics-plot-foot { color: var(--text); gap: 5px 12px; }
+.workout-analytics .analytics-plot-foot > span { gap: 5px; }
+.workout-analytics .analytics-plot-foot i {
+  width: 10px;
+  height: 10px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--series-color);
+  flex: none;
+}
 .workout-duration-head, .workout-period { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .workout-duration-head .segments button { min-height: 34px; white-space: nowrap; }
 .workout-period { color: var(--muted); font-size: .82rem; }
