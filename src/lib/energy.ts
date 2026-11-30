@@ -13,6 +13,13 @@ export function deficitGoal(profile: Profile) {
   return max !== undefined && validDeficit(min, max) ? { min, max } : DEFAULT_DEFICIT;
 }
 
+// One approximate conversion for displaying the goal and interpreting changes over time.
+export const KCAL_PER_KG = 7700;
+
+export function weeklyLossGoal(goal: { min: number; max: number }) {
+  return { min: goal.min * 7 / KCAL_PER_KG, max: goal.max * 7 / KCAL_PER_KG };
+}
+
 // An advisory floor for automatically generated adult intake suggestions.
 export function intakeSafetyFloor(profile: Profile) {
   const macroCalories = profile.protein * 4 + profile.fat * 9;

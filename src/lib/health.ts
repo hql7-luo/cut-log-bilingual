@@ -1,3 +1,4 @@
+import { deficitGoal, weeklyLossGoal } from "./energy.ts";
 import { calendarStats, historicalEnergyStats, type CalendarDayStats } from "./calendar.ts";
 import { dayIndex, shiftDay } from "./dates.ts";
 import { recordsOf, type Nutrition, type Profile, type Row } from "./model.ts";
@@ -93,11 +94,12 @@ function summarizeWeight(rows: Row[], profile: Profile, start: string, end: stri
   const comparison = days === 30 ? month() : trailing;
   const current = weightWindow(weights, start, end);
   const latest = weights.sort((a, b) => b.day.localeCompare(a.day))[0];
+  const goal = weeklyLossGoal(deficitGoal(profile));
   const pace = (rate: number | null) => {
-    if (!latest || latest.kg <= profile.goalWeight || rate === null || !(profile.paceMax >= profile.paceMin && profile.paceMin > 0)) return null;
-    if (rate > profile.paceMax + 0.1) return "fast";
-    if (rate < profile.paceMin - 0.1) return "slow";
-    if (rate >= profile.paceMin && rate <= profile.paceMax) return "at-goal";
+    if (!latest || latest.kg <= profile.goalWeight || rate === null) return null;
+    if (rate > goal.max + 0.1) return "fast";
+    if (rate < goal.min - 0.1) return "slow";
+    if (rate >= goal.min && rate <= goal.max) return "at-goal";
     return null;
   };
   const recentPace = pace(trailing.rate);

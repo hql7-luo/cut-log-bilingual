@@ -1,3 +1,4 @@
+import { deficitGoal, weeklyLossGoal } from "./energy.ts";
 import { dayIndex, isDay, shiftDay, weekStart } from "./dates.ts";
 import { MUSCLES, recordsOf, workoutMuscles, type Muscle, type Profile, type Row, type Workout } from "./model.ts";
 
@@ -64,10 +65,11 @@ export function trendReview(rows: WeighIn[], today: string, profile: Profile) {
   const prior = windowStats(sorted, shiftDay(day, -7));
   const rate = weeklyChange(prior, current);
   const before = weeklyChange(windowStats(sorted, shiftDay(day, -14)), prior);
+  const goal = weeklyLossGoal(deficitGoal(profile));
   let adjustment = 0;
   if (rate !== null && before !== null && day !== profile.handledReview) {
-    if (rate < profile.paceMin - 0.1 && before < profile.paceMin - 0.1) adjustment = -125;
-    if (rate > profile.paceMax + 0.1 && before > profile.paceMax + 0.1) adjustment = 125;
+    if (rate < goal.min - 0.1 && before < goal.min - 0.1) adjustment = -125;
+    if (rate > goal.max + 0.1 && before > goal.max + 0.1) adjustment = 125;
   }
   return { day, rate, next: shiftDay(day, 14), adjustment };
 }
