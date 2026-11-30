@@ -81,8 +81,8 @@ export function WorkoutAnalytics({ rows, today }: { rows: LogRow<"workout">[]; t
     </div>}
     <AnalyticsPlot key={dayView ? dailyStart : "weekly"} kind="stack" label={en ? "Workout duration" : "运动时长"} unit=""
       duration={{ format, ticks: workoutDurationTicks }}
-      series={[{ label: t("力量训练"), color: "var(--accent)" }, { label: t("篮球"), color: "var(--amber)" },
-        { label: en ? "Other cardio" : "其他有氧", color: "var(--good)" }]}
+      series={[{ label: t("力量训练"), color: "var(--workout-strength)" }, { label: t("篮球"), color: "var(--workout-basketball)" },
+        { label: en ? "Other cardio" : "其他有氧", color: "var(--workout-cardio)" }]}
       points={points}/>
     {dayView && <p className="fine workout-duration-key">{en ? "— No duration logged   ○ Future date" : "— 无时长记录　○ 未来日期"}</p>}
     <p className="fine">{en ? "Each logged session contributes its time once. Sessions without a duration still count toward active days."
