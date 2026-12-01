@@ -1,10 +1,12 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLanguage } from "./language";
 import { MEALS, MEAL_LABELS, MUSCLE_LABELS, WORKOUT_LABELS, workoutMuscles,
   type LogRow, type Meal, type Profile, type Row, type Workout } from "../lib/model";
 import { foodTotals, MACROS, NUTRIENT_LABEL, number, portionText, sourceLabel, sum, whole } from "../lib/nutrition";
-import { calendarStats, type CalendarDayStats } from "../lib/calendar";
-import { compactDay, shiftDay } from "../lib/dates";
+import type { CalendarDayStats } from "../lib/calendar";
+import { compactDay } from "../lib/dates";
+import { reviewYesterdayFood, wasFoodReviewHandled, type FoodReviewSnapshot } from "../lib/food-reminder";
+import { readLocalDraft, writeLocalDraft } from "../lib/local-draft";
 import { estimateWorkoutEnergy, type WorkoutEnergy } from "../lib/energy";
 import { dualWeight, loadNames, workoutStrength } from "../lib/strength";
 import { translate, type Language } from "../lib/locale";
@@ -257,43 +259,60 @@ function Budget({ day, records, profile, today, onFoodComplete }: {
   </section>;
 }
 
-// Offer yesterday's confirmation after the calorie card. Dismissal is local to this account and date.
-function YesterdayFoodReminder({ records, profile, today, scope, complete }: {
-  records: Row[]; profile: Profile; today: string; scope: string; complete: (day: string) => Promise<void>;
+// Reuse the optional reminder slot. Dismissals are scoped to the account and the reviewed data.
+function YesterdayFoodReminder({ records, profile, today, scope, complete, openDay }: {
+  records: Row[]; profile: Profile; today: string; scope: string;
+  complete: (day: string) => Promise<boolean>; openDay: (day: string) => void;
 }) {
-  const { language } = useLanguage();
+  const { language, t } = useLanguage();
   const en = language === "en";
-  const yesterday = shiftDay(today, -1);
-  const key = `cut-log:food-reminder:v1:${scope}`;
-  const [ignored, setIgnored] = useState(() => {
-    try { return localStorage.getItem(key); } catch { return null; }
+  const key = `cut-log:food-reminder:v2:${scope}`;
+  const [handled, setHandled] = useState(() => readLocalDraft<FoodReviewSnapshot>(key));
+  const [legacyDay] = useState(() => {
+    try { return localStorage.getItem(`cut-log:food-reminder:v1:${scope}`); } catch { return null; }
   });
   const [busy, setBusy] = useState(false);
-  const personal = records.filter(({ sample }) => !sample);
-  const [day] = calendarStats(personal, profile, yesterday, yesterday, today).days;
-  if (ignored === yesterday || day.foodMarked || day.kcal === null || day.uncomputedFood > 0) return null;
+  const review = useMemo(() => reviewYesterdayFood(records, profile, today), [records, profile, today]);
+  // Preserve the last dismissal across the upgrade, then use the new snapshot for meaningful edits.
+  const legacySnapshot = !handled && review?.snapshot.day === legacyDay ? review.snapshot : null;
+  useEffect(() => {
+    if (!legacySnapshot) return;
+    setHandled(legacySnapshot);
+    writeLocalDraft(key, legacySnapshot);
+  }, [key, legacySnapshot]);
+  if (!review || legacySnapshot || wasFoodReviewHandled(review.snapshot, handled)) return null;
+  const { reason, missedMeal, canConfirm, deficit, snapshot } = review;
+  const meal = missedMeal ? t(MEAL_LABELS[missedMeal]) : "";
+  const explanation = {
+    "missing-meal": en ? `Yesterday’s log may be missing ${meal.toLowerCase()}.` : `昨天可能漏记了${meal}。`,
+    "low-intake": en ? "Yesterday’s logged intake was well below your usual amount." : "昨天记录的摄入明显低于平时。",
+    "large-deficit": en ? `Yesterday’s estimated deficit was ${whole.format(deficit ?? 0)} kcal.` : `昨天估算缺口为 ${whole.format(deficit ?? 0)} kcal。`,
+    "missing-nutrition": en ? "Some entries from yesterday lack nutrition values." : "昨天有饮食条目缺少营养数据。",
+  }[reason];
+  function dismiss() {
+    setHandled(snapshot);
+    writeLocalDraft(key, snapshot);
+  }
 
   return <aside className="notice food-confirm-reminder" aria-label={en ? "Optional food log check" : "可选饮食确认"}>
-    <p>{en ? "Did you finish logging yesterday’s food?" : "昨天的饮食记全了吗？"}</p>
+    <p>{explanation}{" "}{canConfirm && (en ? "Is the log complete?" : "饮食记全了吗？")}</p>
     <div className="inline-actions wrap">
-      <Button disabled={busy} onClick={async () => {
+      {canConfirm ? <Button disabled={busy} onClick={async () => {
         setBusy(true);
-        try { await complete(yesterday); } finally { setBusy(false); }
-      }}>{en ? "Mark complete" : "确认记全"}</Button>
-      <button type="button" className="text-link" onClick={() => {
-        setIgnored(yesterday);
-        try { localStorage.setItem(key, yesterday); } catch { /* In-memory dismissal still applies. */ }
-      }}>{en ? "Skip" : "忽略"}</button>
+        try { if (await complete(snapshot.day)) dismiss(); } finally { setBusy(false); }
+      }}>{en ? "Mark complete" : "确认记全"}</Button> :
+        <Button variant="quiet" onClick={() => openDay(snapshot.day)}>{en ? "View yesterday" : "查看昨天"}</Button>}
+      <button type="button" className="text-link" disabled={busy} onClick={dismiss}>{en ? "Skip" : "忽略"}</button>
     </div>
   </aside>;
 }
 
 export function Dashboard({ today, profile, dayStats, records, foods, workouts, weights, onFood,
-  onWeight, onFoodComplete, onFoodEdit, onFoodDelete, onWorkoutEdit, onWorkoutDelete, overviewHealth, accountScope, confirmYesterday }: {
+  onWeight, onFoodComplete, onFoodEdit, onFoodDelete, onWorkoutEdit, onWorkoutDelete, overviewHealth, accountScope, confirmYesterday, openDay }: {
   today: string; profile: Profile; dayStats: CalendarDayStats; records: Row[];
   foods: LogRow<"food">[]; workouts: LogRow<"workout">[]; weights: LogRow<"weight">[];
   onFood: () => void; onWeight: () => void; onFoodComplete: (complete: boolean) => void;
-  overviewHealth: ReactNode; accountScope: string; confirmYesterday: (day: string) => Promise<void>;
+  overviewHealth: ReactNode; accountScope: string; confirmYesterday: (day: string) => Promise<boolean>; openDay: (day: string) => void;
   onFoodEdit: (row: LogRow<"food">) => void; onFoodDelete: (row: LogRow<"food">) => void;
   onWorkoutEdit: (row: LogRow<"workout">) => void; onWorkoutDelete: (row: LogRow<"workout">) => void;
 }) {
@@ -311,7 +330,7 @@ export function Dashboard({ today, profile, dayStats, records, foods, workouts, 
 
   return <div className="dashboard-overview">
     <Budget day={dayStats} records={records} profile={profile} today={today} onFoodComplete={onFoodComplete}/>
-    {isToday && <YesterdayFoodReminder key={accountScope} records={records} profile={profile} today={today} scope={accountScope} complete={confirmYesterday}/>}
+    {isToday && <YesterdayFoodReminder key={accountScope} records={records} profile={profile} today={today} scope={accountScope} complete={confirmYesterday} openDay={openDay}/>}
     {overviewHealth}
     <div className="dashboard-grid">
     <div className="dashboard-column">

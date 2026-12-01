@@ -309,8 +309,8 @@ export function TrainingRecommendation({ rows, profile, nights, day, today, demo
     </div>
     <div aria-live="polite" className="cycle-advice-summary" data-recovery={recovery}>
       <strong>{title}</strong>
-      {details && <p>{details}</p>}
-      <p className="cycle-advice-next">{copy(`下一次力量训练 · ${nextLabel}`, `Next in rotation · ${nextLabel}`)}</p>
+      {details && <p className="cycle-advice-reason">{details}</p>}
+      <p className="cycle-advice-next">{copy("下一次力量训练", "Next in rotation")} · <b>{nextLabel}</b></p>
     </div>
     {checkInAvailable && <div id={checkInId} hidden={!editing}>
       {editing && <CheckInForm key={`${result.day}:${result.checkIn.fatigue}:${result.checkIn.condition}:${result.checkIn.minutes}`} day={result.day}
