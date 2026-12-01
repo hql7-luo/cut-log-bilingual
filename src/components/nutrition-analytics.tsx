@@ -41,7 +41,7 @@ export function NutritionAnalytics({ records, profile, day, today }: { records: 
       <div><span>{en ? "Target met · complete days" : "目标达成 · 记全的日期"}</span><strong>{stats.complete ? `${stats.met}/${stats.complete}` : "—"}</strong></div>
     </div>
     {hasFood ? <AnalyticsPlot points={targets} unit={unit} label={metricLabel} zero series={[
-      { label: en ? "Logged intake" : "实际记录", color: "var(--accent)" },
+      { label: en ? "Logged intake" : "实际记录", color: metric === "kcal" ? "var(--accent)" : `var(--nutrition-${metric})` },
       { label: en ? "Daily target" : "每日目标", color: "var(--muted)", dashed: true },
     ]}/> : <p className="analytics-empty">{en ? "Add a food entry to see intake against your targets." : "添加饮食记录后即可比较实际摄入与目标。"}</p>}
     <p className="fine">{en ? "Saved day targets take priority. Other historical targets are estimates. Target status uses complete past days: calories at or below target, protein at or above, carbs and fat within ±10%."
