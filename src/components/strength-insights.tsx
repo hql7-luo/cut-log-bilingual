@@ -4,6 +4,7 @@ import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "
 import { compactDay, dayIndex, shiftDay, weekStart } from "../lib/dates";
 import { MUSCLES, MUSCLE_LABELS, workoutMuscles, type LogRow, type Muscle, type StrengthDefinition,
   type StrengthHistoryLink, type StrengthMove, type StrengthSet } from "../lib/model";
+import { chartAxis } from "../lib/chart-axis";
 import { number as formatNumber } from "../lib/nutrition";
 import { LB_IN_KG, definitionKey, dualWeight, linkedExerciseId, loadNames, matchingStrengthHistories, sameLoad, sessionVolume, setKg,
   strengthEntries, strengthHistorySetup, workingSets, type StrengthEntry } from "../lib/strength";
@@ -132,13 +133,7 @@ function MetricPlot({ label, unit, points, window, en, bars = false, integer = f
   const margin = Math.max(integer ? 1 : 0.5, (maximum - minimum) * 0.1);
   const lower = bars ? 0 : Math.max(0, minimum - margin);
   const upper = bars ? maximum : maximum + margin;
-  const step = Math.max(integer ? 1 : 0.1, (upper - lower) / 2);
-  const n = Math.pow(10, Math.floor(Math.log10(step)));
-  const roundedStep = Math.ceil(step / n) * n;
-  const base = bars ? 0 : Math.max(0, Math.floor(lower / roundedStep) * roundedStep);
-  const ceiling = Math.max(base + roundedStep * 2, Math.ceil(upper / roundedStep) * roundedStep);
-  const middle = (ceiling + base) / 2;
-  const ticks = [ceiling, integer ? Math.round(middle) : middle, base];
+  const { min: base, max: ceiling, ticks } = chartAxis(lower, upper, integer ? 1 : .5, 3);
   const tickWidth = Math.max(...ticks.map((value) => formatNumber.format(value).length));
   const days = dayIndex(window.end) - dayIndex(window.start);
   const x = (day: string) => days ? 100 * (dayIndex(day) - dayIndex(window.start)) / days : 50;
@@ -187,7 +182,7 @@ function MetricPlot({ label, unit, points, window, en, bars = false, integer = f
         {ticks.map((value) => <span key={value} className="strength-plot-guide" aria-hidden="true" style={{ top: `${y(value)}%` }}/>) }
         {bars && points.map((point) => <span key={point.id} className="strength-plot-bar" aria-hidden="true"
           data-active={point.id === active.id} style={{ left: `${x(point.day)}%`, height: `${100 - y(point.value)}%`,
-            width: `${Math.max(2, Math.min(12, 160 / points.length))}px` }}/>) }
+            width: `${Math.max(3, Math.min(17, 200 / points.length))}px` }}/>) }
         {points.map((point, index) => <button key={point.id} data-index={index} type="button"
           className={`strength-plot-point${bars ? " strength-bar-point" : ""}`}
           style={{ left: `${x(point.day)}%`, top: `${y(point.value)}%` }}

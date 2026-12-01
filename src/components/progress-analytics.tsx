@@ -47,8 +47,11 @@ export function ProgressAnalytics({ rows, profile, today }: { rows: Row[]; profi
       ? en ? "Too few weeks have both sufficient weigh-ins and estimable energy balance for a meaningful comparison." : "同时具备足够称重和可估算缺口的周数不足，暂不判断两者是否一致。"
       : en ? `${data.matchedWeeks} full weeks have at least three spread-out weigh-ins and three estimable balance days. Use the two plots as context for TDEE calibration.` :
       `有 ${data.matchedWeeks} 个完整周同时达到分布足够的三次称重和三个可估算缺口日，可结合两图复核 TDEE 校准。`}</p>
-    <p className="fine">{en ? "Weeks end no later than yesterday. Below zero is a surplus. Incomplete food logs can overstate deficits; short-term weight movements may include water."
-      : "统计截至昨天，缺口为负表示盈余。未记全的饮食可能高估缺口，短期体重变化也可能受水分影响。"}</p>
+    <details className="analytics-food-sources">
+      <summary>{en ? "How to read these charts" : "图表阅读说明"}</summary>
+      <p className="fine">{en ? "Weeks end by yesterday. Negative values mean a surplus. Partial food logs can overstate deficits, and water can affect short-term weight."
+        : "统计截至昨天，负值表示盈余。饮食未记全可能高估缺口，短期体重也会受水分影响。"}</p>
+    </details>
   </section>;
 }
 

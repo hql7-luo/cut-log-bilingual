@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { chartAxis } from "../lib/chart-axis";
 import { compactDay, dateTitle, isDay, shiftDay } from "../lib/dates";
 import { sleepDuration, type sleepTrend } from "../lib/sleep";
 import { useLanguage } from "./language";
@@ -34,9 +35,9 @@ export function SleepTrendPlot({ slots, day, today, goal, gap, select }: Props) 
   const goalMinutes = goal !== undefined && Number.isFinite(goal) && goal > 0 ? goal : undefined;
   // Round the axis to whole hours without rounding the recorded durations.
   const highest = Math.max(540, goalMinutes ?? 0, ...slots.map(({ night }) => night?.asleep_minutes ?? 0));
-  const step = highest > 720 ? 240 : 180;
-  const ceiling = Math.ceil(highest / step) * step;
-  const ticks = Array.from({ length: ceiling / step + 1 }, (_, i) => i * step);
+  const hours = chartAxis(0, highest / 60, 1, 5);
+  const ceiling = hours.max * 60;
+  const ticks = hours.ticks.map((hour) => hour * 60);
   const goalLabel = goalMinutes === undefined ? null : compactDuration(goalMinutes, en);
   const marker = (minutes: number) => ({ bottom: `${100 * minutes / ceiling}%` });
 

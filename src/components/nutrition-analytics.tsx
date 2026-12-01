@@ -44,8 +44,11 @@ export function NutritionAnalytics({ records, profile, day, today }: { records: 
       { label: en ? "Logged intake" : "实际记录", color: metric === "kcal" ? "var(--accent)" : `var(--nutrition-${metric})` },
       { label: en ? "Daily target" : "每日目标", color: "var(--muted)", dashed: true },
     ]}/> : <p className="analytics-empty">{en ? "Add a food entry to see intake against your targets." : "添加饮食记录后即可比较实际摄入与目标。"}</p>}
-    <p className="fine">{en ? "Saved day targets take priority. Other historical targets are estimates. Target status uses complete past days: calories at or below target, protein at or above, carbs and fat within ±10%."
-      : "优先使用当日保存的目标，其他历史目标为回算。达成率仅统计记全的过去日期：热量不超目标，蛋白质达到目标，碳水和脂肪在目标 ±10% 内。"}</p>
+    <details className="analytics-food-sources">
+      <summary>{en ? "How targets are compared" : "目标对比口径"}</summary>
+      <p className="fine">{en ? "Saved targets take priority. Other historical targets are estimates. Only completed past days count: calories at or below target, protein at or above, carbs and fat within ±10%."
+        : "优先使用当天保存的目标，其他历史目标为回算。达成率仅统计记全的过去日期：热量不超目标，蛋白质达标，碳水和脂肪在目标 ±10% 内。"}</p>
+    </details>
     <details className="analytics-food-sources">
       <summary>{en ? "Food sources" : "饮食来源"}</summary>
       <div className="analytics-breakdown">{rankings.map(({ title, key, unit }) => {
