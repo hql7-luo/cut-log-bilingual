@@ -9,6 +9,14 @@ import { AnalyticsPlot, AnalyticsSelect } from "./analytics-plot";
 import { useLanguage } from "./language";
 import { CardHead } from "./ui";
 
+// Share the stage colors with the summary bar and the nightly detail.
+const stageColors: Partial<Record<RecoveryMetric, string>> = {
+  core_minutes: "var(--sleep-core)",
+  deep_minutes: "var(--sleep-deep)",
+  rem_minutes: "var(--sleep-rem)",
+  awake_minutes: "var(--sleep-awake)",
+};
+
 export function SleepAnalytics({ nights, day }: { nights: Night[]; day: string }) {
   const { language } = useLanguage();
   const en = language === "en";
@@ -85,7 +93,7 @@ export function SleepAnalytics({ nights, day }: { nights: Night[]; day: string }
         <div><span>{en ? "Prior personal baseline" : "此前个人基线"} · {trend.baselineCount}/23</span><strong>{durationLabel(trend.baseline)}</strong></div>
       </div>
       {trend.slots.some(({ value }) => value !== null) ? <AnalyticsPlot label={metricName} unit={unit}
-        series={[{ label: metricName, color: "var(--accent)" }]} reference={trend.baseline}
+        series={[{ label: metricName, color: stageColors[metric] ?? "var(--accent)" }]} reference={trend.baseline}
         points={trend.slots.map(({ day, value }) => ({ day, values: [value] }))}/> :
         <p className="analytics-empty">{en ? "No recorded values for this measure in the selected range." : "所选范围没有此指标的记录。"}</p>}
       <p className="fine">{en ? "The dashed line is the mean of recorded values in the 23 days before the recent week and appears with at least 3 readings."
