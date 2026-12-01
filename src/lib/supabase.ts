@@ -1,3 +1,4 @@
+import type { BackupData, RestoreCounts } from "./backup.ts";
 import { CLOUD_ENABLED, SUPABASE_KEY, SUPABASE_URL } from "./public-config.ts";
 import type { Change, Row } from "./model.ts";
 import type { Night, SleepData, SleepReport, SleepSyncSummary } from "./sleep.ts";
@@ -219,3 +220,9 @@ export async function sleepCredential(token: string, action: "status" | "create"
   Promise<{ expires_at: string | null; token?: string }> {
   return request("/rest/v1/rpc/daybaseline_sleep_credential", "POST", { p_action: action }, token);
 }
+
+// Backup requests use the website session. Connector tokens cannot access these RPCs.
+export const exportAccountBackup = (token: string): Promise<BackupData> =>
+  request("/rest/v1/rpc/daybaseline_backup", "POST", {}, token);
+export const restoreAccountBackup = (token: string, data: BackupData, ticket: string | null = null): Promise<RestoreCounts & { applied: boolean }> =>
+  request("/rest/v1/rpc/daybaseline_restore", "POST", { p_data: data, p_ticket: ticket }, token);
