@@ -11,6 +11,8 @@ import { DEMO_EDITION } from "../lib/public-config";
 import { trend, trendReview } from "../lib/trends";
 import { Button, CardHead, Empty, ErrorText, Field, IconButton, Modal } from "./ui";
 import { WeightPlot } from "./weight-plot";
+import type { SleepView } from "../lib/use-sleep";
+import { WeightAnalysis } from "./weight-analysis";
 import { TdeeCalibration } from "./tdee-calibration";
 
 export function WeightModal({ today, date, initial, save, close }: {
@@ -48,8 +50,8 @@ function rateText(rate: number | null, t: Translate) {
   return t`${t(rate > 0 ? "下降" : "上升")} ${number.format(Math.abs(rate))} kg/周`;
 }
 
-export function ProgressPage({ today, rows, records, profile, add, edit, remove, confirm, confirmCalibration }: {
-  today: string; rows: LogRow<"weight">[]; records: Row[]; profile: Profile; add: () => void; edit: (row: LogRow<"weight">) => void;
+export function ProgressPage({ today, rows, records, profile, sleep, add, edit, remove, confirm, confirmCalibration }: {
+  today: string; rows: LogRow<"weight">[]; records: Row[]; profile: Profile; sleep: SleepView; add: () => void; edit: (row: LogRow<"weight">) => void;
   remove: (row: LogRow<"weight">) => void; confirm: (day: string) => Promise<void>;
   confirmCalibration: (proposal: CalibrationResult) => Promise<void>;
 }) {
@@ -86,7 +88,7 @@ export function ProgressPage({ today, rows, records, profile, add, edit, remove,
           <small>{stats.recent ? t`近 7 天记录 ${stats.recent.coverage} 次` : t("等待记录")}</small></div>
         <div><span>{language === "en" ? "Recent weekly averages" : "最近两周均重变化"}</span><strong className="rate-value">{rateText(stats.rate, t)}</strong><small>{t("对比最近两个 7 天")}</small></div>
         <div><span>{t("距离")} {number.format(profile.goalWeight)} kg</span><strong>{number.format(stats.remaining)} <small>kg</small></strong>
-          <small>{stats.eta ? t`预计约 ${stats.eta}` : stats.latest && stats.remaining === 0 ? t("已达到目标体重") : t`目标日期 ${profile.goalDay}`}</small></div>
+          <small>{stats.latest && stats.remaining === 0 ? t("已达到目标体重") : t`目标日期 ${profile.goalDay}`}</small></div>
       </div>
       <WeightPlot rows={stats.sorted} today={today} days={days} large/>
       {stats.latest && <div className="chart-legend"><span>{t("实际体重")}</span><span>{t("7 日滚动平均")}</span></div>}
@@ -95,26 +97,30 @@ export function ProgressPage({ today, rows, records, profile, add, edit, remove,
       <div className="dashboard-column">
         <TdeeCalibration records={records} profile={profile} today={today} confirm={confirmCalibration}/>
         <section className="card padded">
-          <CardHead title={t("14 天趋势复盘")} icon="pulse">
+          <CardHead title={language === "en" ? "Weight loss analysis" : "智能减脂分析"} icon="pulse">
             {exampleReview && <span className="fine">{language === "en" ? "Fictional example" : "模拟示例"}</span>}
           </CardHead>
-          {!review ? <p className="muted">{t("首次录入实际体重后，开始计算第一个 14 天周期。")}</p> :
-            <>
-              {review.day ? <p>{t("上次评估")} {compactDay(review.day)} · {rateText(review.rate, t)}</p> :
-                <p className="muted">{t("正在积累第一个周期的体重记录。")}</p>}
-              {!exampleReview && reviewDirection !== 0 && <div className="review-suggestion">
-                <p>{language === "en"
-                  ? `Weight loss was ${reviewDirection < 0 ? "slower" : "faster"} than your goal across two weeks. Compare the burn calibration and recovery before changing your goal.`
-                  : `连续两周体重降幅${reviewDirection < 0 ? "低于" : "高于"}目标。调整缺口前，可先比较消耗校准与恢复情况。`}</p>
-                <a className="text-link" href="#settings">{language === "en" ? "Review deficit goal" : "查看缺口目标"}</a>
-                <Button variant="quiet" onClick={handleReview} disabled={busy}>{t("保留当前目标")}</Button>
-              </div>}
-              {review.day && (exampleReview || !reviewDirection) && <p className="fine">{exampleReview && review.rate !== null
-                ? (language === "en" ? "Compares the two weekly averages in this review period." : "比较这次复盘内相邻的两个 7 天均值。")
-                : t("需要连续两周都有可比趋势，每 7 天至少 3 次，覆盖至少 4 个日历日。")}</p>}
-              <p className="fine">{t("下次评估")} {review.next}</p>
-            </>}
-          <ErrorText>{error}</ErrorText>
+          <WeightAnalysis rows={records} profile={profile} today={today} sleep={sleep}/>
+          <details className="analytics-food-sources">
+            <summary>{t("14 天趋势复盘")}</summary>
+            {!review ? <p className="muted">{t("首次录入实际体重后，开始计算第一个 14 天周期。")}</p> :
+              <>
+                {review.day ? <p>{t("上次评估")} {compactDay(review.day)} · {rateText(review.rate, t)}</p> :
+                  <p className="muted">{t("正在积累第一个周期的体重记录。")}</p>}
+                {!exampleReview && reviewDirection !== 0 && <div className="review-suggestion">
+                  <p>{language === "en"
+                    ? `Weight loss was ${reviewDirection < 0 ? "slower" : "faster"} than your goal across two weeks. Compare the burn calibration and recovery before changing your goal.`
+                    : `连续两周体重降幅${reviewDirection < 0 ? "低于" : "高于"}目标。调整缺口前，可先比较消耗校准与恢复情况。`}</p>
+                  <a className="text-link" href="#settings">{language === "en" ? "Review deficit goal" : "查看缺口目标"}</a>
+                  <Button variant="quiet" onClick={handleReview} disabled={busy}>{t("保留当前目标")}</Button>
+                </div>}
+                {review.day && (exampleReview || !reviewDirection) && <p className="fine">{exampleReview && review.rate !== null
+                  ? (language === "en" ? "Compares the two weekly averages in this review period." : "比较这次复盘内相邻的两个 7 天均值。")
+                  : t("需要连续两周都有可比趋势，每 7 天至少 3 次，覆盖至少 4 个日历日。")}</p>}
+                <p className="fine">{t("下次评估")} {review.next}</p>
+              </>}
+            <ErrorText>{error}</ErrorText>
+          </details>
         </section>
       </div>
       <section className="card padded">
