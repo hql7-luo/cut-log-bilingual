@@ -9,7 +9,7 @@ export type CalibrationReason = "food-coverage" | "weight-coverage" | "workout-c
 const average = (values: number[]) => values.reduce((total, value) => total + value, 0) / values.length;
 
 // A Theil–Sen slope uses the median of date-separated pairs to reduce the influence of individual weigh-ins.
-function weightSlope(weights: WeighIn[], days: CalibrationWindow) {
+function weightSlope(weights: WeighIn[], days: number) {
   const measurements = weights.map(({ day, kg }) => ({ index: dayIndex(day), kg }));
   const minGap = Math.floor(days / 4);
   const slopes: number[] = [];
@@ -25,18 +25,23 @@ function weightSlope(weights: WeighIn[], days: CalibrationWindow) {
 }
 
 // Both halves need measurements, and the first and last must cover most of the window.
-function weightCoverage(weights: WeighIn[], mid: string, days: CalibrationWindow, minimum: number) {
+function weightCoverage(weights: WeighIn[], mid: string, days: number, minimum: number) {
   if (weights.length < minimum) return false;
   const earlier = weights.filter(({ day }) => day < mid).length;
   const span = dayIndex(weights[weights.length - 1].day) - dayIndex(weights[0].day);
   return earlier >= minimum / 2 && weights.length - earlier >= minimum / 2 && span >= Math.floor(days * 2 / 3);
 }
 
+// Require spread-out readings and reuse the calibration slope for longer trends.
+export function measuredWeightSlope(weights: WeighIn[], start: string, days: 14 | 30 | 90) {
+  const minimum = days === 14 ? 6 : days === 30 ? 10 : 22;
+  return weightCoverage(weights, shiftDay(start, days / 2), days, minimum) ? weightSlope(weights, days) : null;
+}
+
 // Estimate the window's average TDEE and the baseline that can receive separate workout calories.
 export function calibrateTdee(rows: Row[], profile: Profile, today: string, days: CalibrationWindow, sample = false) {
   const end = shiftDay(today, -1);
   const start = shiftDay(today, -days);
-  const mid = shiftDay(start, days / 2);
   const selected = rows.filter((row) => Boolean(row.sample) === sample);
   const calendar = calendarStats(selected, profile, start, end, today);
   const complete = calendar.days.filter(({ foodComplete }) => foodComplete);
@@ -44,7 +49,7 @@ export function calibrateTdee(rows: Row[], profile: Profile, today: string, days
   const requiredFoodDays = Math.ceil(days * 0.8);
   const requiredWeightDays = days === 14 ? 6 : 10;
   const averageIntake = complete.length ? average(complete.map(({ kcal }) => kcal!)) : null;
-  const slope = weightCoverage(weights, mid, days, requiredWeightDays) ? weightSlope(weights, days) : null;
+  const slope = measuredWeightSlope(weights, start, days);
   const weightChangeKgPerWeek = slope === null ? null : slope * 7;
   const missingTrainingDays = calendar.days.filter(({ energy }) => (energy?.unestimatedWorkouts ?? 0) > 0).length;
   const averageTraining = average(calendar.days.map(({ energy }) => energy!.loggedTraining));

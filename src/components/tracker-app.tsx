@@ -126,7 +126,7 @@ function Tracker() {
   // Use the same date selection for the overview and both record pages.
   const datePickerMode = page === "today" ? "balance" : page === "food" || page === "training" ? page : null;
   const viewedDay = recordDay ?? today;
-  const sleep = useSleep(auth, today, viewedDay, page === "today" || page === "sleep");
+  const sleep = useSleep(auth, today, page === "progress" ? today : viewedDay, page === "today" || page === "sleep" || page === "progress");
   const historicalOverview = page === "today" && viewedDay !== today;
   const pageTitle = historicalOverview ? t`${compactDay(viewedDay)} 总览` : page === "sleep" && language === "en" ? "Sleep" : t(nav.find(({ id }) => id === page)!.title);
   const selectDay = (day: string) => setRecordDay(day);
@@ -420,7 +420,7 @@ function Tracker() {
             add={addWorkout} remove={remove} deletePreset={remove} favorites={strengthFavorites} removeFavorite={remove} focus={trainingFocus}
             historyLinks={historyLinks} saveHistoryLink={saveStrengthHistoryLink} draftBadge={draftBadge}/>
         </div>}
-        {page === "progress" && <div className="dashboard-column"><ProgressPage today={today} rows={weights} records={store.rows} profile={profile} add={addWeight}
+        {page === "progress" && <div className="dashboard-column"><ProgressPage today={today} rows={weights} records={store.rows} profile={profile} sleep={sleep} add={addWeight}
           edit={editWeight} remove={remove} confirm={acknowledgeReview} confirmCalibration={saveCalibration}/>
           <ProgressAnalytics rows={store.rows} profile={profile} today={today}/>
           <BodyMetrics items={profile.bodyMeasurements} today={today} demo={DEMO_EDITION && hasSamples} save={saveBodyMeasurement}/>

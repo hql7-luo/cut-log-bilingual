@@ -1,5 +1,6 @@
 "use client";
 
+import { BackupPanel } from "./backup-panel";
 import { SleepConnection } from "./sleep-connection";
 import { useLanguage } from "./language";
 import { useState } from "react";
@@ -257,6 +258,7 @@ export function SettingsPage({ profile, latest, today, theme, setTheme, auth, st
           <button type="button" aria-pressed={theme === "light"} onClick={() => setTheme("light")}><Icon name="sun" size={16}/> {t("浅色")}</button>
         </div>
         <Button icon="download" disabled={busy} onClick={() => act(exportData)}>{t("导出 CSV")}</Button>
+        {!CLOUD_ENABLED && <BackupPanel auth={auth} store={store}/>}
         {hasSamples && <>
           <p className="fine">{t("示例仅用于体验。开始空白记录会移除示例，保留你已填写的数据。")}</p>
           <Button icon="check" disabled={busy} onClick={() => act(clearSamples)}>{t("移除示例，开始记录")}</Button>

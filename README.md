@@ -12,7 +12,8 @@ DayBaseline is a personal health and fitness analytics platform. It brings nutri
 | Nutrition | Enter meals in natural language or by hand, review portions and nutrition, and reuse saved foods. A completed food log is optional and can support 14- or 30-day calibration in a personal journal. |
 | Sleep | Browse duration, estimated stages, timing, and 7- and 30-day trends. An optional private deployment can import authorized Apple Health summaries through Muse. |
 | Training | Log a session with its duration, intensity or pace. See estimated extra burn by workout, track strength sets across lb and kg, and review personal records, volume and frequency. |
-| Progress | Review weight trends, filter history in the calendar, and export records to CSV. |
+| Progress | Review weight trends, compare the estimated loss pace with targets, and see a goal range when logging coverage supports it. |
+| Settings | Export CSV or try the JSON backup and safe restore for editable local demo records. |
 | Trends | Review logged nutrition against daily targets, sleep timing and measured recovery, weekly calorie balance beside weight, and activity duration by workout type. Optional waist and body fat readings use their recorded measurement source. |
 | Health insights | Compare the records available for 1, 7, and 30 days. Explore a sample strength rotation and see how completed workouts and recovery shape suggestions. |
 
