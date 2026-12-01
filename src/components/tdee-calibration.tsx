@@ -111,7 +111,10 @@ export function TdeeCalibration({ records, profile, today, confirm }: {
     <dl className="calibration-evidence">
       {evidence.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
     </dl>
-    <p className="fine">{copy.method}</p>
+    <details className="analytics-food-sources">
+      <summary>{en ? "How calibration works" : "校准计算口径"}</summary>
+      <p className="fine">{copy.method}</p>
+    </details>
     {result.reason && <p className="fine">{reasons[result.reason]}
       {(result.reason === "food-coverage" || result.reason === "weight-coverage") && ` ${minimum}`}</p>}
     {active && <p className="fine">{en ? `Active since ${active.fromDay}` : `${active.fromDay} 起使用`}

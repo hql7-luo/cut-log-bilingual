@@ -28,17 +28,17 @@
 .strength-record strong { display: block; color: var(--text); font-size: .875rem; overflow-wrap: anywhere; }
 
 /* Independent marks preserve the gaps between actual observations. */
-.strength-figure { min-width: 0; padding: 10px 10px 8px; border: 1px solid var(--border); border-radius: 11px; font-variant-numeric: tabular-nums; }
+.strength-figure { min-width: 0; padding: 10px 0 8px; border-top: 1px solid var(--chart-grid); font-variant-numeric: tabular-nums; }
 .strength-figure-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 3px 8px; }
 .strength-figure-head h3 { margin: 0; font-size: .9375rem; font-weight: 690; }
 .strength-figure-head small { color: var(--muted); white-space: nowrap; }
 .strength-plot-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 3px; margin-bottom: 9px; }
 .strength-plot-y, .strength-plot-track, .strength-plot-dates { position: relative; }
 .strength-plot-y { margin-block: 22px; text-align: right; font-size: .72rem; }
-.strength-plot-y span, .strength-plot-dates span { position: absolute; color: var(--muted); font-size: .72rem; line-height: 1.1; white-space: nowrap; }
+.strength-plot-y span, .strength-plot-dates span { position: absolute; color: var(--muted); font-size: var(--type-axis); line-height: 1.1; white-space: nowrap; }
 .strength-plot-y span { right: 0; transform: translateY(-50%); }
 .strength-plot-track { grid-column: 2; isolation: isolate; height: 118px; height: clamp(102px, 28cqi, 152px); margin: 22px; }
-.strength-plot-guide { position: absolute; inset-inline: 0; border-top: 1px solid var(--border); pointer-events: none; }
+.strength-plot-guide { position: absolute; inset-inline: 0; border-top: 1px solid var(--chart-grid); pointer-events: none; }
 .strength-plot-dates { grid-column: 2; min-height: 14px; margin-inline: 22px; }
 .strength-plot-dates [data-align="middle"] { transform: translateX(-50%); }
 .strength-plot-dates [data-align="end"] { transform: translateX(-100%); }
@@ -47,9 +47,9 @@
 .strength-plot-bar[data-active="true"] { background: var(--accent); z-index: 1; }
 .strength-plot-point { position: absolute; display: grid; place-items: center; width: 44px; height: 44px; transform: translate(-50%, -50%);
   padding: 0; border-radius: 50%; background: transparent; z-index: 2; }
-.strength-plot-point > span { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--panel); }
+.strength-plot-point > span { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--panel); }
 .strength-plot-point[aria-current], .strength-plot-point:focus-visible { z-index: 3; }
-.strength-plot-point[aria-current] > span { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--accent); }
+.strength-plot-point[aria-current] > span { width: 9px; height: 9px; box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--accent); }
 .strength-plot-point:focus-visible { outline-offset: -4px; }
 .strength-bar-point:not([aria-current]):not(:focus-visible) > span { visibility: hidden; }
 .strength-readout { display: grid; align-items: center; min-height: 44px; border-radius: 8px; padding: 5px 10px; background: var(--inset); text-align: center; }

@@ -184,7 +184,7 @@ export function SleepPage({ view, day, today, select, rows, profile }: {
     </section>
     <section className="card padded sleep-trend">
       <CardHead title={en ? "Sleep trends" : "睡眠趋势"} icon="chart">
-        <div className="sleep-period" role="group" aria-label={en ? "Trend range" : "趋势范围"}>
+        <div className="segments compact sleep-period" role="group" aria-label={en ? "Trend range" : "趋势范围"}>
           {([7, 30] as const).map((days) => <button key={days} type="button" aria-pressed={days === windowDays}
             onClick={() => setWindowDays(days)}>{en ? `${days} days` : `${days} 天`}</button>)}
         </div>

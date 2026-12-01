@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState, type CSSProperties } from "react";
+import { chartAxis } from "../lib/chart-axis";
 import { compactDay, dateTitle, dayIndex } from "../lib/dates";
 import { useLanguage } from "./language";
 
@@ -32,11 +33,12 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
   if (reference != null) values.push(reference);
   if (!selected || (!values.length && !duration)) return <p className="analytics-empty">{en ? "No recorded data for this view." : "这段时间暂无可用记录。"}</p>;
   const lo = Math.min(...values, ...(zero || kind !== "line" ? [0] : []));
-  const hi = Math.max(...values, ...(zero || kind !== "line" ? [0] : []));
-  const pad = Math.max((hi - lo) * .08, hi === lo ? Math.max(Math.abs(hi) * .03, 1) : 0.01);
-  const min = lo === 0 && (zero || kind !== "line") ? 0 : lo - pad;
+  const hi = Math.max(...values, ...(zero || kind !== "line" || duration ? [0] : []));
+  const pad = Math.max((hi - lo) * .05, hi === lo ? Math.max(Math.abs(hi) * .025, .5) : 0.01);
+  const axis = chartAxis(lo === 0 && (zero || kind !== "line") ? 0 : lo - pad, hi + pad,
+    unit === "kg" || unit === "%" ? .5 : 1);
   const durationTicks = duration?.ticks(hi);
-  const max = durationTicks?.at(-1) ?? hi + pad;
+  const { min, max, ticks } = durationTicks ? { min: 0, max: durationTicks.at(-1)!, ticks: durationTicks } : axis;
   const span = dayIndex(points.at(-1)!.day) - dayIndex(points[0].day);
   const x = (index: number) => calendar && span > 0
     ? 12 + (width - 24) * (dayIndex(points[index].day) - dayIndex(points[0].day)) / span
@@ -54,7 +56,6 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
   const noData = en ? "No record" : "暂无记录";
   const describe = (point: PlotPoint) => point.state ? point.details : point.values.map((value, i) =>
     `${series[i].label} ${value === null ? noData : duration ? duration.format(value) : `${fmt(value)} ${unit}`}`).join(" · ");
-  const ticks = durationTicks ?? (min < 0 && max > 0 ? [min, 0, max] : [min, (min + max) / 2, max]);
   const rawDates = points.length <= 7 ? points.map((_, i) => i) : [0, 1, 2, 3, 4].map((i) => Math.round(i * (points.length - 1) / 4));
   const dateTicks = calendar ? rawDates.filter((i, j) => j === 0 || j === rawDates.length - 1 ||
     x(i) - x(rawDates[j - 1]) > 100 && x(rawDates.at(-1)!) - x(i) > 100) : rawDates;
@@ -69,19 +70,19 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
         <span key={value} style={{ top: `${y(value) / height * 100}%` }}>{duration ? duration.format(value) : fmt(value)}</span>)}</div>
       <div className="analytics-plot">
         <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
-          {ticks.map((value) => <line className="analytics-grid-line" key={value} x1={0} x2={width} y1={y(value)} y2={y(value)}/>)}
+          {ticks.map((value) => <line className="analytics-grid-line" data-zero={value === 0} key={value} x1={0} x2={width} y1={y(value)} y2={y(value)}/>)}
           {reference != null && <line className="analytics-reference-line" x1={0} x2={width} y1={y(reference)} y2={y(reference)}/>}
           <line className="analytics-cursor-line" x1={x(index)} x2={x(index)} y1={0} y2={height}/>
           {kind !== "line" ? points.map((point, i) => {
             let offset = 0;
-            const barWidth = Math.min(32, width / points.length * .62);
+            const barWidth = Math.min(duration ? 48 : 38, width / points.length * (duration ? .68 : .62));
             return point.values.map((value, j) => {
               if (value === null || (kind === "stack" && value === 0)) return null;
               const bottom = kind === "stack" ? offset : 0;
               offset += value;
               return <rect key={`${point.day}-${j}`} x={x(i) - barWidth / 2} y={Math.min(y(bottom), y(bottom + value))}
                 width={barWidth} height={Math.max(value === 0 ? 1 : 0, Math.abs(y(bottom) - y(bottom + value)))}
-                fill={series[j].color} opacity={i === index ? 1 : .83}/>;
+                className="analytics-mark-bar" data-selected={i === index} fill={series[j].color}/>;
             });
           }) : series.map((key, j) => {
             const path = points.map((point, i) => {
@@ -93,7 +94,7 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
               <path className="analytics-series-line" d={path} stroke={key.color} strokeDasharray={key.dashed ? "4 5" : undefined}/>
               {points.map((point, i) => point.values[j] !== null && (!key.dashed && points.length <= 32 ||
                 i === index || (points[i - 1]?.values[j] == null && points[i + 1]?.values[j] == null))
-                ? <circle key={point.day} cx={x(i)} cy={y(point.values[j]!)} r={i === index ? 3.7 : 2.4} fill={key.color}/> : null)}
+                ? <circle key={point.day} className="analytics-mark-point" data-selected={i === index} cx={x(i)} cy={y(point.values[j]!)} r={i === index ? 4.5 : 2.7} fill={key.color}/> : null)}
             </g>;
           })}
         </svg>
@@ -129,7 +130,7 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
           <span key={point.day} data-state={point.state} style={{ left: `${x(i) / width * 100}%` }}>
             {compactDay(point.day)}{point.axisCaption && <small>{point.axisCaption}</small>}
           </span>)}</div> : <div className="analytics-x" aria-hidden="true">{dateTicks.map((i) =>
-          <span key={i} style={{ left: `${x(i) / width * 100}%` }}>{compactDay(points[i].day)}</span>)}</div>}
+          <span key={i} data-edge={i === dateTicks[0] || i === dateTicks.at(-1)} style={{ left: `${x(i) / width * 100}%` }}>{compactDay(points[i].day)}</span>)}</div>}
       </div>
     </div>
     <div className="analytics-plot-foot" id={id}>
