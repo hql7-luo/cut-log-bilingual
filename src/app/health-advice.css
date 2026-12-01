@@ -8,8 +8,8 @@
 .health-positive svg { align-self: start; margin-top: 3px; }
 .health-disclosure { min-width: 0; }
 .health-disclosure > summary {
-  display: flex; align-items: center; gap: 7px; min-height: 38px;
-  color: var(--accent-text); font-size: .88rem; font-weight: 680; cursor: pointer; list-style: none;
+  display: flex; align-items: center; gap: 7px;
+  color: var(--accent-text); font-size: .875rem; font-weight: 610; cursor: pointer; list-style: none;
 }
 .health-disclosure > summary::-webkit-details-marker { display: none; }
 .health-disclosure[open] > summary svg { transform: rotate(180deg); }
@@ -20,12 +20,12 @@
 .health-evidence-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16.5rem), 1fr)); align-items: start; gap: 8px; }
 .health-evidence {
   display: grid; align-content: start; gap: 8px; min-width: 0; padding: 10px;
-  border: 1px solid var(--border); border-radius: 10px; font-size: .88rem; overflow-wrap: anywhere;
+  border-inline-start: 1px solid var(--chart-grid); font-size: .875rem; overflow-wrap: anywhere;
 }
 .health-evidence h3 { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: .94rem; }
 .health-evidence h3 svg { color: var(--muted); }
 .health-evidence-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin: 0; }
-.health-evidence-metrics > div { min-width: 0; padding: 6px 7px; border-radius: 6px; background: var(--inset); }
+.health-evidence-metrics > div { min-width: 0; padding: 3px 0; }
 .health-evidence-metrics dt, .health-detail-note, .health-evidence small { color: var(--muted); font-size: .8rem; }
 .health-evidence-metrics dd { margin: 0; font-weight: 680; font-variant-numeric: tabular-nums; }
 .health-evidence small, .health-evidence-line { display: block; font-weight: 450; }
