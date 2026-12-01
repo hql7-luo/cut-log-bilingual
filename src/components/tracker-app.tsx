@@ -294,7 +294,7 @@ function Tracker() {
   // Take a snapshot of the day's targets only after the user confirms their log.
   async function markFoodComplete(day: string, complete: boolean) {
     const stats = day === viewedDay ? dayStats : calendarStats(store.rows, profile, day, day, today).days[0];
-    if (complete && (stats.kcal === null || stats.uncomputedFood > 0 || stats.foodMarked)) return;
+    if (complete && (stats.kcal === null || stats.uncomputedFood > 0 || stats.foodMarked)) return false;
     const previous = recordsOf(store.rows, "food_day").find(({ id }) => id === day);
     const dayFoods = foods.filter(({ payload }) => payload.day === day);
     const target = stats.nutritionTarget && Object.values(stats.nutritionTarget).every((value) => value <= 8000)
@@ -306,7 +306,11 @@ function Tracker() {
       const message = complete ? (language === "en" ? "Day marked complete." : "已确认全天饮食记全。")
         : (language === "en" ? "Day reopened." : "已取消记全。");
       notify(message, [previous ?? { kind: "food_day", id: day, payload: null }]);
-    } catch (error) { notify((error as Error).message); }
+      return true;
+    } catch (error) {
+      notify((error as Error).message);
+      return false;
+    }
   }
 
   // Confirm the displayed estimate against the latest records before saving a new baseline.
@@ -402,7 +406,7 @@ function Tracker() {
         {page === "sleep" && <SleepPage view={sleep} rows={store.rows} profile={profile} day={viewedDay} today={today} select={selectDay}/>}
         {page === "today" && <Dashboard today={today} profile={profile} dayStats={dayStats}
           records={store.rows} foods={foods} workouts={workouts} weights={weights}
-          accountScope={session?.user.id ?? "guest"} confirmYesterday={(day) => markFoodComplete(day, true)}
+          accountScope={session?.user.id ?? "guest"} confirmYesterday={(day) => markFoodComplete(day, true)} openDay={selectDay}
           overviewHealth={<SleepOverview view={sleep} rows={store.rows} profile={profile} day={viewedDay} today={today}
             saveTrainingCycle={saveTrainingCycle}/>}
           onFoodComplete={(complete) => markFoodComplete(viewedDay, complete)}
