@@ -300,7 +300,11 @@ export function TrainingRecommendation({ steps, rows, profile, nights, day, toda
             ? copy("近期辅助训练负荷较高，今天可减少组数或降低强度。", "Recent accessory work was demanding. Consider fewer sets or lower intensity today.")
             : recovery && streak >= 2
               ? copy("近期连续进行了主要力量训练，今天可以减少训练量。", "After consecutive main strength days, consider easing your training load.")
-              : result.advice === "light" ? copy("可减少组数或负荷。", "Reduce sets or load.") : "";
+              : result.advice === "light" ? copy("可减少组数或负荷。", "Reduce sets or load.")
+                : (result.advice === "conditional" || result.advice === "strength") &&
+                  (result.reasons.includes("resting-heart-rate") || result.reasons.includes("hrv"))
+                  ? copy("有一项恢复指标偏离近期基线，建议热身后再决定强度。", "One recovery metric differs from your recent baseline. Warm up before deciding how hard to train.")
+                  : "";
   const checkInAvailable = !!onSave && !DEMO_EDITION && !demoSleep;
 
   return <section className="cycle-recommendation">
