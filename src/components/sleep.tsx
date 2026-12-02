@@ -1,5 +1,6 @@
 "use client";
 
+import type { StepIndex } from "../lib/steps";
 import { useState } from "react";
 import { dateTitle, isDay, shiftDay } from "../lib/dates";
 import { sleepClock, sleepDuration, sleepStamp, sleepSyncFreshness, sleepTrend, type Night } from "../lib/sleep";
@@ -81,8 +82,8 @@ function SleepEmpty({ status }: Pick<SleepView, "status">) {
       (en ? "No synced sleep for this date yet." : "这一天暂无已同步睡眠。")}</p>;
 }
 
-export function SleepOverview({ view, day, today, rows, profile, saveTrainingCycle }: {
-  view: SleepView; day: string; today: string; rows: Row[]; profile: Profile; saveTrainingCycle?: SaveTrainingCycle;
+export function SleepOverview({ view, day, today, rows, profile, steps, saveTrainingCycle }: {
+  view: SleepView; day: string; today: string; rows: Row[]; profile: Profile; steps: StepIndex; saveTrainingCycle?: SaveTrainingCycle;
 }) {
   const { language } = useLanguage();
   const en = language === "en";
@@ -102,7 +103,7 @@ export function SleepOverview({ view, day, today, rows, profile, saveTrainingCyc
         {view.status === "demo" && <p className="sleep-caption">{en ? "Sample data" : "模拟数据"}</p>}
       </div>}
     </section>
-    <HealthAdvice view={view} rows={rows} profile={profile} day={day} today={today} training saveTrainingCycle={saveTrainingCycle}/>
+    <HealthAdvice steps={steps} view={view} rows={rows} profile={profile} day={day} today={today} training saveTrainingCycle={saveTrainingCycle}/>
   </div>;
 }
 
@@ -141,8 +142,8 @@ function SleepSyncStatus({ sync, today }: { sync: NonNullable<SleepView["sync"]>
   </section>;
 }
 
-export function SleepPage({ view, day, today, select, rows, profile }: {
-  view: SleepView; day: string; today: string; select: (value: string) => void; rows: Row[]; profile: Profile;
+export function SleepPage({ view, day, today, select, rows, profile, steps }: {
+  view: SleepView; day: string; today: string; select: (value: string) => void; rows: Row[]; profile: Profile; steps: StepIndex;
 }) {
   const { language } = useLanguage();
   const en = language === "en";
@@ -199,7 +200,7 @@ export function SleepPage({ view, day, today, select, rows, profile }: {
       <p className="sleep-caption" role={readFailed ? "status" : undefined}>{chartNote}</p>
     </section>
     <SleepAnalytics nights={view.nights} day={day}/>
-    <HealthAdvice view={view} rows={rows} profile={profile} day={day} today={today} showMuse={false}/>
+    <HealthAdvice steps={steps} view={view} rows={rows} profile={profile} day={day} today={today} showMuse={false}/>
     {view.sync && <SleepSyncStatus sync={view.sync} today={today}/>}
     {daily && <section className="card padded sleep-report">
       <CardHead title={en ? "Muse nightly analysis" : "Muse 当晚分析"} icon="sparkle"/>

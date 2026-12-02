@@ -1,5 +1,6 @@
 "use client";
 
+import type { StepIndex } from "../lib/steps";
 import { useMemo, useState } from "react";
 import { nutritionSummary, nutritionTrend } from "../lib/analytics";
 import type { Nutrition, Profile, Row } from "../lib/model";
@@ -8,12 +9,12 @@ import { AnalyticsPlot, AnalyticsSelect } from "./analytics-plot";
 import { useLanguage } from "./language";
 import { CardHead } from "./ui";
 
-export function NutritionAnalytics({ records, profile, day, today }: { records: Row[]; profile: Profile; day: string; today: string }) {
+export function NutritionAnalytics({ records, profile, day, today, steps }: { records: Row[]; profile: Profile; day: string; today: string; steps: StepIndex }) {
   const { language, t } = useLanguage();
   const en = language === "en";
   const [range, setRange] = useState<7 | 30 | 90>(30);
   const [metric, setMetric] = useState<keyof Nutrition>("kcal");
-  const { days, foods } = useMemo(() => nutritionTrend(records, profile, day, today, range), [records, profile, day, today, range]);
+  const { days, foods } = useMemo(() => nutritionTrend(records, profile, day, today, range, steps), [records, profile, day, today, range, steps]);
   const stats = nutritionSummary(days, metric, today);
   const unit = metric === "kcal" ? "kcal" : "g";
   const hasFood = stats.recorded > 0;

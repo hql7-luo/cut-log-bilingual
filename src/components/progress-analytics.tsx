@@ -1,5 +1,6 @@
 "use client";
 
+import type { StepIndex } from "../lib/steps";
 import { useMemo, useState } from "react";
 import { compactDay, shiftDay } from "../lib/dates";
 import { makeId, type BodyMeasurement, type Profile, type Row } from "../lib/model";
@@ -9,12 +10,12 @@ import { AnalyticsPlot, AnalyticsSelect } from "./analytics-plot";
 import { useLanguage } from "./language";
 import { Button, CardHead, ErrorText, Field, Modal } from "./ui";
 
-export function ProgressAnalytics({ rows, profile, today }: { rows: Row[]; profile: Profile; today: string }) {
+export function ProgressAnalytics({ rows, profile, today, steps }: { rows: Row[]; profile: Profile; today: string; steps: StepIndex }) {
   const { language } = useLanguage();
   const en = language === "en";
   const [range, setRange] = useState<ProgressRange>(90);
   const [selected, setSelected] = useState<string>();
-  const data = useMemo(() => weeklyProgress(rows, profile, today, range), [rows, profile, today, range]);
+  const data = useMemo(() => weeklyProgress(rows, profile, today, range, steps), [rows, profile, today, range, steps]);
   const deficitLabel = en ? "Estimated daily deficit" : "日均估算缺口";
   const weightLabel = en ? "Average weight" : "周平均体重";
   const points = data.weeks.map((week) => ({

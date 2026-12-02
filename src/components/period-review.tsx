@@ -7,22 +7,22 @@ import type { Profile, Row } from "../lib/model";
 import { number, whole } from "../lib/nutrition";
 import { monthlyReview, recoveryReview, reviewNutrients, type ReviewRange } from "../lib/period-review";
 import { sleepDuration } from "../lib/sleep";
-import { stepHistory, type StepDay } from "../lib/steps";
-import { useHealthNights, useStepHistory } from "../lib/use-sleep";
+import { stepHistory, type StepIndex } from "../lib/steps";
+import { useHealthNights, type StepHistoryView } from "../lib/use-sleep";
 import { formatWorkoutDuration } from "../lib/workout-analytics";
 import { useLanguage } from "./language";
 
 type ReviewProps = { rows: Row[]; profile: Profile; today: string; examples: boolean; auth: Parameters<typeof useHealthNights>[0] };
 
-export function RecoveryReview({ rows, profile, today, auth, examples }: ReviewProps) {
+export function RecoveryReview({ rows, profile, today, auth, examples, steps }: ReviewProps & { steps: StepIndex }) {
   const { language } = useLanguage();
   const en = language === "en";
   const [expanded, setExpanded] = useState(false);
   const [range, setRange] = useState<ReviewRange>(30);
   const from = range === "all" ? null : shiftDay(today, 1 - range);
   const { nights, status } = useHealthNights(auth, today, from, today, expanded, examples);
-  const report = useMemo(() => expanded ? recoveryReview(rows, profile, nights, today, range) : null,
-    [expanded, rows, profile, nights, today, range]);
+  const report = useMemo(() => expanded ? recoveryReview(rows, profile, nights, today, range, steps) : null,
+    [expanded, rows, profile, nights, today, range, steps]);
   const unavailable = status === "loading" ? (en ? "Reading sleep and recovery records…" : "正在读取睡眠和恢复记录…")
     : status === "error" ? (en ? "Sleep and recovery records are unavailable." : "暂无法读取睡眠和恢复记录。")
     : (en ? "Sign in to include synced sleep and recovery." : "登录后可纳入同步的睡眠和恢复记录。");
@@ -60,7 +60,7 @@ export function RecoveryReview({ rows, profile, today, auth, examples }: ReviewP
   </details>;
 }
 
-export function MonthlyReview({ rows, profile, today, auth, examples, demoSteps }: ReviewProps & { demoSteps?: StepDay[] }) {
+export function MonthlyReview({ rows, profile, today, auth, examples, stepHistory: steps }: ReviewProps & { stepHistory: StepHistoryView }) {
   const { language, t } = useLanguage();
   const en = language === "en";
   const [expanded, setExpanded] = useState(false);
@@ -70,11 +70,11 @@ export function MonthlyReview({ rows, profile, today, auth, examples, demoSteps 
   const previous = shiftMonth(month, -1);
   const { end } = calendarPeriod(month, "month", language);
   const { nights, status } = useHealthNights(auth, today, previous, end > today ? today : end, expanded, examples);
-  const steps = useStepHistory(auth, previous, end > today ? today : end, expanded, demoSteps);
+  const stepIndex = steps.byDay;
   const report = useMemo(() => expanded ? {
-    current: monthlyReview(rows, profile, nights, month, today),
-    prior: monthlyReview(rows, profile, nights, previous, today),
-  } : null, [expanded, rows, profile, nights, month, previous, today]);
+    current: monthlyReview(rows, profile, nights, month, today, stepIndex),
+    prior: monthlyReview(rows, profile, nights, previous, today, stepIndex),
+  } : null, [expanded, rows, profile, nights, month, previous, today, stepIndex]);
   const current = report?.current;
   const prior = report?.prior;
   const show = (n: number | null, suffix = "", round = false) => n === null ? "—" : `${(round ? whole : number).format(n)}${suffix}`;

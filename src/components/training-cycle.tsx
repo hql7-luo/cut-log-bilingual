@@ -1,5 +1,6 @@
 "use client";
 
+import type { StepIndex } from "../lib/steps";
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { MUSCLES, MUSCLE_LABELS, type Profile, type Row } from "../lib/model";
 import { DEMO_EDITION } from "../lib/public-config";
@@ -266,14 +267,14 @@ function RecommendationEvidence({ result }: { result: TrainingAdvice }) {
 }
 
 // Keep the recommendation inside the existing Health advice card.
-export function TrainingRecommendation({ rows, profile, nights, day, today, demoSleep, sleepCurrent, onSave }: {
+export function TrainingRecommendation({ steps, rows, profile, nights, day, today, demoSleep, sleepCurrent, onSave }: { steps: StepIndex;
   rows: Row[]; profile: Profile; nights: Night[]; day: string; today: string; demoSleep?: boolean; sleepCurrent?: boolean; onSave?: SaveTrainingCycle;
 }) {
   const { copy, label, muscles } = useCycleLabels();
   const checkInId = useId();
   const [editing, setEditing] = useState(false);
-  const result = useMemo(() => recommendTraining({ rows, profile, nights, day, today, demoSleep, sleepCurrent }),
-    [rows, profile, nights, day, today, demoSleep, sleepCurrent]);
+  const result = useMemo(() => recommendTraining({ steps, rows, profile, nights, day, today, demoSleep, sleepCurrent }),
+    [steps, rows, profile, nights, day, today, demoSleep, sleepCurrent]);
   const next = label(result.cycle.next, result.cycle.extraLabel);
   const extraMuscles = muscles(result.target);
   const nextLabel = result.cycle.next === "extra" ? copy(`${next}（${extraMuscles}）`, `${next} (${extraMuscles})`) : next;

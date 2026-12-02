@@ -1,5 +1,6 @@
 "use client";
 
+import type { StepIndex } from "../lib/steps";
 import { TrainingRecommendation, type SaveTrainingCycle } from "./training-cycle";
 
 import { useMemo, useState, type ReactNode } from "react";
@@ -247,15 +248,15 @@ function SleepEvidence({ summary, status, en }: { summary: HealthSummary; status
   </section>;
 }
 
-export function HealthAdvice({ view, rows, profile, day, today, showMuse = true, training = false, saveTrainingCycle }: {
-  view: SleepView; rows: Row[]; profile: Profile; day: string; today: string; showMuse?: boolean;
+export function HealthAdvice({ view, rows, profile, day, today, showMuse = true, steps, training = false, saveTrainingCycle }: {
+  view: SleepView; rows: Row[]; profile: Profile; day: string; today: string; steps: StepIndex; showMuse?: boolean;
   training?: boolean; saveTrainingCycle?: SaveTrainingCycle;
 }) {
   const { language, t } = useLanguage();
   const en = language === "en";
   const [selection, setSelection] = useState<{ window: HealthWindow; day: string } | null>(null);
-  const summaries = useMemo(() => HEALTH_WINDOWS.map((window) => healthSummary({ rows, profile, nights: view.nights, day, today, window,
-    demoSleep: view.status === "demo", sleepCurrent: view.status === "ready" || view.status === "demo" })), [rows, profile, view.nights, view.status, day, today]);
+  const summaries = useMemo(() => HEALTH_WINDOWS.map((window) => healthSummary({ rows, profile, nights: view.nights, day, today, window, steps,
+    demoSleep: view.status === "demo", sleepCurrent: view.status === "ready" || view.status === "demo" })), [rows, profile, view.nights, view.status, day, today, steps]);
   const focus = focusHealth(summaries[0], summaries[1], summaries[2]);
   const summary = (selection?.day === day ? summaries.find(({ window }) => window === selection.window) : undefined) ?? focus;
   const window = summary.window;
@@ -271,7 +272,7 @@ export function HealthAdvice({ view, rows, profile, day, today, showMuse = true,
       {positive && <p className="health-positive"><Icon name="check" size={16}/>{positive}</p>}
     </div>
     {summary.example && <p className="health-detail-note">{en ? "Based on sample data" : "以上基于示例记录"}</p>}
-    {training && <TrainingRecommendation rows={rows} profile={profile} nights={view.nights} day={day} today={today}
+    {training && <TrainingRecommendation steps={steps} rows={rows} profile={profile} nights={view.nights} day={day} today={today}
       demoSleep={view.status === "demo"} sleepCurrent={view.status === "ready" || view.status === "demo"} onSave={saveTrainingCycle}/>}
     <details className="health-disclosure">
       <summary><Icon name="down" size={16}/>{en ? "Review the evidence" : "查看记录依据"}</summary>

@@ -1,5 +1,6 @@
 "use client";
 
+import type { StepIndex } from "../lib/steps";
 import { useMemo } from "react";
 import { number } from "../lib/nutrition";
 import { analyzeWeight } from "../lib/weight-analysis";
@@ -25,11 +26,11 @@ const suggestions: Record<string, [string, string]> = {
   "review-recovery": ["均重下降偏快且可比训练回落，先复核当前缺口和恢复情况。", "Weight fell faster than planned and comparable working sets declined. Review the current deficit and recovery."],
 };
 
-export function WeightAnalysis({ rows, profile, today, sleep }: { rows: Row[]; profile: Profile; today: string; sleep: SleepView }) {
+export function WeightAnalysis({ rows, profile, today, sleep, steps }: { rows: Row[]; profile: Profile; today: string; sleep: SleepView; steps: StepIndex }) {
   const { language } = useLanguage();
   const en = language === "en";
   const result = useMemo(() => analyzeWeight(rows, profile, today, sleep.nights, sleep.status === "demo",
-    sleep.status === "ready" || sleep.status === "demo"), [rows, profile, today, sleep.nights, sleep.status]);
+    sleep.status === "ready" || sleep.status === "demo", steps), [rows, profile, today, sleep.nights, sleep.status, steps]);
   const pace = (value: number | null) => value === null ? "—" : `${value < 0 ? "+" : value > 0 ? "−" : ""}${number.format(Math.abs(value))} kg/${en ? "wk" : "周"}`;
   const delta = result.deadline;
   const goalTiming = delta && (delta.minDays > 0 ? (en ? `${delta.minDays}–${delta.maxDays} days late` : `比目标晚 ${delta.minDays}–${delta.maxDays} 天`)

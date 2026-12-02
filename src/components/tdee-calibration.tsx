@@ -1,5 +1,6 @@
 "use client";
 
+import type { StepIndex } from "../lib/steps";
 import { useMemo, useState } from "react";
 import { calibrateTdee, type CalibrationResult } from "../lib/calibration";
 import { calendarStats } from "../lib/calendar";
@@ -49,8 +50,8 @@ function range(value: ReturnType<typeof suggestedIntake>) {
   return value.min === value.max ? kcal(value.min) : `${whole.format(value.min)}–${whole.format(value.max)} kcal`;
 }
 
-export function TdeeCalibration({ records, profile, today, confirm }: {
-  records: Row[]; profile: Profile; today: string; confirm: (proposal: CalibrationResult) => Promise<void>;
+export function TdeeCalibration({ records, profile, today, confirm, steps }: {
+  records: Row[]; profile: Profile; today: string; steps: StepIndex; confirm: (proposal: CalibrationResult) => Promise<void>;
 }) {
   const { language, t } = useLanguage();
   const en = language === "en";
@@ -62,16 +63,21 @@ export function TdeeCalibration({ records, profile, today, confirm }: {
   const example = DEMO_EDITION && records.some(({ sample }) => sample)
     && !records.some(({ sample, kind, payload }) => !sample && payload !== null && ["food", "weight", "workout"].includes(kind));
   const exampleRows = useMemo(() => example ? sampleCalibrationRows(today) : null, [example, today]);
-  const result = useMemo(() => calibrateTdee(exampleRows ?? records, profile, today, days, example),
-    [exampleRows, records, profile, today, days, example]);
+  const result = useMemo(() => calibrateTdee(exampleRows ?? records, profile, today, days, example, steps),
+    [exampleRows, records, profile, today, days, example, steps]);
   const active = activeCalibration(profile, today);
   const alreadyApplied = active?.fromDay === today && active.days === days &&
-    active.tdee === result.suggestion?.tdee && active.baseline === result.suggestion?.baseline;
+    active.tdee === result.suggestion?.tdee && active.baseline === result.suggestion?.baseline &&
+    active.walkingAdjustment === result.suggestion?.walkingAdjustment;
 
   // Show how the proposed baseline changes today's estimate before the user saves it.
   const candidate = pending?.suggestion;
-  const current = candidate ? calendarStats(records, profile, today, today, today).days[0] : null;
-  const newIntake = candidate && current?.energy ? suggestedIntake(profile, candidate.baseline + current.energy.training) : null;
+  const current = candidate ? calendarStats(records, profile, today, today, today, undefined, steps).days[0] : null;
+  const candidateProfile = pending && candidate ? { ...profile, energyCalibrations: [
+    ...(profile.energyCalibrations ?? []), { ...candidate, fromDay: today, days: pending.days },
+  ] } : null;
+  const newIntake = candidateProfile
+    ? calendarStats(records, candidateProfile, today, today, today, undefined, steps).days[0].intakeRange : null;
   const evidence = [
     { label: copy.complete, value: `${result.completeFoodDays}/${days}` },
     { label: copy.weighIns, value: `${result.weightDays}/${days}` },
@@ -114,6 +120,11 @@ export function TdeeCalibration({ records, profile, today, confirm }: {
     <details className="analytics-food-sources">
       <summary>{en ? "How calibration works" : "校准计算口径"}</summary>
       <p className="fine">{copy.method}</p>
+      <p className="fine">{en ? `Full step records: ${result.completeStepDays}/${days} days. ` : `全天步数覆盖 ${result.completeStepDays}/${days} 天。`}
+        {result.walkingAdjustment === undefined
+          ? (en ? "With incomplete step coverage, walking stays in the measured baseline." : "步数覆盖不足时，步行保留在校准的基础消耗中。")
+          : (en ? `The baseline excludes ${kcal(result.walkingAdjustment)} per day of separately estimated walking.`
+            : `基础消耗扣除可单独估算的日均步行消耗 ${kcal(result.walkingAdjustment)}。`)}</p>
     </details>
     {result.reason && <p className="fine">{reasons[result.reason]}
       {(result.reason === "food-coverage" || result.reason === "weight-coverage") && ` ${minimum}`}</p>}
