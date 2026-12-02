@@ -434,16 +434,16 @@ function Tracker() {
           <TrainingPage today={today} day={viewedDay} selectDay={selectDay} rows={workouts} presets={workoutPresets} edit={editWorkout}
             add={addWorkout} remove={remove} deletePreset={remove} favorites={strengthFavorites} removeFavorite={remove} focus={trainingFocus}
             historyLinks={historyLinks} saveHistoryLink={saveStrengthHistoryLink} draftBadge={draftBadge}/>
-          <StepsPanel today={today} auth={auth} examples={useExampleHistory}/>
+          <StepsPanel today={today} auth={auth} demoSteps={store.demoSteps}/>
           <RecoveryReview rows={store.rows} profile={profile} today={today} auth={auth} examples={useExampleHistory}/>
         </div>}
         {page === "progress" && <div className="dashboard-column"><ProgressPage today={today} rows={weights} records={store.rows} profile={profile} sleep={sleep} add={addWeight}
           edit={editWeight} remove={remove} confirm={acknowledgeReview} confirmCalibration={saveCalibration}/>
           <ProgressAnalytics rows={store.rows} profile={profile} today={today}/>
-          <MonthlyReview rows={store.rows} profile={profile} today={today} auth={auth} examples={useExampleHistory}/>
+          <MonthlyReview rows={store.rows} profile={profile} today={today} auth={auth} examples={useExampleHistory} demoSteps={store.demoSteps}/>
           <BodyMetrics items={profile.bodyMeasurements} today={today} demo={DEMO_EDITION && hasSamples} save={saveBodyMeasurement}/>
         </div>}
-        {page === "calendar" && <CalendarPage rows={store.rows} profile={profile} today={today} now={now} auth={auth} examples={useExampleHistory} addFood={addFoodOnDate}
+        {page === "calendar" && <CalendarPage rows={store.rows} profile={profile} today={today} now={now} auth={auth} examples={useExampleHistory} demoSteps={store.demoSteps} addFood={addFoodOnDate}
           jump={(destination, day) => {
             calendarJump.current = { page: destination, day };
             if (destination === "progress") {

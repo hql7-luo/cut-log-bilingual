@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { BACKUP_KINDS, MAX_BACKUP_BYTES, backupDates, createBackup, demoBackupData, parseBackup, planLocalRestore,
   type Backup, type RestoreCounts } from "../lib/backup";
-import { rowKey } from "../lib/model";
 import { DEMO_EDITION } from "../lib/public-config";
 import { exportAccountBackup, readSession, restoreAccountBackup } from "../lib/supabase";
 import type { useCloudAuth, useTracker } from "../lib/use-tracker";
@@ -72,7 +71,7 @@ export function BackupPanel({ auth, store, refreshSleep }: { auth: ReturnType<ty
   }
 
   async function download() {
-    const data = DEMO_EDITION ? demoBackupData(store.rows) : await exportAccountBackup(await access());
+    const data = DEMO_EDITION ? demoBackupData(store.rows, store.demoSteps) : await exportAccountBackup(await access());
     if (!DEMO_EDITION) checkAccount();
     const backup = createBackup(scope, data);
     saveDownload(backup);
@@ -90,7 +89,7 @@ export function BackupPanel({ auth, store, refreshSleep }: { auth: ReturnType<ty
     }
     const raw = JSON.parse(await file.text());
     const backup = parseBackup(raw, scope);
-    const counts = DEMO_EDITION ? planLocalRestore(backup.data, store.snapshot.rows) : await restoreAccountBackup(await access(), backup.data);
+    const counts = DEMO_EDITION ? planLocalRestore(backup.data, store.snapshot.rows, store.demoSteps) : await restoreAccountBackup(await access(), backup.data);
     if (!DEMO_EDITION) checkAccount();
     setPreview({ backup, version: raw.version, counts });
   }
@@ -98,14 +97,9 @@ export function BackupPanel({ auth, store, refreshSleep }: { auth: ReturnType<ty
   async function restore() {
     if (!preview) return;
     if (DEMO_EDITION) {
-      let changed: RestoreCounts | null = null;
-      await store.save((rows) => {
-        const plan = planLocalRestore(preview.backup.data, Object.fromEntries(rows.map((row) => [rowKey(row), row])));
-        changed = plan.ticket === preview.counts.ticket ? null : plan;
-        return changed ? [] : plan.additions;
-      });
-      if (changed) {
-        setPreview({ ...preview, counts: changed });
+      const restored = await store.restoreDemo(preview.backup.data, preview.counts.ticket);
+      if (!restored.applied) {
+        setPreview({ ...preview, counts: restored });
         setNotice(label("记录有变化，请重新确认预览。", "Records changed. Review the updated preview."));
         return;
       }
@@ -166,6 +160,7 @@ export function BackupPanel({ auth, store, refreshSleep }: { auth: ReturnType<ty
             return Array.isArray(entries) && entries.length ? [<li key={key}>{label(zh, en)} · {entries.length}</li>] : [];
           })}
           {preview.backup.data.nights.length > 0 && <li>{label("睡眠", "Sleep nights")} · {preview.backup.data.nights.length}</li>}
+          {preview.backup.data.steps.length > 0 && <li>{label("步数", "Step totals")} · {preview.backup.data.steps.length}</li>}
           {preview.backup.data.reports.length > 0 && <li>{label("健康报告", "Health reports")} · {preview.backup.data.reports.length}</li>}
         </ul>
         <p>{label("新增", "New")} {preview.counts.add} · {label("重复", "Duplicates")} {preview.counts.duplicate} · {label("冲突", "Conflicts")} {preview.counts.conflict}</p>

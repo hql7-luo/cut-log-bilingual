@@ -2,12 +2,13 @@
 
 import { useMemo, useState } from "react";
 import { shiftMonth, calendarPeriod } from "../lib/calendar";
-import { isDay, shiftDay } from "../lib/dates";
+import { dayIndex, isDay, shiftDay } from "../lib/dates";
 import type { Profile, Row } from "../lib/model";
 import { number, whole } from "../lib/nutrition";
 import { monthlyReview, recoveryReview, reviewNutrients, type ReviewRange } from "../lib/period-review";
 import { sleepDuration } from "../lib/sleep";
-import { useHealthNights } from "../lib/use-sleep";
+import { stepHistory, type StepDay } from "../lib/steps";
+import { useHealthNights, useStepHistory } from "../lib/use-sleep";
 import { formatWorkoutDuration } from "../lib/workout-analytics";
 import { useLanguage } from "./language";
 
@@ -59,7 +60,7 @@ export function RecoveryReview({ rows, profile, today, auth, examples }: ReviewP
   </details>;
 }
 
-export function MonthlyReview({ rows, profile, today, auth, examples }: ReviewProps) {
+export function MonthlyReview({ rows, profile, today, auth, examples, demoSteps }: ReviewProps & { demoSteps?: StepDay[] }) {
   const { language, t } = useLanguage();
   const en = language === "en";
   const [expanded, setExpanded] = useState(false);
@@ -69,6 +70,7 @@ export function MonthlyReview({ rows, profile, today, auth, examples }: ReviewPr
   const previous = shiftMonth(month, -1);
   const { end } = calendarPeriod(month, "month", language);
   const { nights, status } = useHealthNights(auth, today, previous, end > today ? today : end, expanded, examples);
+  const steps = useStepHistory(auth, previous, end > today ? today : end, expanded, demoSteps);
   const report = useMemo(() => expanded ? {
     current: monthlyReview(rows, profile, nights, month, today),
     prior: monthlyReview(rows, profile, nights, previous, today),
@@ -122,6 +124,14 @@ export function MonthlyReview({ rows, profile, today, auth, examples }: ReviewPr
                   {en ? `${count} logs` : `${count} 项记录`}{timed < count && ` · ${timed}/${count}`}</small></td>; })}</tr>)}
             <tr><th scope="row">{en ? "Strength up / steady / down" : "可比较力量表现升 / 稳 / 降"}</th>{[current, prior].map((entry) => <td key={entry.from}>
               {entry.strength.up + entry.strength.steady + entry.strength.down ? `${entry.strength.up} / ${entry.strength.steady} / ${entry.strength.down}` : "—"}</td>)}</tr>
+            <tr><th scope="row">{en ? "Average daily steps" : "平均每日步数"}<small>{en ? "Full days only" : "仅计算全天记录"}</small></th>
+              {[current, prior].map((entry) => {
+                if (steps.status !== "ready") return <td key={entry.from}>{steps.status === "loading" ? "…" : "—"}</td>;
+                const history = stepHistory(steps.rows, entry.end, dayIndex(entry.end) - dayIndex(entry.from) + 1);
+                return <td key={entry.from}>{show(history.average, en ? " steps" : " 步", true)}
+                  <small>{en ? `${history.recorded}/${entry.elapsed} recorded · ${history.complete} full` :
+                    `已记 ${history.recorded}/${entry.elapsed} 天 · 全天 ${history.complete} 天`}</small></td>;
+              })}</tr>
             <tr><th scope="row">{en ? "Average sleep" : "平均睡眠"}</th>{[current, prior].map((entry) => <td key={entry.from}>{minutes(entry.sleepMinutes)}<small>{entry.sleepDays}/{entry.elapsed}</small></td>)}</tr>
             <tr><th scope="row">{en ? "Typical bedtime / wake time" : "典型入睡 / 起床时间"}</th>{[current, prior].map((entry) => <td key={entry.from}>
               {entry.bedtime && entry.wake ? `${entry.bedtime.typical} / ${entry.wake.typical}` : "—"}</td>)}</tr>

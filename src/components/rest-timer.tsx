@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "./language";
 
 const presets = [60, 90, 120, 180] as const;
@@ -13,6 +13,9 @@ export function RestTimer() {
   const [custom, setCustom] = useState("75");
   const [endsAt, setEndsAt] = useState<number | null>(null);
   const [clock, setClock] = useState(0);
+  const [sound, setSound] = useState(false);
+  const audio = useRef<AudioContext | null>(null);
+  const lastPlayed = useRef<number | null>(null);
   const seconds = duration === "custom" ? Number(custom) : duration;
   const valid = Number.isInteger(seconds) && seconds >= 5 && seconds <= 900;
   const left = endsAt === null ? null : Math.max(0, Math.ceil((endsAt - clock) / 1000));
@@ -25,9 +28,36 @@ export function RestTimer() {
     return () => { window.clearInterval(id); document.removeEventListener("visibilitychange", update); };
   }, [running]);
 
+  // Audio is armed by the user's click so mobile browsers can play it when the timer ends.
+  function prepareSound() {
+    try {
+      audio.current ??= new AudioContext();
+      if (audio.current.state === "suspended") void audio.current.resume().catch(() => undefined);
+    } catch { /* The visual completion still works when audio is unavailable. */ }
+  }
+
+  useEffect(() => {
+    const context = audio.current;
+    if (!sound || left !== 0 || endsAt === null || lastPlayed.current === endsAt || context?.state !== "running") return;
+    lastPlayed.current = endsAt;
+    const tone = context.createOscillator();
+    const volume = context.createGain();
+    const now = context.currentTime;
+    tone.frequency.value = 740;
+    volume.gain.setValueAtTime(0, now);
+    volume.gain.linearRampToValueAtTime(.18, now + .02);
+    volume.gain.exponentialRampToValueAtTime(.001, now + .26);
+    tone.connect(volume).connect(context.destination);
+    tone.start(now);
+    tone.stop(now + .27);
+  }, [endsAt, left, sound]);
+
+  useEffect(() => () => { if (audio.current) void audio.current.close().catch(() => undefined); }, []);
+
   // Keep timer state local so it never changes or replaces a saved workout draft.
   function start() {
     if (!valid) return;
+    if (sound) prepareSound();
     const now = Date.now();
     setClock(now);
     setEndsAt(now + seconds * 1000);
@@ -48,6 +78,12 @@ export function RestTimer() {
         <button type="button" className="button" onClick={start} disabled={!valid}>{running ? (en ? "Restart" : "重新计时") : (en ? "Start timer" : "开始计时")}</button>
         {running && <button type="button" className="text-link" onClick={() => setEndsAt(null)}>{en ? "Cancel timer" : "取消计时"}</button>}
       </div>
+      <label className="checkbox"><input type="checkbox" checked={sound} onChange={(event) => {
+        const enabled = event.currentTarget.checked;
+        if (enabled && running) prepareSound();
+        if (enabled && left === 0) lastPlayed.current = endsAt;
+        setSound(enabled);
+      }}/>{en ? "Play a sound when the timer ends" : "结束时播放提示音"}</label>
       <span role="status" className="fine">{left === 0 ? (en ? "Rest time complete." : "休息时间结束。") : ""}</span>
     </div>
   </details>;
