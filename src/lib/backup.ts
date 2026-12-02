@@ -1,9 +1,9 @@
 import { isDay, todayLA } from "./dates.ts";
 import type { StepDay } from "./steps.ts";
-import { MEALS, WORKOUT_KINDS, rowKey, type Change, type Row } from "./model.ts";
+import { HEALTH_EVENT_KINDS, MEALS, WORKOUT_KINDS, rowKey, type Change, type Row } from "./model.ts";
 
 export const MAX_BACKUP_BYTES = 8 * 1024 * 1024;
-export const BACKUP_KINDS = ["profile", "food", "food_day", "workout", "weight", "activity", "food_preset", "workout_preset", "strength_exercise"] as const;
+export const BACKUP_KINDS = ["profile", "food", "food_day", "workout", "weight", "activity", "food_preset", "workout_preset", "strength_exercise", "meal_combo", "health_event"] as const;
 
 type ObjectValue = Record<string, unknown>;
 type SavedRecord = Omit<Change, "payload"> & { payload: NonNullable<Change["payload"]> };
@@ -56,6 +56,13 @@ function normalizedRecord(entry: unknown, scope: BackupScope): SavedRecord {
     workout: () => day(p.day) && workout(),
     weight: () => day(p.day) && p.day === entry.id && finite(p.kg) && p.kg > 0,
     activity: () => day(p.day) && p.day === entry.id && ["rest", "strength", "basketball", "both"].includes(String(p.activity)),
+    health_event: () => HEALTH_EVENT_KINDS.some((category) => category === p.category)
+      && day(p.start) && day(p.end) && p.start <= p.end && text(p.title) && p.title.length <= 60
+      && (p.category !== "other" || Boolean(p.title.trim())) && text(p.note) && p.note.length <= 400,
+    meal_combo: () => text(p.name) && p.name.trim().length >= 1 && p.name.length <= 60
+      && MEALS.some((meal) => meal === p.meal) && Array.isArray(p.items) && p.items.length >= 1 && p.items.length <= 16
+      && p.items.every((item) => object(item) && text(item.name) && finite(item.amount) && item.amount > 0
+        && item.amount <= 10000 && text(item.unit) && foodSpec(item.spec)),
     food_preset: () => foodSpec(p.spec) && finite(p.amount) && text(p.unit),
     workout_preset: () => text(p.name) && workout(),
     strength_exercise: () => p.exerciseId === entry.id && text(p.name) && (p.unit === "lb" || p.unit === "kg"),

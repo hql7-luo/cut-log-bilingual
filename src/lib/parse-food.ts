@@ -7,7 +7,7 @@ import { foodTotals, fromSpec, normalize, NUTRIENTS, portionGrams, weightInGrams
 const chinese: Record<string, number> = { 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
 const english: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, half: 0.5 };
 const NUMBER = "(?:\\d{1,5}/\\d{1,4}|\\d{1,5}(?:\\.\\d+)?|[零一二两三四五六七八九十百]+|半|(?:half|one|two|three|four|five|six|an|a)\\b)";
-const UNIT = "(?:fl\\s?oz|kilograms?|kilogrammes?|grams?|ounces?|pounds?|tablespoons?|teaspoons?|portions?|servings?|scoops?|pieces?|sticks?|bowls?|cups?|slices?|tbsp|tsp|lbs?|ml|kg|oz|g|毫升|千克|公斤|克|大勺|茶匙|汤匙|碗|个|颗|份|勺|根|杯|盘|盒|瓶|块|片|袋)";
+const UNIT = "(?:fl\\s?oz|kilograms?|kilogrammes?|grams?|ounces?|pounds?|tablespoons?|teaspoons?|portions?|servings?|scoops?|pieces?|sticks?|bowls?|cups?|slices?|tbsp|tsp|lbs?|ml|kg|oz|g|毫升|千克|公斤|克|磅|盎司|大勺|茶匙|汤匙|碗|个|颗|枚|只|人份|份|勺|根|杯|盘|盒|瓶|块|片|袋|包)";
 const amountAtStart = new RegExp(`^(?:大约|大概|大概有|约|about\\s+)?\\s*(${NUMBER})\\s*(${UNIT}(?![a-z]))?\\s*(半)?\\s*(?:of\\s+)?`, "i");
 const amountAtEnd = new RegExp(`\\s*(${NUMBER})\\s*(${UNIT}(?![a-z]))\\s*(半)?$`, "i");
 
@@ -37,10 +37,10 @@ export function normalizeUnit(value: string) {
   const unit = normalize(value);
   const mappings: [RegExp, string][] = [
     [/^(kg|千克|公斤|kilograms?|kilogrammes?)$/, "kg"], [/^(g|克|grams?)$/, "g"],
-    [/^(oz|ounces?)$/, "oz"], [/^(lbs?|pounds?)$/, "lb"], [/^(ml|毫升)$/, "ml"],
-    [/^(fl ?oz)$/, "fl oz"], [/^(碗|bowls?)$/, "碗"], [/^(份|servings?|portions?)$/, "份"],
+    [/^(oz|盎司|ounces?)$/, "oz"], [/^(lbs?|磅|pounds?)$/, "lb"], [/^(ml|毫升)$/, "ml"],
+    [/^(fl ?oz)$/, "fl oz"], [/^(碗|bowls?)$/, "碗"], [/^(份|人份|servings?|portions?)$/, "份"],
     [/^(杯|cups?)$/, "杯"], [/^(勺|scoops?)$/, "勺"], [/^(大勺|汤匙|tbsp|tablespoons?)$/, "大勺"],
-    [/^(茶匙|tsp|teaspoons?)$/, "茶匙"], [/^(个|pieces?)$/, "个"], [/^(片|slices?)$/, "片"],
+    [/^(茶匙|tsp|teaspoons?)$/, "茶匙"], [/^(个|枚|只|颗|pieces?)$/, "个"], [/^(片|slices?)$/, "片"], [/^(袋|包)$/, "袋"],
   ];
   return mappings.find(([pattern]) => pattern.test(unit))?.[1] ?? unit.slice(0, 12);
 }
@@ -67,16 +67,48 @@ export type ParsedFood = {
 };
 
 function parseClause(clause: string): ParsedFood {
-  const atStart = amountAtStart.exec(clause);
-  const atEnd = atStart ? null : amountAtEnd.exec(clause);
+  const weightState = /\s*[（(]?\s*(生重|熟重|干重|raw weight|cooked weight|dry weight)\s*[)）]?$/i.exec(clause);
+  const input = weightState ? clause.slice(0, weightState.index) : clause;
+  const atStart = amountAtStart.exec(input);
+  const atEnd = atStart ? null : amountAtEnd.exec(input);
   const match = atStart ?? atEnd;
   if (!match) return { name: clause.slice(0, 140), amount: null, unit: "" };
-  const name = cleanName(atStart ? clause.slice(match[0].length) : clause.slice(0, match.index));
+  const name = cleanName(atStart ? input.slice(match[0].length) : input.slice(0, match.index))
+    .replace(/\s*[（(]\s*(生|熟|干|raw|cooked|dry)\s*[)）]\s*$/i, " $1").trim();
+  const preparedName = weightState ? `${name}${/^[a-z]/i.test(weightState[1]) ? " " : ""}${weightState[1]}` : name;
   const amount = parseAmount(match[1]) + (match[3] ? 0.5 : 0);
   if (!name || !Number.isFinite(amount) || amount <= 0 || amount > 10_000) {
     return { name: clause.slice(0, 140), amount: null, unit: "", note: "请确认食物与份量。" };
   }
-  return { name: name.slice(0, 140), amount, unit: normalizeUnit(match[2] ?? "") };
+  return { name: preparedName.slice(0, 140), amount, unit: normalizeUnit(match[2] ?? "") };
+}
+
+// Find a clear partition at whitespace boundaries without splitting multi-word food names.
+function splitMeasuredFoods(phrase: string, foods: FoodSpec[]) {
+  const numerical = new RegExp(NUMBER, "gi");
+  if ([...phrase.matchAll(numerical)].length < 2 || phrase.length > 1800) return [phrase];
+  const boundaries = [0, ...[...phrase.matchAll(/\s+/g)].map((match) => match.index! + match[0].length), phrase.length];
+  if (boundaries.length > 80) return [phrase];
+  const measured = new RegExp(`${NUMBER}\\s*${UNIT}(?![a-z])`, "i");
+  const best = new Map<number, { parts: string[]; score: number; ambiguous: boolean }>();
+  best.set(boundaries.length - 1, { parts: [], score: 0, ambiguous: false });
+  for (let start = boundaries.length - 2; start >= 0; start--) {
+    for (let end = start + 1; end < boundaries.length; end++) {
+      const suffix = best.get(end);
+      if (!suffix) continue;
+      const part = phrase.slice(boundaries[start], boundaries[end]).trim();
+      const { name, amount, unit } = parseClause(part);
+      if (amount === null || measured.test(name)) continue;
+      const known = Boolean(exactFood(name, foods));
+      if (!known && !unit) continue;
+      const candidate = { parts: [part, ...suffix.parts], score: suffix.score + (known ? 10 : 1), ambiguous: suffix.ambiguous };
+      const earlier = best.get(start);
+      if (!earlier || candidate.score > earlier.score) best.set(start, candidate);
+      else if (candidate.score === earlier.score) earlier.ambiguous = true;
+    }
+  }
+  const result = best.get(0);
+  return result && !result.ambiguous ? result.parts : [phrase];
 }
 
 function compatibleSpec(name: string, all: FoodSpec[], unit: string) {
@@ -193,7 +225,8 @@ export function parseLocal(text: string, foods: FoodSpec[] = CATALOG, favorites:
     const servingIndex = phrase.search(inlineServing);
     const noteIndex = servingIndex > 0 ? servingIndex : phrase.search(kcalEntry);
     const inline = noteIndex > 0 ? reportedNutrition(phrase.slice(noteIndex)) : null;
-    entries.push({ food: inline ? phrase.slice(0, noteIndex) : phrase, note: inline });
+    if (inline) entries.push({ food: phrase.slice(0, noteIndex), note: inline });
+    else entries.push(...splitMeasuredFoods(phrase, foods).map((food) => ({ food, note: null })));
   }
   return entries.slice(0, 24).map(({ food, note }) => {
     const draft = resolveFood(parseClause(cleanName(food)), foods, favorites);

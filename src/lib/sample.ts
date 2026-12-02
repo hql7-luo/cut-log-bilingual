@@ -73,6 +73,10 @@ export function sampleRows(today: string): Row[] {
   eat(today, "lunch", "鸡胸肉（熟）", 180, "g");
   eat(today, "lunch", "熟西兰花", 150, "g");
   eat(today, "snack", "乳清蛋白粉", 1, "勺");
+  add({ kind: "meal_combo", id: "example-breakfast-combo", payload: {
+    name: "Oats and banana", meal: "breakfast", items: [fromSpec(CATALOG.find(({ name }) => name === "燕麦片（干）")!, 55, "g"),
+      fromSpec(CATALOG.find(({ name }) => name === "香蕉")!, 1, "根")],
+  } });
   eat(shiftDay(today, -1), "lunch", "牛肉拉面", 1, "碗");
   eat(shiftDay(today, -1), "breakfast", "鸡蛋", 2, "个");
   eat(shiftDay(today, -2), "dinner", "炒牛肉", 1, "份");
@@ -102,6 +106,14 @@ export function sampleRows(today: string): Row[] {
       add({ kind: "workout", id: `example-activity-${day}`, payload: { day, kind, minutes, exercises: [], note: "", time: 0 } });
     }
   }
+  add({ kind: "workout_preset", id: "example-shoulder-plan", payload: {
+    name: "Shoulder session", kind: "strength", minutes: null, note: "", exercises: [], muscles: ["shoulders"],
+    strengthDetails: [{ exerciseId: "demo-shoulder-press", name: "肩推", muscle: "shoulders", mode: "dumbbell",
+      variant: "", dumbbells: 2, sets: [{ weight: 20, unit: "lb", reps: 10 }, { weight: 20, unit: "lb", reps: 10 }] }],
+  } });
+  add({ kind: "health_event", id: "example-weekend-trip", payload: {
+    category: "travel", start: shiftDay(today, -2), end: shiftDay(today, -1), title: "Weekend trip", note: "Example event",
+  } });
   const profile = sampleProfile(today);
   add({ kind: "profile", id: "personal", payload: profile });
   for (const back of [3, 4, 6, 8, 10, 13, 17, 19, 23, 27, 32, 34, 40, 42, 47, 49, 53, 57, 61, 64, 69, 75, 81, 85]) {

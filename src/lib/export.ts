@@ -64,8 +64,8 @@ export function recordsCsv(rows: Row[], language: Language = "zh", sleep?: Sleep
   for (const { payload } of recordsOf(clean, "weight")) data.push([t("体重"), payload.day, ...Array(16).fill(null), payload.kg]);
   for (const { payload } of recordsOf(clean, "activity")) data.push([t("活动类型"), payload.day, t(ACTIVITY_LABELS[payload.activity])]);
   for (const row of clean) {
-    if (row.payload && (row.kind === "profile" || row.kind === "food_day" || row.kind === "strength_exercise" || row.kind.endsWith("_preset"))) {
-      data.push([row.kind, row.kind === "food_day" ? row.id : null, null, row.id, ...Array(16).fill(null), JSON.stringify(row.payload)]);
+    if (row.payload && (row.kind === "profile" || row.kind === "food_day" || row.kind === "strength_exercise" || row.kind === "meal_combo" || row.kind === "health_event" || row.kind.endsWith("_preset"))) {
+      data.push([row.kind, row.kind === "food_day" ? row.id : row.kind === "health_event" ? (row.payload as import("./model.ts").HealthEvent).start : null, null, row.id, ...Array(16).fill(null), JSON.stringify(row.payload)]);
     }
   }
   for (const night of sleep?.nights ?? []) {
