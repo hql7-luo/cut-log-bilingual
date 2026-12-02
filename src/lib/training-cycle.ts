@@ -313,9 +313,12 @@ export function recommendTraining({ rows, profile, nights, day: selected, today,
   const recentHardBasketball = daysSince(hardBasketball) <= 1;
   const recentAccessoryLoad = loadedAccessoryDates.has(day) || loadedAccessoryDates.has(shiftDay(day, -1));
   const recentLoad = sameMuscle || recentBasketball || recentCardio || recentHardBasketball || recentAccessoryLoad;
-  const physiologicalSignals = Number(sleep.shortNight || sleep.shortWeek) + Number(sleep.higherHeartRate) + Number(sleep.lowerHrv);
-  const frequent = [...loadedMainDates].filter((date) => daysSince(date) < 7).length >= 4
-    && (month <= 14 || physiologicalSignals > 0);
+  const shortSleep = sleep.shortNight || sleep.shortWeek;
+  const physiologicalSignals = Number(shortSleep) + Number(sleep.higherHeartRate) + Number(sleep.lowerHrv);
+  // An isolated wearable reading calls for a check-in. Combine it with recent load or another signal before reducing the plan.
+  const recoverySignal = shortSleep || physiologicalSignals >= 2 || (physiologicalSignals > 0 && recentLoad);
+  const frequent = [...loadedMainDates].filter((date) => daysSince(date) < 7).length >= 5
+    && (month <= 14 || recoverySignal);
 
   if (checkIn.fatigue === "moderate" || checkIn.fatigue === "high") reasons.push("fatigue");
   if (checkIn.minutes === 0) reasons.push("no-time");
@@ -335,11 +338,11 @@ export function recommendTraining({ rows, profile, nights, day: selected, today,
   if (nutrition.earlierLow) reasons.push("nutrition");
 
   if (checkIn.condition === "sore" || checkIn.condition === "unwell") reasons.unshift("condition");
-  const recoveryAfterTwo = consecutive >= 2 && (physiologicalSignals > 0 || recentHardBasketball ||
+  const recoveryAfterTwo = consecutive >= 2 && (recoverySignal || recentHardBasketball ||
     workload.volumeUp || workload.weaker !== null || checkIn.condition === "sore" || checkIn.fatigue === "moderate");
-  const rest = loadedStreak || (consecutive >= 2 && physiologicalSignals > 0) || checkIn.minutes === 0 || checkIn.fatigue === "high" || checkIn.condition === "unwell" || sleep.veryShortNight || physiologicalSignals >= 2
-    || ((recentLoad || frequent) && (physiologicalSignals > 0 || checkIn.fatigue === "moderate"));
-  const light = recoveryAfterTwo || recentLoad || frequent || workload.volumeUp || workload.weaker !== null || nutrition.earlierLow || physiologicalSignals > 0
+  const rest = loadedStreak || (consecutive >= 2 && recoverySignal) || checkIn.minutes === 0 || checkIn.fatigue === "high" || checkIn.condition === "unwell" || sleep.veryShortNight || physiologicalSignals >= 2
+    || ((recentLoad || frequent) && (recoverySignal || checkIn.fatigue === "moderate"));
+  const light = recoveryAfterTwo || recentLoad || frequent || workload.volumeUp || workload.weaker !== null || nutrition.earlierLow || recoverySignal
     || checkIn.fatigue === "moderate" || checkIn.condition === "sore" || (checkIn.minutes !== undefined && checkIn.minutes < 20);
   const unknown = checkIn.fatigue === undefined || checkIn.minutes === undefined;
   const advice: AdviceKind = todaysStrength.length ? "completed" : rest ? "rest" : light ? "light" : unknown ? "conditional" : "strength";
