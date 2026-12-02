@@ -30,7 +30,7 @@ export function analyzeWeight(rows: Row[], profile: Profile, today: string, nigh
   const goal = weeklyLossGoal(deficitGoal(profile));
   const energy = historicalEnergyStats(source, profile, today, today, 30, steps);
   const recentHealth = healthSummary({ rows: source, profile, nights, day: today, today, window: 7,
-    demoSleep: sampleSleep, sleepCurrent });
+    demoSleep: sampleSleep, sleepCurrent, steps });
   const sessions = recordsOf(source, "workout").filter(({ payload }) => payload.day > shiftDay(today, -14) && payload.day <= today);
   const minutes = (current: boolean) => sessions.filter(({ payload }) => (payload.day > shiftDay(today, -7)) === current)
     .reduce((total, { payload }) => total + (Number.isFinite(payload.minutes) ? Math.max(0, payload.minutes!) : 0), 0);
