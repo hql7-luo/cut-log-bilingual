@@ -241,15 +241,15 @@ function RecommendationEvidence({ result }: { result: TrainingAdvice }) {
   return <details className="health-disclosure cycle-evidence">
     <summary><Icon name="down" size={14}/>{copy("训练建议依据", "Training evidence")}</summary>
     <dl className="cycle-evidence-grid">
-      {metric(copy("力量训练日", "Strength days"), strengthDays)}
-      {metric(copy("此前连续力量训练", "Consecutive strength days before today"), consecutive)}
+      {metric(copy("主要力量训练日", "Main strength days"), strengthDays)}
+      {metric(copy("此前连续主要力量训练", "Consecutive main strength days before today"), consecutive)}
       {[...new Set([...result.target, ...(result.alternate ? [result.alternate] : [])])].map((muscle) => {
         const recorded = muscleDates[muscle];
         return metric(copy(`${muscles([muscle])}上次训练`, `Last ${muscles([muscle]).toLowerCase()} session`),
           <>{date(recorded.last)}<small>{copy(`近 7 天 ${recorded.week} 天 · 近 30 天 ${recorded.month} 天`,
             `${recorded.week} days in the last 7 · ${recorded.month} in the last 30`)}</small></>);
       })}
-      {metric(copy("近 7 天已记录的正式组", "Logged working sets in the last 7 days"), workload.recent.sets === null
+      {metric(copy("近 7 天计入恢复判断的工作组", "Working sets used for recovery in the last 7 days"), workload.recent.sets === null
         ? copy("暂无记录", "No log") : <>{workload.recent.sets}{workload.recent.volume !== null &&
           <small>{copy("已记录负重训练量", "Logged load volume")} {fmt.format(workload.recent.volume)} kg × {copy("次数", "reps")}</small>}</>)}
       {workload.weaker && metric(copy("近期同动作表现下降", "Recent dip on the same exercise"), t(workload.weaker))}
@@ -290,15 +290,17 @@ export function TrainingRecommendation({ steps, rows, profile, nights, day, toda
   const streak = result.evidence.consecutive;
   const details = result.advice === "completed" && result.optionalCardio
     ? copy("还有精力的话，可以轻松步行或骑车。", "An easy walk or ride is optional.")
-    : result.advice === "rest" && streak >= 3
-      ? copy(`已连续练了 ${streak} 天，今天优先恢复。`, `${streak} consecutive strength days. Prioritize recovery today.`)
+    : result.advice === "rest" && result.evidence.loadedStreak
+      ? copy(`已连续完成 ${streak} 天主要力量训练，今天优先恢复。`, `${streak} consecutive main strength days. Prioritize recovery today.`)
       : recovery && result.reasons.includes("sleep")
         ? copy("近期睡眠偏短，今天适当降低训练强度。", "Recent sleep was short. Ease the intensity today.")
         : recovery && result.reasons.includes("vigorous-basketball")
           ? copy("近期有高强度篮球，给恢复留点时间。", "Allow recovery time after recent vigorous basketball.")
-          : recovery && streak >= 2
-            ? copy("连续两天有力量训练，今天可以减少训练量。", "After two strength days, consider easing your training load.")
-            : result.advice === "light" ? copy("可减少组数或负荷。", "Reduce sets or load.") : "";
+          : recovery && result.reasons.includes("accessory-load")
+            ? copy("近期辅助训练负荷较高，今天可减少组数或降低强度。", "Recent accessory work was demanding. Consider fewer sets or lower intensity today.")
+            : recovery && streak >= 2
+              ? copy("近期连续进行了主要力量训练，今天可以减少训练量。", "After consecutive main strength days, consider easing your training load.")
+              : result.advice === "light" ? copy("可减少组数或负荷。", "Reduce sets or load.") : "";
   const checkInAvailable = !!onSave && !DEMO_EDITION && !demoSleep;
 
   return <section className="cycle-recommendation">

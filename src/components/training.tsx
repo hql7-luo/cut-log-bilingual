@@ -8,7 +8,7 @@ import { calendarDays } from "../lib/calendar";
 import { clearLocalDraft, readLocalDraft, writeLocalDraft } from "../lib/local-draft";
 import { compactDay, isDay, shiftDay } from "../lib/dates";
 import { MUSCLES, MUSCLE_LABELS, WORKOUT_KINDS, WORKOUT_LABELS, workoutMuscles, type Exercise, type LogRow,
-  type Muscle, type StrengthFavorite, type StrengthHistoryLink, type StrengthMove, type Workout, type WorkoutKind, type WorkoutPreset } from "../lib/model";
+  type Muscle, type StrengthFavorite, type StrengthHistoryLink, type StrengthMove, type StrengthRole, type Workout, type WorkoutKind, type WorkoutPreset } from "../lib/model";
 import { dualWeight, strengthCatalog, type StrengthEntry } from "../lib/strength";
 import { WorkoutAnalytics } from "./workout-analytics";
 import { weeklyWorkouts } from "../lib/trends";
@@ -37,6 +37,7 @@ function workoutDraft(source?: Pick<Workout, "exercises" | "strengthDetails">): 
 
 type LocalWorkoutDraft = {
   kind: WorkoutKind; day: string; minute: string; note: string; strength: StrengthWorkoutDraft; muscles: Muscle[];
+  strengthRole?: StrengthRole;
   measurements: WorkoutMeasurementDraft; template: boolean; templateName: string; presetApplied: boolean;
   copiedDay: string; detailed: boolean; revision: number | null;
 };
@@ -52,6 +53,7 @@ export function WorkoutModal({ today, date, initial, plan, presets, draftKey, hi
   const existing = initial?.payload;
   const [restored] = useState(() => readLocalDraft<LocalWorkoutDraft>(draftKey));
   const [kind, setKind] = useState<WorkoutKind>(restored?.kind ?? existing?.kind ?? "strength");
+  const [strengthRole, setStrengthRole] = useState<StrengthRole>(restored?.strengthRole ?? existing?.strengthRole ?? "auto");
   const [day, setDay] = useState(restored?.day ?? existing?.day ?? date ?? today);
   const [minute, setMinute] = useState(restored?.minute ?? (existing?.minutes ? String(existing.minutes) : ""));
   const [note, setNote] = useState(restored?.note ?? existing?.note ?? "");
@@ -93,13 +95,14 @@ export function WorkoutModal({ today, date, initial, plan, presets, draftKey, hi
   const activeMoves = strength.edited ? strength.moves : strength.saved ?? [];
   const showLegacy = !strength.saved && !strength.edited && strength.legacy.length > 0;
   const draftChanged = Boolean(restored || plan) || strength.edited || template || presetApplied || copiedDay !== ""
-    || kind !== (existing?.kind ?? "strength") || day !== (existing?.day ?? date ?? today)
+    || kind !== (existing?.kind ?? "strength") || strengthRole !== (existing?.strengthRole ?? "auto")
+    || day !== (existing?.day ?? date ?? today)
     || minute !== (existing?.minutes ? String(existing.minutes) : "") || note !== (existing?.note ?? "")
     || muscles.join(",") !== (existing?.muscles ?? []).join(",") || measurements !== initialMeasurements;
 
   const draft = useMemo<LocalWorkoutDraft>(() => ({
-    kind, day, minute, note, strength, muscles, measurements, template, templateName, presetApplied, copiedDay, detailed, revision,
-  }), [kind, day, minute, note, strength, muscles, measurements, template, templateName, presetApplied, copiedDay, detailed, revision]);
+    kind, day, minute, note, strength, muscles, strengthRole, measurements, template, templateName, presetApplied, copiedDay, detailed, revision,
+  }), [kind, day, minute, note, strength, muscles, strengthRole, measurements, template, templateName, presetApplied, copiedDay, detailed, revision]);
 
   // Save raw input strings and set edits before a reload or an accidental close.
   useEffect(() => {
@@ -204,7 +207,8 @@ export function WorkoutModal({ today, date, initial, plan, presets, draftKey, hi
       ...(strengthDetails !== undefined ? { strengthDetails } : {}),
       ...measurementResult.measurements,
     };
-    const workout = { ...details, ...measurementResult.session, day, time: existing?.time ?? Date.now() };
+    const workout = { ...details, ...measurementResult.session, ...(kind === "strength" ? { strengthRole } : {}),
+      day, time: existing?.time ?? Date.now() };
     const preset = template ? { ...details, name: templateName.trim() } : undefined;
     if (strengthDetails?.length && ((strength.edited || !initial) && !fitsStrengthRecord(workout)
       || (preset && !fitsStrengthRecord(preset)))) {
@@ -289,6 +293,16 @@ export function WorkoutModal({ today, date, initial, plan, presets, draftKey, hi
             onViewHistory(id);
           }}/></>}
       </>}
+      {kind === "strength" && <Field label={copy("训练用途", "Session role")}>
+        <select value={strengthRole} onChange={(event) => setStrengthRole(event.target.value as StrengthRole)}
+          aria-describedby="strength-role-help">
+          <option value="auto">{copy("自动（单练核心视为辅助）", "Automatic (core-only is accessory)")}</option>
+          <option value="accessory">{copy("轻量辅助训练", "Light accessory session")}</option>
+          <option value="main">{copy("主要力量训练", "Main strength session")}</option>
+        </select>
+        <small className="fine" id="strength-role-help">{copy("仅影响轮转与连续天数。高负荷辅助训练仍计入恢复判断。",
+          "This controls rotation and the strength streak. Demanding accessory work still informs recovery.")}</small>
+      </Field>}
       <WorkoutMeasurementFields kind={kind} draft={measurements} change={changeMeasurements} error={measurementError}/>
       <Field label={t("训练备注（选填）")}><textarea rows={2} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)}
         placeholder={t("例如今天最后一组的感觉")}/></Field>
