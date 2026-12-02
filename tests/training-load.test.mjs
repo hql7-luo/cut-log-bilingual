@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { calendarWorkoutSummary } from "../src/lib/calendar-training.ts";
+import { shiftDay } from "../src/lib/dates.ts";
 import { estimateWorkoutEnergy } from "../src/lib/energy.ts";
 import { DEFAULT_PROFILE } from "../src/lib/model.ts";
 import { recommendTraining, trainingCycle } from "../src/lib/training-cycle.ts";
@@ -80,4 +81,22 @@ test("a streak of three short low-load main days does not mandate a recovery ses
   assert.equal(result.evidence.loadedStreak, false);
   assert.equal(result.advice, "conditional");
   assert.equal(trainingPlan(rows, DEFAULT_PROFILE, today, result).reduced, false);
+});
+
+test("an isolated wearable signal after four main days keeps the scheduled session", () => {
+  const rows = [...base, core(), session(shiftDay(today, -5), "legs"), session(shiftDay(today, -6), "arms")];
+  const night = (offset, heartRate, hrv) => {
+    const day = shiftDay(today, -offset);
+    return { day, start_at: day + "T06:00:00Z", end_at: day + "T14:00:00Z", observed_at: day + "T15:00:00Z",
+      resting_hr: heartRate, hrv_ms: hrv, asleep_minutes: 470 };
+  };
+  const baseline = [1, 2, 3, 4, 5, 6].map((offset) => night(offset, 61, 48));
+  const recommend = (current) => recommendTraining({ rows, profile: DEFAULT_PROFILE, day: today, today, nights: [current, ...baseline] });
+  const result = recommend(night(0, 73, 54));
+  assert.equal(result.evidence.week, 4);
+  assert.deepEqual(result.target, ["shoulders"]);
+  assert.equal(result.advice, "conditional");
+  assert.ok(result.reasons.includes("resting-heart-rate"));
+  assert.equal(trainingPlan(rows, DEFAULT_PROFILE, today, result).reduced, false);
+  assert.equal(recommend(night(0, 73, 30)).advice, "rest");
 });
