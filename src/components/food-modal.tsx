@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CATALOG, searchCatalog } from "../lib/catalog";
 import { dateTitle, isDay } from "../lib/dates";
 import { type FoodDraft, type FoodPreset, type FoodSpec, type LogRow, type Meal, MEALS, MEAL_LABELS, makeId } from "../lib/model";
-import { fdcLink, foodTotals, fromSpec, number, portionText, sourceLabel, sum, whole } from "../lib/nutrition";
+import { fdcLink, foodTotals, fromSpec, normalize, number, portionText, sourceLabel, sum, whole } from "../lib/nutrition";
 import { applyFoodChoice, inferDay, inferMeal, parseLocal, resolveFood, type ParsedFood } from "../lib/parse-food";
 import { Button, ErrorText, Field, Icon, IconButton, Modal } from "./ui";
 import { blankFood, FoodEditor } from "./food-editor";
@@ -43,8 +43,8 @@ async function photoData(file: File) {
 }
 
 // This dialog keeps every text or photo result as a draft until the user saves.
-export function FoodModal({ today, date, keepDay = false, initialMeal, initial, entryId, favorites, history, providers, getToken, save, setFavorite, close }: {
-  today: string; date: string; keepDay?: boolean; initialMeal?: Meal; initial?: FoodDraft[]; entryId?: string;
+export function FoodModal({ today, date, keepDay = false, allowReplace = false, initialMeal, initial, entryId, favorites, history, providers, getToken, save, setFavorite, close }: {
+  today: string; date: string; keepDay?: boolean; allowReplace?: boolean; initialMeal?: Meal; initial?: FoodDraft[]; entryId?: string;
   favorites: LogRow<"food_preset">[]; history: LogRow<"food">[]; providers: Providers;
   getToken: () => Promise<string>;
   save: (foods: FoodDraft[], day: string, meal: Meal) => Promise<void>;
@@ -66,12 +66,13 @@ export function FoodModal({ today, date, keepDay = false, initialMeal, initial, 
   const [replace, setReplace] = useState("");
   const [search, setSearch] = useState("");
   const [online, setOnline] = useState<FoodSpec[]>([]);
-  const [preferAi, setPreferAi] = useState(providers.ai);
+  const [preferAi, setPreferAi] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [micSupported, setMicSupported] = useState(false);
   const [listening, setListening] = useState(false);
+  const saving = useRef(false);
   const speech = useRef<Speech | null>(null);
   const feedback = useRef<HTMLDivElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
@@ -87,7 +88,16 @@ export function FoodModal({ today, date, keepDay = false, initialMeal, initial, 
   }, []);
 
   const savedFoods = useMemo(() => favorites.map(({ payload }) => payload), [favorites]);
-  const known = useMemo(() => [...savedFoods.map(({ spec }) => spec), ...CATALOG], [savedFoods]);
+  const known = useMemo(() => {
+    const recent = new Map<string, FoodSpec>();
+    for (const { payload: food, sample } of history) {
+      const spec = food.spec;
+      const key = normalize(food.name);
+      if (sample || recent.has(key) || !spec || spec.source === "estimate" || !foodTotals(food)) continue;
+      recent.set(key, { ...spec, aliases: [...(spec.aliases ?? []), food.name] });
+    }
+    return [...savedFoods.map(({ spec }) => spec), ...CATALOG, ...recent.values()];
+  }, [savedFoods, history]);
   const localResults = searchCatalog(search, known);
   const common = useMemo(() => {
     const counts = new Map<string, { food: FoodDraft; count: number }>();
@@ -207,12 +217,13 @@ export function FoodModal({ today, date, keepDay = false, initialMeal, initial, 
   }
 
   async function saveAll() {
-    if (!items.length || unresolved || loading || !day || day > today) return;
+    if (!items.length || unresolved || loading || saving.current || !day || day > today) return;
+    saving.current = true;
     setLoading(true);
     setError("");
     try { await save(items.map(({ food: { reportedNutrition, ...food } }) => food), day, meal); }
     catch (failure) { setError((failure as Error).message); }
-    finally { setLoading(false); }
+    finally { saving.current = false; setLoading(false); }
   }
 
   function addManual(label = false, matching = "") {
@@ -367,6 +378,9 @@ export function FoodModal({ today, date, keepDay = false, initialMeal, initial, 
             {totals ? <p className="review-detail">
               {t("蛋白质")} {number.format(totals.total.protein)} {t("g · 碳水")} {number.format(totals.total.carbs)} {t("g · 脂肪")} {number.format(totals.total.fat)} g
               {totals.bounds && <span> {t("· 估算")} {whole.format(totals.bounds.low.kcal)}–{whole.format(totals.bounds.high.kcal)} kcal</span>}
+              {allowReplace && <button type="button" className="text-link" onClick={() => {
+                setTab("search"); setSearch(""); setReplace(item.key); setOnline([]); setMessage("");
+              }}>{language === "en" ? "Replace" : "替换食物"}</button>}
               {food.spec?.fdcId && <> · <a className="text-link" target="_blank" rel="noreferrer" href={fdcLink(food.spec.fdcId)}>{t("来源")}</a></>}
             </p> : <div className="review-detail">
               <p>{t(food.note || "请核对单位或补充克重和营养。")}</p>

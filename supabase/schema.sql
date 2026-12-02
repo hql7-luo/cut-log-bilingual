@@ -15,7 +15,7 @@ create table if not exists public.fitness_rows (
 -- Extend the record contract in place so existing clients can still read and edit summaries.
 alter table public.fitness_rows drop constraint if exists fitness_rows_kind_check;
 alter table public.fitness_rows add constraint fitness_rows_kind_check
-  check (kind in ('profile','food','food_day','workout','weight','activity','food_preset','workout_preset','strength_exercise'));
+  check (kind in ('profile','food','food_day','workout','weight','activity','food_preset','workout_preset','strength_exercise','meal_combo','health_event'));
 create index if not exists fitness_rows_user_cursor on public.fitness_rows (user_id, change_id);
 alter table public.fitness_rows enable row level security;
 revoke all on table public.fitness_rows from public, anon, authenticated;
@@ -69,7 +69,7 @@ declare
   measurement text;
 begin
   if owner_id is null then raise exception 'login required' using errcode = '42501'; end if;
-  if p_kind is null or p_kind not in ('profile','food','food_day','workout','weight','activity','food_preset','workout_preset','strength_exercise')
+  if p_kind is null or p_kind not in ('profile','food','food_day','workout','weight','activity','food_preset','workout_preset','strength_exercise','meal_combo','health_event')
     or p_id is null or p_id !~ '^[A-Za-z0-9_-]{1,80}$'
     or p_expected is null or p_expected < 0
     or p_mutation is null or p_mutation !~ '^[A-Za-z0-9_-]{16,80}$'
@@ -147,6 +147,46 @@ begin
     or (p_payload->>'exerciseId') is distinct from p_id
     or coalesce((p_payload->>'unit') not in ('lb','kg'), true)
   ) then raise exception 'invalid saved exercise' using errcode = '22023'; end if;
+  if p_kind = 'health_event' and p_payload is not null then
+    if not coalesce(p_payload->>'category' in ('illness','stress','travel','alcohol','schedule','other'), false)
+      or coalesce(p_payload->>'start', '') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      or coalesce(p_payload->>'end', '') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      or jsonb_typeof(p_payload->'title') is distinct from 'string' or length(p_payload->>'title') > 60
+      or (p_payload->>'category' = 'other' and length(btrim(p_payload->>'title')) = 0)
+      or jsonb_typeof(p_payload->'note') is distinct from 'string' or length(p_payload->>'note') > 400 then
+      raise exception 'invalid health event' using errcode = '22023';
+    end if;
+    if (p_payload->>'start')::date > (p_payload->>'end')::date or (p_payload->>'end')::date > (now() at time zone 'America/Los_Angeles')::date then
+      raise exception 'invalid health event dates' using errcode = '22023';
+    end if;
+  end if;
+  if p_kind = 'meal_combo' and p_payload is not null then
+    if jsonb_typeof(p_payload->'items') is distinct from 'array'
+      or jsonb_typeof(p_payload->'name') is distinct from 'string' or length(btrim(p_payload->>'name')) not between 1 and 60
+      or not coalesce(p_payload->>'meal' in ('breakfast','lunch','dinner','snack'), false) then
+      raise exception 'invalid meal combination' using errcode = '22023';
+    end if;
+    if jsonb_array_length(p_payload->'items') not between 1 and 16 then
+      raise exception 'invalid meal combination' using errcode = '22023';
+    end if;
+    for detail in select value from jsonb_array_elements(p_payload->'items') loop
+      if jsonb_typeof(detail) is distinct from 'object' or jsonb_typeof(detail->'name') is distinct from 'string'
+        or jsonb_typeof(detail->'unit') is distinct from 'string' or jsonb_typeof(detail->'amount') is distinct from 'number'
+        or jsonb_typeof(detail->'spec'->'base') is distinct from 'object'
+        or jsonb_typeof(detail->'spec'->'portions') is distinct from 'object' then
+        raise exception 'invalid meal item' using errcode = '22023';
+      end if;
+      if (detail->>'amount')::numeric <= 0 or (detail->>'amount')::numeric > 10000 then
+        raise exception 'invalid meal amount' using errcode = '22023';
+      end if;
+      foreach nutrient in array array['kcal','protein','carbs','fat'] loop
+        if jsonb_typeof(detail->'spec'->'base'->nutrient) is distinct from 'number'
+          or (detail->'spec'->'base'->>nutrient)::numeric < 0 then
+          raise exception 'invalid meal nutrition' using errcode = '22023';
+        end if;
+      end loop;
+    end loop;
+  end if;
   if p_kind = 'food_day' and p_payload is not null then
     if p_id::date > (now() at time zone 'America/Los_Angeles')::date then
       raise exception 'invalid food day' using errcode = '22023';

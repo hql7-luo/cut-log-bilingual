@@ -1,5 +1,7 @@
 "use client";
 
+import { EventContext } from "./health-events";
+
 import { useMemo, useState } from "react";
 import { shiftMonth, calendarPeriod } from "../lib/calendar";
 import { dayIndex, isDay, shiftDay } from "../lib/dates";
@@ -52,6 +54,7 @@ export function RecoveryReview({ rows, profile, today, auth, examples, steps }: 
             : en ? "Too few in each group" : "分组样本不足"}
             <small>{en ? `${report.met.days} / ${report.below.days} days` : `${report.met.days} / ${report.below.days} 天`}</small></dd></div>
       </dl>
+      <EventContext rows={rows} from={report.from} through={today}/>
       <details className="fine"><summary>{en ? "How comparisons work" : "比较依据"}</summary>
         <p>{en ? "Strength changes compare the preceding session of the same exercise, equipment and load convention. Deficit and protein need at least three confirmed days in the preceding week. Streaks use consecutive days with strength logs. Estimates need at least eight paired days and variation. Associations are descriptive and cannot establish cause."
           : "力量变化对照上一次相同动作、器械及计重口径的训练。缺口和蛋白质使用此前一周至少 3 天已确认记录。连续训练按确实记有力量训练的连续日期计算。相关估计至少需要 8 个配对日且指标有变化。结果仅描述关联，无法据此判断因果。"}</p>
@@ -105,6 +108,7 @@ export function MonthlyReview({ rows, profile, today, auth, examples, stepHistor
         : "对照所选月与前一个自然月的已有记录。本月只包含已到日期。"}</p>
       {status !== "ready" && <p className="fine" role="status">{status === "loading" ? (en ? "Reading sleep records…" : "正在读取睡眠记录…")
         : en ? "Synced sleep is unavailable in this view." : "暂无法读取同步睡眠。"}</p>}
+      <EventContext rows={rows} from={prior.from} through={current.end}/>
       <div className="review-table-scroll">
         <table className="review-table monthly-review">
           <thead><tr><th scope="col">{en ? "Metric" : "指标"}</th><th scope="col">{current.from.slice(0, 7)}</th><th scope="col">{prior.from.slice(0, 7)}</th></tr></thead>

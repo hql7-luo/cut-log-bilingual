@@ -63,6 +63,9 @@ export type FoodDraft = {
   lookup: string;
 };
 export type FoodLog = FoodDraft & { day: string; meal: Meal; time: number };
+export const HEALTH_EVENT_KINDS = ["illness", "stress", "travel", "alcohol", "schedule", "other"] as const;
+export type HealthEvent = { category: typeof HEALTH_EVENT_KINDS[number]; start: string; end: string; title: string; note: string };
+export type MealCombination = { name: string; meal: Meal; items: FoodDraft[] };
 export type FoodPreset = { spec: FoodSpec; amount: number; unit: string; grams: number | null };
 
 export type WeightUnit = "lb" | "kg";
@@ -209,6 +212,8 @@ export type Records = {
   weight: { day: string; kg: number };
   activity: { day: string; activity: Activity };
   food_preset: FoodPreset;
+  meal_combo: MealCombination;
+  health_event: HealthEvent;
   workout_preset: WorkoutPreset;
   strength_exercise: StrengthFavorite;
 };

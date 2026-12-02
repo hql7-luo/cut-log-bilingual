@@ -16,7 +16,7 @@ The demo starts in English with fictional records. All demo entries stay in the 
 2. Use a separate deployment with the standard `npm run build` command and the configuration in [.env.example](../.env.example). Supply your own Supabase URL and publishable key. Reserve the demo build command for public deployments.
 3. For external record logging, apply `supabase/agent.sql` and enable `FITNESS_AGENT_ENABLED=1` on the private deployment. For sleep import, also apply `supabase/sleep.sql` and follow the sleep guide. Each connector uses a scoped credential.
 
-Keep existing databases, connector credentials, and scheduled jobs in place when publishing a new demo or editing portfolio documentation.
+For an existing deployment, apply the updated record constraint and writer in `supabase/schema.sql` before enabling meal combination and health event writes. Existing backup version 3 accepts both types. Keep existing databases, connector credentials, and scheduled jobs in place when publishing a new demo or editing portfolio documentation.
 
 [Food and workout API](agent-api.md) · [Muse sleep integration](sleep-sync.md)
 

@@ -1,5 +1,6 @@
 "use client";
 
+import type { SuggestedPlan } from "../lib/training-plan";
 import { RestTimer } from "./rest-timer";
 import { useLanguage } from "./language";
 import { useEffect, useMemo, useState } from "react";
@@ -40,8 +41,8 @@ type LocalWorkoutDraft = {
   copiedDay: string; detailed: boolean; revision: number | null;
 };
 
-export function WorkoutModal({ today, date, initial, presets, draftKey, history, favorites, historyLinks, workouts, save, close, onViewHistory }: {
-  today: string; date?: string; initial?: LogRow<"workout">; presets: LogRow<"workout_preset">[];
+export function WorkoutModal({ today, date, initial, plan, presets, draftKey, history, favorites, historyLinks, workouts, save, close, onViewHistory }: {
+  today: string; date?: string; initial?: LogRow<"workout">; plan?: SuggestedPlan; presets: LogRow<"workout_preset">[];
   draftKey: string; history: StrengthEntry[]; favorites: LogRow<"strength_exercise">[]; historyLinks?: StrengthHistoryLink[]; workouts?: LogRow<"workout">[];
   save: (workout: Workout, preset?: WorkoutPreset, favorites?: StrengthFavorite[]) => Promise<void>;
   close: () => void; onViewHistory: (exerciseId: string) => void;
@@ -54,9 +55,10 @@ export function WorkoutModal({ today, date, initial, presets, draftKey, history,
   const [day, setDay] = useState(restored?.day ?? existing?.day ?? date ?? today);
   const [minute, setMinute] = useState(restored?.minute ?? (existing?.minutes ? String(existing.minutes) : ""));
   const [note, setNote] = useState(restored?.note ?? existing?.note ?? "");
-  const [strength, setStrength] = useState(() => restored?.strength ?? workoutDraft(existing));
-  const [muscles, setMuscles] = useState<Muscle[]>(restored?.muscles ?? existing?.muscles ?? []);
-  const [detailed, setDetailed] = useState(restored?.detailed ?? Boolean(existing?.strengthDetails?.length));
+  const [strength, setStrength] = useState(() => restored?.strength ?? (plan ? { legacy: [], edited: plan.moves.length > 0,
+    moves: plan.moves.map(({ move }) => draftStrengthMove({ ...move, sets: move.sets.length ? move.sets : undefined })) } : workoutDraft(existing)));
+  const [muscles, setMuscles] = useState<Muscle[]>(restored?.muscles ?? existing?.muscles ?? plan?.muscles ?? []);
+  const [detailed, setDetailed] = useState(restored?.detailed ?? Boolean(existing?.strengthDetails?.length || plan?.moves.length));
   const initialMeasurements = useMemo(() => workoutMeasurementDraft(existing), [existing]);
   const [measurements, setMeasurements] = useState(restored?.measurements ?? initialMeasurements);
   const [measurementError, setMeasurementError] = useState("");
@@ -90,7 +92,7 @@ export function WorkoutModal({ today, date, initial, presets, draftKey, history,
   }, [day, detailed, initial, past, workouts]);
   const activeMoves = strength.edited ? strength.moves : strength.saved ?? [];
   const showLegacy = !strength.saved && !strength.edited && strength.legacy.length > 0;
-  const draftChanged = Boolean(restored) || strength.edited || template || presetApplied || copiedDay !== ""
+  const draftChanged = Boolean(restored || plan) || strength.edited || template || presetApplied || copiedDay !== ""
     || kind !== (existing?.kind ?? "strength") || day !== (existing?.day ?? date ?? today)
     || minute !== (existing?.minutes ? String(existing.minutes) : "") || note !== (existing?.note ?? "")
     || muscles.join(",") !== (existing?.muscles ?? []).join(",") || measurements !== initialMeasurements;

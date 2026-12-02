@@ -6,6 +6,9 @@ DayBaseline is a personal health and fitness analytics platform. It brings nutri
 
 ## Features
 
+The Training page can open suggested workouts as editable local drafts. Food supports reusable meal combinations, previews of historical meals, and bilingual offline entry. The Calendar records optional dated health events as context for trends. Saved combinations and events are part of account sync and version 3 JSON backups.
+
+
 | Area | What it does |
 | --- | --- |
 | Daily overview | See sleep, nutrition, weight and training in one view. Compare burn so far and projected full-day burn with logged intake. Browse earlier dates and see coverage in 7- and 30-day estimates. |

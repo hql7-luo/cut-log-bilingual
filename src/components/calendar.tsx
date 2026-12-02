@@ -3,10 +3,12 @@
 import { useLanguage } from "./language";
 import { useMemo, useState } from "react";
 import { calendarDays, calendarPeriod, calendarStats, CALENDAR_VIEWS, shiftMonth, type CalendarDayStats, type CalendarView } from "../lib/calendar";
+import { eventLabels, eventsInRange } from "../lib/health-events";
+import { DayEvents, type SaveHealthEvent } from "./health-events";
 import { calendarWorkoutSummary } from "../lib/calendar-training";
 import { dayIndex, dateTitle, monthTitle, shiftDay, weekStart } from "../lib/dates";
 import type { Language, Translate } from "../lib/locale";
-import { recordsOf, type Profile, type Row } from "../lib/model";
+import { recordsOf, type HealthEvent, type LogRow, type Profile, type Row } from "../lib/model";
 import { number, whole } from "../lib/nutrition";
 import { sleepDuration, type Night } from "../lib/sleep";
 import { datedWeighIns } from "../lib/trends";
@@ -52,7 +54,7 @@ const healthCopy = {
 };
 
 type CalendarProps = { rows: Row[]; profile: Profile; today: string; addFood: (day: string) => void };
-type CalendarCell = { day: string; label: string; value?: string; caption?: string; compactCaption?: string; partial?: boolean; tone?: "deficit" | "surplus" | "recorded" | "training" | "sleep" | "weight" | "steps" | "missing" };
+type CalendarCell = { day: string; label: string; value?: string; caption?: string; compactCaption?: string; partial?: boolean; event?: HealthEvent["category"]; tone?: "deficit" | "surplus" | "recorded" | "training" | "sleep" | "weight" | "steps" | "missing" };
 
 // Period totals label the dates used for each estimate.
 function EnergyFigures({ intake, target, expenditure, shortfall }: {
@@ -119,12 +121,12 @@ function CalendarGrid({ days, selected, today, monthLabel, select }: {
     <div className="calendar-grid">
       {weekdays[language].map((weekday) => <span className="calendar-weekday" key={weekday}>{weekday}</span>)}
       {Array.from({ length: offset }, (_, index) => <span aria-hidden="true" key={`blank-${index}`}/>)}
-      {days.map(({ day, label, value, caption, compactCaption, partial, tone }) => {
+      {days.map(({ day, label, value, caption, compactCaption, partial, tone, event }) => {
         const future = day > today;
         return <button type="button" key={day} aria-pressed={day === selected} disabled={future}
           aria-current={day === today ? "date" : undefined}
           aria-label={future ? `${day} · ${healthCopy[language].future}` : `${day}${language === "zh" ? "，" : ", "}${label}`} className={`calendar-day ${tone ?? ""}`} data-partial={partial || undefined} onClick={() => select(day)}>
-          <strong>{Number(day.slice(8, 10))}</strong>
+          <strong>{Number(day.slice(8, 10))}{event && <i className="calendar-event-dot" data-category={event} aria-hidden="true"/>}</strong>
           {value && <small>{value}</small>}
           {caption && (compactCaption ? <>
             <span className="calendar-training-full">{caption}</span>
@@ -137,7 +139,8 @@ function CalendarGrid({ days, selected, today, monthLabel, select }: {
 }
 
 // Home and the calendar share the same daily totals and underlying records.
-function CalendarDayDetails({ active, rows, today, night, sleepStatus, step, stepStatus, kg, jump, addFood, close, onFoodComplete }: {
+function CalendarDayDetails({ active, rows, today, night, sleepStatus, step, stepStatus, kg, jump, addFood, close, onFoodComplete, saveEvent, removeEvent }: {
+  saveEvent: SaveHealthEvent; removeEvent: (row: LogRow<"health_event">) => void;
   step?: StepDay; stepStatus: StepHistoryView["status"];
   night?: Night; sleepStatus: ReturnType<typeof useHealthNights>["status"]; kg?: number; jump: (page: CalendarDestination) => void;
   active: CalendarDayStats; rows: Row[]; today: string; addFood: (day: string) => void; close: () => void;
@@ -152,6 +155,7 @@ function CalendarDayDetails({ active, rows, today, night, sleepStatus, step, ste
   return <Modal title={dateTitle(active.day, language)} wide close={close} footer={
     <Button icon="plus" variant="primary" onClick={() => addFood(active.day)}>{t("记当天饮食")}</Button>
   }>
+    <DayEvents key={active.day} rows={rows} day={active.day} today={today} save={saveEvent} remove={removeEvent}/>
     <EnergyMeasures day={active} isToday={isToday}/>
     <dl className="energy-reference">
       <div><dt>{isToday ? copy.liveBalance : active.shortfall === null ? copy.estimate : copy.completeEstimate}</dt>
@@ -216,7 +220,8 @@ export function MonthDatePicker({ rows, profile, today, selected, mode, select, 
   </Modal>;
 }
 
-export function CalendarPage({ rows, profile, today, now, auth, examples, stepHistory: steps, addFood, onFoodComplete, jump }: CalendarProps & {
+export function CalendarPage({ rows, profile, today, now, auth, examples, stepHistory: steps, addFood, onFoodComplete, jump, saveEvent, removeEvent }: CalendarProps & {
+  saveEvent: SaveHealthEvent; removeEvent: (row: LogRow<"health_event">) => void;
   examples: boolean; stepHistory: StepHistoryView; auth: Parameters<typeof useHealthNights>[0]; jump: (page: CalendarDestination, day: string) => void;
   now: Date; onFoodComplete: (day: string, complete: boolean) => void;
 }) {
@@ -230,6 +235,7 @@ export function CalendarPage({ rows, profile, today, now, auth, examples, stepHi
   const sleep = useHealthNights(auth, today, start, end > today ? today : end, metric === "sleep" || detailOpen, examples);
   const stepsByDay = steps.byDay;
   const stepStatus = { ready: "", loading: copy.stepLoading, error: copy.stepError, signedOut: copy.stepSignedOut }[steps.status];
+  const visibleEvents = useMemo(() => eventsInRange(rows, start, end), [rows, start, end]);
   const nights = new Map(sleep.nights.map((night) => [night.day, night]));
   const weights = useMemo(() => new Map(datedWeighIns(rows).map(({ day, kg }) => [day, kg])), [rows]);
   const workouts = useMemo(() => {
@@ -286,6 +292,14 @@ export function CalendarPage({ rows, profile, today, now, auth, examples, stepHi
     ? [0, 1, 2].map((offset) => stats.days.filter(({ day }) => day.startsWith(shiftMonth(start, offset).slice(0, 7))))
     : [stats.days];
 
+  function withEvent(stats: CalendarDayStats): CalendarCell {
+    const cell = healthCell(stats);
+    const entries = visibleEvents.filter(({ payload }) => payload.start <= stats.day && payload.end >= stats.day);
+    if (!entries.length) return cell;
+    const categories = [...new Set(entries.map(({ payload }) => eventLabels[payload.category][language === "en" ? 1 : 0]))];
+    return { ...cell, event: entries[0].payload.category, label: `${cell.label} · ${categories.join(" · ")}` };
+  }
+
   function move(amount: number) {
     const next = view === "week" ? shiftDay(start, amount * 7) : shiftMonth(start, amount * (view === "quarter" ? 3 : 1));
     setSelected(next > today ? today : next);
@@ -323,12 +337,12 @@ export function CalendarPage({ rows, profile, today, now, auth, examples, stepHi
             {metric === "steps" && (language === "en" ? " · 0 Explicit zero · Dashed border Partial day" : " · 0 明确零步 · 虚线框表示部分日")}
             {metric === "training" && (language === "en" ? " · * Some workout durations are missing" : " · * 部分训练未记录时长")}</p>}
       <div className={view === "quarter" ? "calendar-quarter" : ""}>
-        {months.map((days) => <CalendarGrid key={days[0].day} days={days.map(healthCell)} selected={selected} today={today}
+        {months.map((days) => <CalendarGrid key={days[0].day} days={days.map(withEvent)} selected={selected} today={today}
           monthLabel={view === "quarter" ? monthTitle(days[0].day, language) : undefined}
           select={(day) => { setSelected(day); setDetailOpen(true); }}/>)}
       </div>
     </section>
-    {detailOpen && <CalendarDayDetails active={active} rows={rows} today={today} close={() => setDetailOpen(false)}
+    {detailOpen && <CalendarDayDetails saveEvent={saveEvent} removeEvent={removeEvent} active={active} rows={rows} today={today} close={() => setDetailOpen(false)}
       night={nights.get(active.day)} step={stepsByDay.get(active.day)} stepStatus={steps.status} kg={weights.get(active.day)} sleepStatus={sleep.status}
       jump={(page) => { setDetailOpen(false); jump(page, active.day); }}
       addFood={(day) => { setDetailOpen(false); addFood(day); }} onFoodComplete={(complete) => onFoodComplete(active.day, complete)}/>}

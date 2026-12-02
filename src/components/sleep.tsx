@@ -1,5 +1,7 @@
 "use client";
 
+import { EventContext } from "./health-events";
+
 import type { StepIndex } from "../lib/steps";
 import { useState } from "react";
 import { dateTitle, isDay, shiftDay } from "../lib/dates";
@@ -197,6 +199,7 @@ export function SleepPage({ view, day, today, select, rows, profile, steps }: {
         <div><dt>{en ? "Wake-time range" : "起床时间波动"}</dt><dd>{trend.wake && trend.count > 1 ? sleepDuration(trend.wake.spread, en) : "—"}</dd></div>
       </dl>
       <SleepTrendPlot slots={trend.slots} day={day} today={today} goal={profile.sleepGoalMinutes} gap={gap} select={select}/>
+      <EventContext rows={rows} from={shiftDay(day, 1 - windowDays)} through={day}/>
       <p className="sleep-caption" role={readFailed ? "status" : undefined}>{chartNote}</p>
     </section>
     <SleepAnalytics nights={view.nights} day={day}/>
