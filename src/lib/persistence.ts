@@ -1,5 +1,7 @@
 import { makeId, rowKey, type Change, type Row } from "./model.ts";
 import { sampleFoodPresets, sampleRows, sampleStrengthRows } from "./sample.ts";
+import { analyticsRows } from "./analytics.ts";
+import { sampleSteps, type StepDay } from "./steps.ts";
 import type { Mutation } from "./supabase.ts";
 
 export type Snapshot = {
@@ -9,6 +11,7 @@ export type Snapshot = {
   cursor: number;
   pulled: boolean;
   sampleVersion?: number;
+  demoSteps?: StepDay[];
 };
 
 export const emptySnapshot = (): Snapshot => ({ rows: {}, pending: [], conflicts: {}, cursor: 0, pulled: false });
@@ -125,4 +128,13 @@ export async function updateSnapshot(scope: string, today: string, change: (befo
       return next;
     }
   }
+}
+
+// Restore demo snapshots in the same storage transaction as existing editable records.
+export function visibleDemoSteps(snapshot: Snapshot, today: string) {
+  const rows = visibleRows(snapshot);
+  const useSamples = rows.some((row) => row.sample) && analyticsRows(rows) === rows;
+  const dates = new Map((useSamples ? sampleSteps(today) : []).map((row) => [row.day, row]));
+  for (const row of snapshot.demoSteps ?? []) dates.set(row.day, row);
+  return [...dates.values()];
 }
