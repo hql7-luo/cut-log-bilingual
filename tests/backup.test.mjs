@@ -7,7 +7,7 @@ import { DEFAULT_PROFILE } from "../src/lib/model.ts";
 const day = "2026-11-25";
 const record = (kind, id, payload) => ({ kind, id, payload, cursor: 0, revision: 1 });
 const weight = record("weight", day, { day, kg: 79 });
-const empty = { records: [], nights: [], reports: [] };
+const empty = { records: [], nights: [], reports: [], steps: [] };
 const scope = "account";
 
 test("archive preserves nested associations, provenance, and date coverage while stripping credentials", () => {
@@ -28,7 +28,7 @@ test("archive preserves nested associations, provenance, and date coverage while
   assert.equal(backup.data.records[0].payload.bodyMeasurements[0].waist, 80);
   assert.equal(backup.data.records[0].payload.strengthHistoryLinks[0].ids.length, 2);
   assert.deepEqual(backup.data.nights[0].correction.edits, { asleep_minutes: 425 });
-  assert.equal(parseBackup(JSON.parse(encoded), scope).version, 2);
+  assert.equal(parseBackup(JSON.parse(encoded), scope).version, 3);
   assert.throws(() => parseBackup(backup, "demo"));
 });
 
@@ -37,7 +37,7 @@ test("version 1 is migrated and malformed or repeated rows are rejected", () => 
   assert.equal(parseBackup({ ...header, records: [weight] }, scope).data.records[0].payload.kg, 79);
   assert.throws(() => parseBackup({ ...header, records: [weight, weight] }, scope));
   assert.throws(() => parseBackup({ ...header, records: [{ ...weight, payload: { day, kg: "99" } }] }, scope));
-  assert.throws(() => parseBackup({ ...header, version: 3, records: [] }, scope));
+  assert.throws(() => parseBackup({ ...header, version: 4, records: [] }, scope));
 });
 
 test("restore skips duplicates, conflicts and tombstones, including stale previews", () => {
@@ -48,4 +48,21 @@ test("restore skips duplicates, conflicts and tombstones, including stale previe
   assert.equal(planLocalRestore(incoming, { [key]: { ...weight, payload: null } }).conflict, 1);
   const defaultDemo = demoBackupData(sampleRows(day));
   assert.deepEqual(createBackup("demo", defaultDemo).data.records.length, defaultDemo.records.length);
+});
+
+test("v1/v2 are readable and v3 round-trips Apple Health metadata without confusing zero and missing", () => {
+  const stamp = day + "T17:00:00Z";
+  const step = { day, steps: 6600, override_steps: 0, is_final: false, observed_at: stamp, received_at: stamp };
+  const backup = createBackup("account", { ...empty, steps: [step] }, new Date(stamp));
+  assert.deepEqual(parseBackup(JSON.parse(JSON.stringify(backup)), "account").data.steps, [step]);
+  assert.deepEqual(backupDates(backup.data), { from: day, to: day });
+  const header = { ...backup, version: 2, data: { records: [weight], nights: [], reports: [] } };
+  assert.deepEqual(parseBackup(header, "account").data.steps, []);
+  assert.throws(() => createBackup("account", { ...empty, steps: [step, step] }));
+  for (const invalid of [{ ...step, steps: -1 }, { ...step, override_steps: 1.5 }, { ...step, is_final: "false" }, { ...step, received_at: day }])
+    assert.throws(() => createBackup("account", { ...empty, steps: [invalid] }));
+  const demo = createBackup("demo", demoBackupData([], [step]));
+  assert.deepEqual(planLocalRestore(demo.data, {}).addedSteps, [step]);
+  assert.equal(planLocalRestore(demo.data, {}, [step]).duplicate, 1);
+  assert.equal(planLocalRestore(demo.data, {}, [{ ...step, steps: 99 }]).conflict, 1);
 });

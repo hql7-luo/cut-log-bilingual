@@ -7,7 +7,7 @@ import { useLanguage } from "./language";
 
 export type PlotPoint = {
   day: string; values: (number | null)[]; details?: string; label?: string;
-  axisCaption?: string; barLabel?: string; state?: "missing" | "future";
+  axisCaption?: string; barLabel?: string; partial?: boolean; state?: "missing" | "future";
 };
 export type PlotKey = { label: string; color: string; dashed?: boolean };
 type DurationDisplay = { format: (value: number, compact?: boolean) => string; ticks: (peak: number) => number[] };
@@ -15,10 +15,10 @@ const width = 720;
 const height = 160;
 
 // All points get the same time slot. Unrecorded values interrupt lines and leave bars empty.
-export function AnalyticsPlot({ points, series, unit, kind = "line", reference, label, zero = false, showLegend = true, calendar = false, connect = false, selectedDay, onSelectDay, duration }: {
+export function AnalyticsPlot({ points, series, unit, kind = "line", reference, label, zero = false, showLegend = true, calendar = false, connect = false, selectedDay, onSelectDay, duration, barLabels = false }: {
   points: PlotPoint[]; series: PlotKey[]; unit: string; kind?: "line" | "stack" | "bars";
   reference?: number | null; label: string; zero?: boolean; showLegend?: boolean; calendar?: boolean; connect?: boolean; selectedDay?: string; onSelectDay?: (day: string) => void;
-  duration?: DurationDisplay;
+  duration?: DurationDisplay; barLabels?: boolean;
 }) {
   const { language } = useLanguage();
   const en = language === "en";
@@ -48,7 +48,7 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
     if (!calendar) return Math.min(points.length - 1, Math.max(0, Math.floor(relative * points.length)));
     return points.reduce((nearest, _, index) => Math.abs(x(index) - here) < Math.abs(x(nearest) - here) ? index : nearest, 0);
   };
-  const top = duration ? 24 : 4;
+  const top = duration ? 24 : barLabels ? 28 : 4;
   const y = (value: number) => top + (height - top - 4) * (max - value) / (max - min);
   const index = points.indexOf(selected);
   const formatter = new Intl.NumberFormat(en ? "en-US" : "zh-CN", { maximumFractionDigits: 1 });
@@ -82,7 +82,7 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
               offset += value;
               return <rect key={`${point.day}-${j}`} x={x(i) - barWidth / 2} y={Math.min(y(bottom), y(bottom + value))}
                 width={barWidth} height={Math.max(value === 0 ? 1 : 0, Math.abs(y(bottom) - y(bottom + value)))}
-                className="analytics-mark-bar" data-selected={i === index} fill={series[j].color}/>;
+                className="analytics-mark-bar" data-selected={i === index} data-partial={point.partial || undefined} fill={series[j].color}/>;
             });
           }) : series.map((key, j) => {
             const path = points.map((point, i) => {
@@ -98,7 +98,7 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
             </g>;
           })}
         </svg>
-        {duration && <div className="analytics-bar-labels" aria-hidden="true">{points.map((point, i) => {
+        {(duration || barLabels) && <div className="analytics-bar-labels" aria-hidden="true">{points.map((point, i) => {
           if (!point.barLabel) return null;
           const total = point.values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
           return <span key={point.day} data-state={point.state} style={{ left: `${x(i) / width * 100}%`, top: `${y(total) / height * 100}%` }}>{point.barLabel}</span>;
@@ -126,7 +126,7 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
             setActive(points[i].day);
             onSelectDay?.(points[i].day);
           }}/>
-        {duration ? <div className="analytics-slot-labels" aria-hidden="true">{points.map((point, i) =>
+        {(duration || barLabels) ? <div className="analytics-slot-labels" aria-hidden="true">{points.map((point, i) =>
           <span key={point.day} data-state={point.state} style={{ left: `${x(i) / width * 100}%` }}>
             {compactDay(point.day)}{point.axisCaption && <small>{point.axisCaption}</small>}
           </span>)}</div> : <div className="analytics-x" aria-hidden="true">{dateTicks.map((i) =>

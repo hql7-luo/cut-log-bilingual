@@ -1,9 +1,11 @@
 "use client";
 
+import { planLocalRestore, type BackupData } from "./backup";
+import { DEMO_EDITION } from "./public-config";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { todayLA } from "./dates.ts";
 import { rowKey, type Change, type Row } from "./model.ts";
-import { applyChanges, emptySnapshot, mergeRemote, updateSnapshot, usesVolatileStorage, visibleRows } from "./persistence.ts";
+import { applyChanges, visibleDemoSteps, emptySnapshot, mergeRemote, updateSnapshot, usesVolatileStorage, visibleRows } from "./persistence.ts";
 import { CLOUD_ENABLED } from "./public-config.ts";
 import { authAction, authCallback, endSession, freshSession, isSessionStorageKey, pullRows, pushRow,
   readSession, saveSession, setPassword, type Session } from "./supabase.ts";
@@ -207,9 +209,27 @@ export function useTracker(today: string, auth: ReturnType<typeof useCloudAuth>)
     if (isCloud) void sync();
   }
 
+  const demoSteps = useMemo(() => DEMO_EDITION && !isCloud ? visibleDemoSteps(snapshot, today) : undefined,
+    [snapshot, today, isCloud]);
+
+  async function restoreDemo(data: BackupData, ticket: string) {
+    if (!ready || isCloud || !DEMO_EDITION) throw new Error("demo restore unavailable");
+    let result: ReturnType<typeof planLocalRestore> | undefined;
+    let applied = false;
+    await commit((before) => {
+      result = planLocalRestore(data, before.rows, visibleDemoSteps(before, todayRef.current));
+      applied = result.ticket === ticket;
+      if (!applied) return before;
+      const next = applyChanges(before, result.additions, false);
+      return { ...next, demoSteps: [...(before.demoSteps ?? []), ...result.addedSteps] };
+    });
+    if (!result) throw new Error("demo restore unavailable");
+    return { ...result, applied };
+  }
+
   async function discardExamples() {
     const next = await commit((before) => ({
-      ...before, rows: Object.fromEntries(Object.entries(before.rows).filter(([, row]) => !row.sample)),
+      ...before, demoSteps: [], rows: Object.fromEntries(Object.entries(before.rows).filter(([, row]) => !row.sample)),
     }));
     return next;
   }
@@ -242,5 +262,5 @@ export function useTracker(today: string, auth: ReturnType<typeof useCloudAuth>)
   }
 
   return { ready, isCloud, rows, snapshot, running, problem, volatile: usesVolatileStorage(),
-    sync, save, discardExamples, importGuest, resolveConflict };
+    sync, save, demoSteps, restoreDemo, discardExamples, importGuest, resolveConflict };
 }

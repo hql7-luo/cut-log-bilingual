@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { shiftDay } from "./dates";
 import { DEMO_EDITION } from "./public-config";
 import { EMPTY_SLEEP, sampleSleep, type Night, type SleepData, type SleepSyncSummary } from "./sleep";
-import { sampleSteps, type StepDay } from "./steps";
+import type { StepDay } from "./steps";
 import { pullSteps, pullNightHistory, pullSleep, pullSleepStatus } from "./supabase";
 import type { useCloudAuth } from "./use-tracker";
 
@@ -82,14 +82,13 @@ export function useHealthNights(auth: ReturnType<typeof useCloudAuth>, today: st
   };
 }
 
-export function useStepHistory(auth: ReturnType<typeof useCloudAuth>, today: string, from: string, to: string, enabled: boolean, examples: boolean):
+export function useStepHistory(auth: ReturnType<typeof useCloudAuth>, from: string, to: string, enabled: boolean, demoSteps: StepDay[] | undefined):
   { rows: StepDay[]; status: "ready" | "signedOut" | "loading" | "error" } {
   const owner = auth.session?.user.id;
-  const sample = useMemo(() => DEMO_EDITION && examples && enabled ? sampleSteps(today) : [], [today, examples, enabled]);
   const read = useCallback((token: string, signal: AbortSignal) => pullSteps(token, from, to, signal), [from, to]);
   const result = useAccountRead(owner ? [owner, "steps", from, to].join(":") : undefined, enabled && !DEMO_EDITION, auth.token, read);
   return {
-    rows: DEMO_EDITION ? sample.filter((row) => row.day >= from && row.day <= to) : result?.data ?? [],
+    rows: DEMO_EDITION ? (demoSteps ?? []).filter((row) => row.day >= from && row.day <= to) : result?.data ?? [],
     status: DEMO_EDITION ? "ready" : !owner ? auth.ready ? "signedOut" : "loading" : result?.status ?? "loading",
   };
 }

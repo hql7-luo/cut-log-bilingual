@@ -19,7 +19,7 @@ export function stepHistory(rows: StepDay[], through: string, days: number) {
     return { day, record: dates.get(day) };
   });
   const recorded = slots.flatMap(({ record }) => record ? [record] : []);
-  const complete = recorded.filter((row) => row.is_final || row.override_steps !== null);
+  const complete = recorded.filter((row) => row.is_final);
   return { slots, recorded: recorded.length, complete: complete.length, average: mean(complete.map(effectiveSteps)) };
 }
 

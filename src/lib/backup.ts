@@ -1,4 +1,5 @@
-import { isDay } from "./dates.ts";
+import { isDay, todayLA } from "./dates.ts";
+import type { StepDay } from "./steps.ts";
 import { MEALS, WORKOUT_KINDS, rowKey, type Change, type Row } from "./model.ts";
 
 export const MAX_BACKUP_BYTES = 8 * 1024 * 1024;
@@ -7,9 +8,9 @@ export const BACKUP_KINDS = ["profile", "food", "food_day", "workout", "weight",
 type ObjectValue = Record<string, unknown>;
 type SavedRecord = Omit<Change, "payload"> & { payload: NonNullable<Change["payload"]> };
 type SavedNight = { night: ObjectValue; correction: ObjectValue | null };
-export type BackupData = { records: SavedRecord[]; nights: SavedNight[]; reports: ObjectValue[] };
+export type BackupData = { records: SavedRecord[]; nights: SavedNight[]; reports: ObjectValue[]; steps: StepDay[] };
 export type BackupScope = "account" | "demo";
-export type Backup = { format: "daybaseline-backup"; version: 2; createdAt: string; scope: BackupScope; data: BackupData };
+export type Backup = { format: "daybaseline-backup"; version: 3; createdAt: string; scope: BackupScope; data: BackupData };
 export type RestoreCounts = { add: number; duplicate: number; conflict: number; ticket: string };
 
 const object = (value: unknown): value is ObjectValue => !!value && typeof value === "object" && !Array.isArray(value);
@@ -64,17 +65,31 @@ function normalizedRecord(entry: unknown, scope: BackupScope): SavedRecord {
     ...(scope === "demo" && entry.sample === true ? { sample: true } : {}) };
 }
 
-// Version 1 used flat records and raw sleep entries with no correction wrapper.
+// Keep the Apple Health source and the owner's override separate in the archive.
+function normalizedStep(entry: unknown): StepDay {
+  const count = (value: unknown): value is number => finite(value) && Number.isInteger(value) && value >= 0 && value <= 200000;
+  const stepStamp = (value: unknown): value is string => stamp(value) && /(?:Z|[+-]\d{2}:\d{2})$/i.test(value);
+  if (!object(entry) || !day(entry.day) || !count(entry.steps) || (entry.override_steps !== null && !count(entry.override_steps))
+    || typeof entry.is_final !== "boolean" || !stepStamp(entry.observed_at) || !stepStamp(entry.received_at)
+    || entry.day > todayLA(new Date(entry.observed_at))) throw new Error("invalid step backup");
+  return { day: entry.day, steps: entry.steps, override_steps: entry.override_steps, is_final: entry.is_final,
+    observed_at: entry.observed_at, received_at: entry.received_at };
+}
+
+// Version 1 used flat records and raw sleep entries. Version 2 did not contain steps.
 export function parseBackup(input: unknown, scope: BackupScope): Backup {
   const root = cleanBackup(input);
   if (!object(root) || root.format !== "daybaseline-backup" || !stamp(root.createdAt)
-    || (root.version !== 1 && root.version !== 2) || root.scope !== scope) throw new Error("invalid backup version or scope");
+    || (root.version !== 1 && root.version !== 2 && root.version !== 3) || root.scope !== scope) throw new Error("invalid backup version or scope");
   const v1 = root.version === 1;
   const inputData = v1 && !object(root.data)
     ? { records: root.records, nights: root.nights ?? [], reports: root.reports ?? [] } : root.data;
   if (!object(inputData) || !Array.isArray(inputData.records) || !Array.isArray(inputData.nights) || !Array.isArray(inputData.reports)
-    || inputData.records.length + inputData.nights.length + inputData.reports.length > 15000
     || (scope === "demo" && (inputData.nights.length || inputData.reports.length))) throw new Error("invalid backup data");
+  const inputSteps = root.version < 3 ? [] : inputData.steps;
+  if (!Array.isArray(inputSteps) || inputData.records.length + inputData.nights.length + inputData.reports.length + inputSteps.length > 15000)
+    throw new Error("invalid step backup");
+  const steps = inputSteps.map(normalizedStep);
   const records = inputData.records.map((entry) => normalizedRecord(entry, scope));
   const nights = inputData.nights.map((entry): SavedNight => {
     if (!object(entry)) throw new Error("invalid sleep data");
@@ -92,18 +107,18 @@ export function parseBackup(input: unknown, scope: BackupScope): Backup {
       || !stamp(entry.observed_at) || !text(entry.summary) || !text(entry.advice)) throw new Error("invalid health report");
     return entry;
   });
-  for (const keys of [records.map(rowKey), nights.map(({ night }) => night.day), reports.map(({ kind, day }) => `${kind}:${day}`)]) {
+  for (const keys of [records.map(rowKey), nights.map(({ night }) => night.day), reports.map(({ kind, day }) => `${kind}:${day}`), steps.map(({ day }) => day)]) {
     if (new Set(keys).size !== keys.length) throw new Error("duplicate record identifier in backup");
   }
-  return { format: "daybaseline-backup", version: 2, createdAt: root.createdAt, scope, data: { records, nights, reports } };
+  return { format: "daybaseline-backup", version: 3, createdAt: root.createdAt, scope, data: { records, nights, reports, steps } };
 }
 
-export function createBackup(scope: BackupScope, data: BackupData, now = new Date()) {
-  return parseBackup({ format: "daybaseline-backup", version: 2, createdAt: now.toISOString(), scope, data }, scope);
+export function createBackup(scope: BackupScope, data: Omit<BackupData, "steps"> & { steps?: StepDay[] }, now = new Date()) {
+  return parseBackup({ format: "daybaseline-backup", version: 3, createdAt: now.toISOString(), scope, data: { ...data, steps: data.steps ?? [] } }, scope);
 }
 
-export function demoBackupData(rows: Row[]): BackupData {
-  return { records: rows.flatMap(({ kind, id, payload, sample }) => payload === null ? [] : [{ kind, id, payload, ...(sample ? { sample } : {}) }]), nights: [], reports: [] };
+export function demoBackupData(rows: Row[], steps: StepDay[] = []): BackupData {
+  return { records: rows.flatMap(({ kind, id, payload, sample }) => payload === null ? [] : [{ kind, id, payload, ...(sample ? { sample } : {}) }]), nights: [], reports: [], steps };
 }
 
 export function backupDates(data: BackupData) {
@@ -113,7 +128,7 @@ export function backupDates(data: BackupData) {
       const values = saved[key];
       return Array.isArray(values) ? values.map((entry) => entry?.day ?? entry?.fromDay) : [];
     })].filter(day);
-  }), ...data.nights.map(({ night }) => night.day).filter(day), ...data.reports.map((report) => report.day).filter(day)].sort();
+  }), ...data.nights.map(({ night }) => night.day).filter(day), ...data.reports.map((report) => report.day).filter(day), ...data.steps.map((step) => step.day)].sort();
   return dates.length ? { from: dates[0], to: dates[dates.length - 1] } : null;
 }
 
@@ -124,7 +139,7 @@ function ordered(value: unknown): unknown {
 }
 
 // Local restore uses the same safe-merge rules and rechecks the preview in the storage transaction.
-export function planLocalRestore(data: BackupData, rows: Record<string, Row>) {
+export function planLocalRestore(data: BackupData, rows: Record<string, Row>, steps: StepDay[] = []) {
   const additions: SavedRecord[] = [];
   let duplicate = 0;
   let conflict = 0;
@@ -135,5 +150,14 @@ export function planLocalRestore(data: BackupData, rows: Record<string, Row>) {
     conflict++;
     return "conflict";
   });
-  return { additions, duplicate, conflict, add: additions.length, ticket: decisions.join(",") };
+  const addedSteps: StepDay[] = [];
+  const dates = new Map(steps.map((row) => [row.day, row]));
+  const stepDecisions = data.steps.map((incoming) => {
+    const existing = dates.get(incoming.day);
+    if (!existing) { addedSteps.push(incoming); return "add"; }
+    if (JSON.stringify(ordered(incoming)) === JSON.stringify(ordered(existing))) { duplicate++; return "duplicate"; }
+    conflict++;
+    return "conflict";
+  });
+  return { additions, addedSteps, duplicate, conflict, add: additions.length + addedSteps.length, ticket: [...decisions, ...stepDecisions].join(",") };
 }
