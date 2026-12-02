@@ -4,10 +4,10 @@ import { json } from "./providers.ts";
 
 export type AgentAction = "list" | "get" | "preview" | "create" | "update" | "delete" | "create_workout";
 
-export function agentToken(request: Request) {
+export function agentToken(request: Request, tokenPattern = AGENT_TOKEN) {
   if (!CLOUD_ENABLED || process.env.FITNESS_AGENT_ENABLED !== "1") throw new AgentInputError("agent_disabled", "The agent API is disabled.", 503);
   const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
-  if (!/^Bearer\s+/i.test(request.headers.get("authorization") ?? "") || !AGENT_TOKEN.test(token)) {
+  if (!/^Bearer\s+/i.test(request.headers.get("authorization") ?? "") || !tokenPattern.test(token)) {
     throw new AgentInputError("invalid_token", "Use a dedicated connector bearer token.", 401);
   }
   return token;
