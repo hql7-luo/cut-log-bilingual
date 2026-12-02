@@ -134,3 +134,40 @@
 @media (max-width: 689px) {
   .timing-list > button, .workout-period > .text-link { min-height: 44px; }
 }
+
+/* Keep secondary analyses compact and use the existing calendar palette. */
+.feature-disclosure > summary { cursor: pointer; font-weight: 650; padding-block: 7px; }
+.feature-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding-block: 10px; }
+.feature-row + .feature-row { border-top: 1px solid var(--line); }
+.feature-row p { margin-block: 0 4px; }
+.calendar-metrics { margin-block: 8px 14px; }
+.calendar-day.training { --calendar-tone: var(--accent-text); }
+.calendar-day.sleep { --calendar-tone: var(--sleep-deep); }
+.calendar-day.weight { --calendar-tone: var(--good); }
+.calendar-day:is(.training, .sleep, .weight) { color: var(--calendar-tone, var(--accent-text)); background: color-mix(in srgb, var(--calendar-tone, var(--accent-text)) 12%, var(--inset)); }
+.calendar-day.training span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-day.missing small { color: var(--muted); }
+.calendar-health-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.calendar-health-figures dd { font-size: 1rem; }
+
+.review-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.review-controls label { display: flex; align-items: center; gap: 8px; }
+.review-table-scroll { overflow-x: auto; }
+.review-table { font-size: .86rem; width: 100%; margin: 0; }
+.review-table > div { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px; padding: 9px 0; }
+.review-table > div + div { border-top: 1px solid var(--line); }
+.review-table dd { margin: 0; text-align: end; }
+.review-table small { display: block; color: var(--muted); }
+.monthly-review { border-collapse: collapse; table-layout: fixed; }
+.monthly-review th, .monthly-review td { border-bottom: 1px solid var(--line); padding: 8px 5px; text-align: end; }
+.monthly-review th:first-child { text-align: start; width: 42%; font-weight: 500; }
+.review-actions h3 { font-size: .93rem; }
+.review-actions ul { padding-inline-start: 20px; margin-block: 5px; }
+
+.rest-timer { border-block-start: 1px solid var(--line); font-size: .88rem; }
+.rest-timer summary { padding: 10px 0; cursor: pointer; font-weight: 600; }
+.rest-timer .timer-digits { float: inline-end; font-variant-numeric: tabular-nums; }
+.rest-timer-controls { display: grid; gap: 8px; padding-block-end: 10px; justify-items: start; }
+.rest-timer-controls label { display: flex; gap: 10px; align-items: center; }
+.rest-timer-controls input { width: 7ch; }
+.rest-timer-controls > [role="status"]:empty { display: none; }

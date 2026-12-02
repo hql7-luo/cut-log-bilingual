@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { shiftDay } from "./dates";
 import { DEMO_EDITION } from "./public-config";
-import { EMPTY_SLEEP, sampleSleep, type SleepData, type SleepSyncSummary } from "./sleep";
-import { pullSleep, pullSleepStatus } from "./supabase";
+import { EMPTY_SLEEP, sampleSleep, type Night, type SleepData, type SleepSyncSummary } from "./sleep";
+import { pullNightHistory, pullSleep, pullSleepStatus } from "./supabase";
 import type { useCloudAuth } from "./use-tracker";
 
 type ReadStatus = "loading" | "error" | "ready";
@@ -65,5 +65,18 @@ export function useSleep(auth: ReturnType<typeof useCloudAuth>, today: string, d
     ...(windowRead?.data ?? EMPTY_SLEEP),
     status: windowRead?.status ?? "loading",
     sync: { status: syncRead?.status ?? "loading", summary: syncRead?.data ?? null },
+  };
+}
+
+
+// Secondary pages load only the nights needed for their active view.
+export function useHealthNights(auth: ReturnType<typeof useCloudAuth>, today: string, from: string | null, to: string, enabled: boolean): { nights: Night[]; status: "ready" | "signedOut" | "loading" | "error" } {
+  const owner = auth.session?.user.id;
+  const sample = useMemo(() => DEMO_EDITION ? sampleSleep(today).nights : [], [today]);
+  const read = useCallback((token: string, signal: AbortSignal) => pullNightHistory(token, from, to, signal), [from, to]);
+  const result = useSleepRead(owner ? [owner, from ?? "all", to].join(":") : undefined, enabled && !DEMO_EDITION, auth.token, read);
+  return {
+    nights: DEMO_EDITION ? sample.filter(({ day }) => (!from || day >= from) && day <= to) : result?.data ?? [],
+    status: DEMO_EDITION ? "ready" : !owner ? auth.ready ? "signedOut" : "loading" : result?.status ?? "loading",
   };
 }

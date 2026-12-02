@@ -5,8 +5,12 @@ import { useMemo, useState } from "react";
 import { calendarDays, calendarPeriod, calendarStats, CALENDAR_VIEWS, shiftMonth, type CalendarDayStats, type CalendarView } from "../lib/calendar";
 import { dayIndex, dateTitle, monthTitle, shiftDay, weekStart } from "../lib/dates";
 import type { Language, Translate } from "../lib/locale";
-import { recordsOf, type Profile, type Row } from "../lib/model";
-import { whole } from "../lib/nutrition";
+import { MUSCLE_LABELS, WORKOUT_LABELS, recordsOf, workoutMuscles, type Profile, type Row } from "../lib/model";
+import { number, whole } from "../lib/nutrition";
+import { sleepDuration, type Night } from "../lib/sleep";
+import { datedWeighIns } from "../lib/trends";
+import { useHealthNights } from "../lib/use-sleep";
+import { formatWorkoutDuration } from "../lib/workout-analytics";
 import { DailyBalanceStatus, FoodList, nutritionCopy, TrainingEstimateNotes, WorkoutList } from "./dashboard";
 import { BalanceAverages, balanceAmount, balanceKind, energyCopy, EnergyMeasures, historyBalance, IntakeSuggestion, intakeStatus } from "./energy-balance";
 import { Button, Modal } from "./ui";
@@ -28,8 +32,22 @@ const calendarCopy = {
     currentGoals: "Historical goals without a saved value use current settings.",
   },
 };
+const modes = ["calories", "training", "sleep", "weight"] as const;
+type CalendarMetric = typeof modes[number];
+type CalendarDestination = "food" | "training" | "sleep" | "progress";
+const metricLabels = { zh: { calories: "热量", training: "训练", sleep: "睡眠", weight: "体重" },
+  en: { calories: "Calories", training: "Training", sleep: "Sleep", weight: "Weight" } };
+const healthCopy = {
+  zh: { title: "健康日历", category: "健康指标", empty: "未记录", future: "未来日期",
+    loading: "正在读取睡眠记录…", error: "暂无法读取睡眠记录。", signedOut: "登录后查看同步的睡眠记录。",
+    food: "查看饮食", training: "查看训练", sleep: "查看睡眠", weight: "查看体重" },
+  en: { title: "Health calendar", category: "Health metrics", empty: "No record", future: "Future date",
+    loading: "Loading sleep records…", error: "Sleep records are currently unavailable.", signedOut: "Sign in to see synced sleep records.",
+    food: "View food", training: "View training", sleep: "View sleep", weight: "View weight" },
+};
+
 type CalendarProps = { rows: Row[]; profile: Profile; today: string; addFood: (day: string) => void };
-type CalendarCell = { day: string; label: string; value?: string; caption?: string; tone?: "deficit" | "surplus" | "recorded" };
+type CalendarCell = { day: string; label: string; value?: string; caption?: string; tone?: "deficit" | "surplus" | "recorded" | "training" | "sleep" | "weight" | "missing" };
 
 // Period totals label the dates used for each estimate.
 function EnergyFigures({ intake, target, expenditure, shortfall }: {
@@ -100,7 +118,7 @@ function CalendarGrid({ days, selected, today, monthLabel, select }: {
         const future = day > today;
         return <button type="button" key={day} aria-pressed={day === selected} disabled={future}
           aria-current={day === today ? "date" : undefined}
-          aria-label={future ? day : `${day}${language === "zh" ? "，" : ", "}${label}`} className={`calendar-day ${tone ?? ""}`} onClick={() => select(day)}>
+          aria-label={future ? `${day} · ${healthCopy[language].future}` : `${day}${language === "zh" ? "，" : ", "}${label}`} className={`calendar-day ${tone ?? ""}`} onClick={() => select(day)}>
           <strong>{Number(day.slice(8, 10))}</strong>
           {value && <small>{value}</small>}
           {caption && <span>{caption}</span>}
@@ -111,7 +129,8 @@ function CalendarGrid({ days, selected, today, monthLabel, select }: {
 }
 
 // Home and the calendar share the same daily totals and underlying records.
-function CalendarDayDetails({ active, rows, today, addFood, close, onFoodComplete }: {
+function CalendarDayDetails({ active, rows, today, night, sleepStatus, kg, jump, addFood, close, onFoodComplete }: {
+  night?: Night; sleepStatus: ReturnType<typeof useHealthNights>["status"]; kg?: number; jump: (page: CalendarDestination) => void;
   active: CalendarDayStats; rows: Row[]; today: string; addFood: (day: string) => void; close: () => void;
   onFoodComplete: (complete: boolean) => void;
 }) {
@@ -134,14 +153,23 @@ function CalendarDayDetails({ active, rows, today, addFood, close, onFoodComplet
     </p>}
     <DailyBalanceStatus day={active} onFoodComplete={onFoodComplete}/>
     {isToday && <IntakeSuggestion day={active}/>}
-    <TrainingEstimateNotes day={active} isToday={isToday} expanded/>
+    <TrainingEstimateNotes day={active} isToday={isToday}/>
+    <dl className="calendar-figures calendar-health-figures">
+      <div><dt>{metricLabels[language].sleep}</dt><dd>{night ? sleepDuration(night.asleep_minutes, language === "en") :
+        sleepStatus === "ready" ? healthCopy[language].empty : healthCopy[language][sleepStatus]}</dd>
+        <button className="text-link" type="button" onClick={() => jump("sleep")}>{healthCopy[language].sleep}</button></div>
+      <div><dt>{metricLabels[language].weight}</dt><dd>{kg === undefined ? healthCopy[language].empty : `${number.format(kg)} kg`}</dd>
+        <button className="text-link" type="button" onClick={() => jump("progress")}>{healthCopy[language].weight}</button></div>
+    </dl>
     <div className="calendar-logs">
       <section aria-labelledby="calendar-day-workouts">
         <h3 id="calendar-day-workouts">{t("训练记录")}</h3>
+        <button className="text-link" type="button" onClick={() => jump("training")}>{healthCopy[language].training}</button>
         {workouts.length ? <WorkoutList rows={workouts}/> : <p className="fine">{t("当天没有训练记录。")}</p>}
       </section>
       <section aria-labelledby="calendar-day-foods">
         <h3 id="calendar-day-foods">{t("饮食记录")}</h3>
+        <button className="text-link" type="button" onClick={() => jump("food")}>{healthCopy[language].food}</button>
         {foods.length ? <FoodList rows={foods} mealHeading="h4"/> : <p className="fine">{t("当天没有饮食记录。")}</p>}
       </section>
     </div>
@@ -175,14 +203,60 @@ export function MonthDatePicker({ rows, profile, today, selected, mode, select, 
   </Modal>;
 }
 
-export function CalendarPage({ rows, profile, today, now, addFood, onFoodComplete }: CalendarProps & {
+export function CalendarPage({ rows, profile, today, now, auth, addFood, onFoodComplete, jump }: CalendarProps & {
+  auth: Parameters<typeof useHealthNights>[0]; jump: (page: CalendarDestination, day: string) => void;
   now: Date; onFoodComplete: (day: string, complete: boolean) => void;
 }) {
   const { language, t } = useLanguage();
+  const [metric, setMetric] = useState<CalendarMetric>("calories");
   const [view, setView] = useState<CalendarView>("month");
   const [selected, setSelected] = useState(today);
   const [detailOpen, setDetailOpen] = useState(false);
   const { start, end, label } = calendarPeriod(selected, view, language);
+  const copy = healthCopy[language];
+  const sleep = useHealthNights(auth, today, start, end > today ? today : end, metric === "sleep" || detailOpen);
+  const nights = new Map(sleep.nights.map((night) => [night.day, night]));
+  const weights = useMemo(() => new Map(datedWeighIns(rows).map(({ day, kg }) => [day, kg])), [rows]);
+  const workouts = useMemo(() => {
+    const grouped = new Map<string, ReturnType<typeof recordsOf<"workout">>>();
+    for (const row of recordsOf(rows, "workout")) {
+      const { day } = row.payload;
+      const group = grouped.get(day) ?? [];
+      group.push(row);
+      grouped.set(day, group);
+    }
+    return grouped;
+  }, [rows]);
+
+  function healthCell(stats: CalendarDayStats): CalendarCell {
+    if (metric === "calories") return balanceCell(stats, today, language, t);
+    const { day } = stats;
+    const missing: CalendarCell = { day, label: copy.empty, value: day > today ? undefined : "—", tone: "missing" };
+    if (metric === "sleep") {
+      const night = nights.get(day);
+      if (!night) return sleep.status === "ready" ? missing : { day, label: copy[sleep.status] };
+      const value = sleepDuration(night.asleep_minutes, language === "en");
+      return { day, label: value, value, tone: metric };
+    }
+    if (metric === "weight") {
+      const kg = weights.get(day);
+      return kg === undefined ? missing : { day, label: `${number.format(kg)} kg`, value: number.format(kg), tone: metric };
+    }
+    const sessions = workouts.get(day);
+    if (!sessions?.length) return missing;
+    const minutes = sessions.flatMap(({ payload }) => payload.minutes === null ? [] : [payload.minutes]);
+    const labels = [...new Set(sessions.map(({ payload }) => {
+      if (payload.kind !== "strength") return payload.activityName || t(WORKOUT_LABELS[payload.kind]);
+      const muscles = workoutMuscles(payload);
+      return muscles.length ? muscles.map((muscle) => t(MUSCLE_LABELS[muscle])).join(" / ") : t(WORKOUT_LABELS.strength);
+    }))];
+    const value = minutes.length ? formatWorkoutDuration(minutes.reduce((total, count) => total + count, 0), language, true) : undefined;
+    const caption = labels.length === 1 ? labels[0] : language === "en" ? `${sessions.length} logs` : `${sessions.length} 项`;
+    const incomplete = minutes.length < sessions.length;
+    return { day, label: [value, ...labels, incomplete ? (language === "en" ? "Some durations missing" : "部分时长未记") : null].filter(Boolean).join(" · "),
+      value: value && incomplete ? value + "*" : value, caption, tone: metric };
+  }
+
   const liveNow = selected === today && detailOpen ? now : undefined;
   const stats = useMemo(() => calendarStats(rows, profile, start, end, today, liveNow), [rows, profile, start, end, today, liveNow]);
   const active = stats.days.find(({ day }) => day === selected) ?? stats.days[0];
@@ -207,7 +281,11 @@ export function CalendarPage({ rows, profile, today, now, addFood, onFoodComplet
         <Button variant="quiet" onClick={() => setSelected(today)}>{t("今天")}</Button>
       </div>
       <PeriodHeading label={label} canAdvance={end < today} move={move}/>
-      <EnergyFigures intake={stats.recorded ? stats.consumed : null} target={stats.recorded ? stats.target : null}
+      <div className="segments compact calendar-metrics" role="group" aria-label={copy.category}>
+        {modes.map((mode) => <button type="button" key={mode} aria-pressed={metric === mode} onClick={() => setMetric(mode)}>
+          {metricLabels[language][mode]}</button>)}
+      </div>
+      {metric === "calories" && <><EnergyFigures intake={stats.recorded ? stats.consumed : null} target={stats.recorded ? stats.target : null}
         expenditure={stats.estimatedExpenditure} shortfall={stats.estimatedShortfall}/>
       <p className="fine">{coverage}</p>
       {stats.days.some(({ day, kcal, targetSaved }) => day < today && kcal !== null && !targetSaved) &&
@@ -215,17 +293,22 @@ export function CalendarPage({ rows, profile, today, now, addFood, onFoodComplet
       {stats.unestimatedWorkouts > 0 && <p className="fine">{language === "en" ?
         `${stats.unestimatedWorkouts} workouts could not be estimated.` : `有 ${stats.unestimatedWorkouts} 项训练暂无法估算消耗。`}</p>}
       {active.expenditure === null && <a href="#settings" className="text-link">{nutritionCopy[language].profile}</a>}
-      <BalanceAverages rows={rows} profile={profile} day={selected} today={today}/>
+      <BalanceAverages rows={rows} profile={profile} day={selected} today={today}/></>}
     </section>
-    <section className="card padded" aria-label={t("每日热量差日历")}>
-      <p className="fine">{calendarCopy[language].legend}</p>
+    <section className="card padded" aria-label={copy.title}>
+      {metric === "calories" ? <p className="fine">{calendarCopy[language].legend}</p> :
+        metric === "sleep" && sleep.status !== "ready" ? <p className="fine" role="status">{copy[sleep.status]}</p> :
+          <p className="fine">{metric === "weight" ? "kg · " : ""}— {copy.empty}
+            {metric === "training" && (language === "en" ? " · * Some workout durations are missing" : " · * 部分训练未记录时长")}</p>}
       <div className={view === "quarter" ? "calendar-quarter" : ""}>
-        {months.map((days) => <CalendarGrid key={days[0].day} days={days.map((day) => balanceCell(day, today, language, t))} selected={selected} today={today}
+        {months.map((days) => <CalendarGrid key={days[0].day} days={days.map(healthCell)} selected={selected} today={today}
           monthLabel={view === "quarter" ? monthTitle(days[0].day, language) : undefined}
           select={(day) => { setSelected(day); setDetailOpen(true); }}/>)}
       </div>
     </section>
     {detailOpen && <CalendarDayDetails active={active} rows={rows} today={today} close={() => setDetailOpen(false)}
+      night={nights.get(active.day)} kg={weights.get(active.day)} sleepStatus={sleep.status}
+      jump={(page) => { setDetailOpen(false); jump(page, active.day); }}
       addFood={(day) => { setDetailOpen(false); addFood(day); }} onFoodComplete={(complete) => onFoodComplete(active.day, complete)}/>}
   </div>;
 }

@@ -173,6 +173,24 @@ const nightColumns = "day,start_at,end_at,asleep_minutes,core_minutes,deep_minut
 const reportColumns = "kind,day,summary,advice,trend_30,coverage_days,observed_at";
 
 // The chart requests only the signed-in account's selected dates.
+export async function pullNightHistory(token: string, from: string | null, to: string, signal?: AbortSignal): Promise<Night[]> {
+  const table = "daybaseline_sleep";
+  const columns = nightColumns;
+  {
+    const nights: Night[] = [];
+    let previous: string | null = null;
+    for (;;) {
+      const lower: string = previous ? `day.gt.${previous},` : from ? `day.gte.${from},` : "";
+      const query = new URLSearchParams({ select: columns, and: `(${lower}day.lte.${to})`, order: "day.asc", limit: "300" });
+      const page = await request(`/rest/v1/${table}?${query}`, "GET", undefined, token, signal) as Night[];
+      if (!Array.isArray(page)) throw new Error("无法读取睡眠历史。");
+      nights.push(...page);
+      if (page.length < 300) return nights;
+      previous = page[page.length - 1].day;
+    }
+  }
+}
+
 export async function pullSleep(token: string, from: string, to: string, signal?: AbortSignal): Promise<SleepData> {
   const days = `(day.gte.${from},day.lte.${to})`;
   const nights = new URLSearchParams({ select: nightColumns, and: days, order: "day.asc", limit: "30" });
