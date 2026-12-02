@@ -19,6 +19,9 @@ import { Dashboard, FoodList } from "./dashboard";
 import { CalendarPage, MonthDatePicker } from "./calendar";
 import { StepsPanel } from "./steps";
 import { analyticsRows } from "../lib/analytics";
+import { validHealthEvent } from "../lib/health-events";
+import { MealShortcuts } from "./meal-shortcuts";
+import { validMealCombination } from "../lib/meal-shortcuts";
 import { NextMeal } from "./next-meal";
 import { MonthlyReview, RecoveryReview } from "./period-review";
 import { FoodModal, type Providers } from "./food-modal";
@@ -28,6 +31,8 @@ import { ProgressPage, WeightModal } from "./progress";
 import { SettingsPage, type Theme } from "./settings";
 import { SleepOverview, SleepPage } from "./sleep";
 import { useSleep, useStepHistory } from "../lib/use-sleep";
+import { TrainingPlanPanel } from "./training-plan";
+import type { SuggestedPlan } from "../lib/training-plan";
 import { TrainingPage, WorkoutModal } from "./training";
 import { TrainingCyclePanel, type SaveTrainingCycle } from "./training-cycle";
 import { Button, CardHead, Empty, Icon, IconButton, type IconName } from "./ui";
@@ -44,9 +49,9 @@ const nav = [
 type Page = typeof nav[number]["id"];
 const offline: Providers = { ai: false, usda: false, vision: false };
 
-type FoodDialog = { kind: "food"; day: string; meal?: Meal; items?: FoodDraft[]; keepDay?: boolean; row?: LogRow<"food"> };
+type FoodDialog = { kind: "food"; day: string; meal?: Meal; items?: FoodDraft[]; keepDay?: boolean; shortcut?: boolean; row?: LogRow<"food"> };
 type Dialog = FoodDialog
-  | { kind: "training"; day?: string; row?: LogRow<"workout"> }
+  | { kind: "training"; day?: string; row?: LogRow<"workout">; plan?: SuggestedPlan }
   | { kind: "weight"; day?: string; row?: LogRow<"weight"> } | { kind: "date-picker" };
 
 function mountName() {
@@ -132,7 +137,7 @@ function Tracker() {
   // Use the same date selection for the overview and both record pages.
   const datePickerMode = page === "today" ? "balance" : page === "food" || page === "training" ? page : null;
   const viewedDay = recordDay ?? today;
-  const sleep = useSleep(auth, today, page === "progress" ? today : viewedDay, page === "today" || page === "sleep" || page === "progress");
+  const sleep = useSleep(auth, today, (page === "progress" || page === "training") ? today : viewedDay, page === "today" || page === "sleep" || page === "progress" || page === "training");
   const historicalOverview = page === "today" && viewedDay !== today;
   const pageTitle = historicalOverview ? t`${compactDay(viewedDay)} 总览` : page === "sleep" && language === "en" ? "Sleep" : t(nav.find(({ id }) => id === page)!.title);
   const selectDay = (day: string) => setRecordDay(day);
@@ -195,7 +200,7 @@ function Tracker() {
     timer.current = setTimeout(() => setToast(null), undo ? 12_000 : 4500);
   }
 
-  const openFood = (day = today, options?: Pick<FoodDialog, "meal" | "items" | "keepDay">) =>
+  const openFood = (day = today, options?: Pick<FoodDialog, "meal" | "items" | "keepDay" | "shortcut">) =>
     setDialog({ kind: "food", day, ...options });
   const addFoodOnDate = (day: string) => openFood(day, { keepDay: true });
   const editFood = (row: LogRow<"food">) => setDialog({
@@ -444,10 +449,24 @@ function Tracker() {
           copy={(meal, items) => openFood(today, { meal, items: items.map(({ payload }) => payload), keepDay: true })} deletePreset={remove}/>
           {viewedDay === today && <NextMeal rows={store.rows} today={today} stats={dayStats}
             open={(items) => openFood(today, { items, keepDay: true })}/>}
+          <MealShortcuts rows={foods} saved={recordsOf(store.rows, "meal_combo")} today={today} selected={viewedDay}
+            preview={(meal, items) => openFood(today, { meal, items, keepDay: true, shortcut: true })}
+            remove={remove} save={async (combo) => {
+              if (!validMealCombination(combo)) throw new Error(language === "en" ? "Check the combination and portions." : "请检查组合名称及份量。");
+              await store.save((rows) => {
+                if (recordsOf(rows, "meal_combo").some(({ payload }) => normalize(payload.name) === normalize(combo.name))) {
+                  throw new Error(language === "en" ? "That combination name is already in use." : "已有同名组合，请换一个名称。");
+                }
+                return [{ kind: "meal_combo", id: makeId(), payload: combo }];
+              });
+              notify(language === "en" ? "Meal combination saved." : "已保存常用组合。");
+            }}/>
           <NutritionAnalytics steps={steps} records={store.rows} profile={profile} day={viewedDay} today={today}/>
         </div>}
         {page === "training" && <div className="dashboard-column">
           <TrainingCyclePanel rows={store.rows} today={today} settings={profile.trainingCycle} onSave={saveTrainingCycle}/>
+          <TrainingPlanPanel rows={store.rows} profile={profile} today={today} sleep={sleep} steps={steps} hasDraft={hasWorkoutDraft}
+            open={(plan) => setDialog({ kind: "training", day: today, plan: readLocalDraft(newWorkoutDraftKey) ? undefined : plan })}/>
           <TrainingPage today={today} day={viewedDay} selectDay={selectDay} rows={workouts} presets={workoutPresets} edit={editWorkout}
             add={addWorkout} remove={remove} deletePreset={remove} favorites={strengthFavorites} removeFavorite={remove} focus={trainingFocus}
             historyLinks={historyLinks} saveHistoryLink={saveStrengthHistoryLink} draftBadge={draftBadge}/>
@@ -460,7 +479,16 @@ function Tracker() {
           <MonthlyReview rows={store.rows} profile={profile} today={today} auth={auth} examples={useExampleHistory} stepHistory={stepHistory}/>
           <BodyMetrics items={profile.bodyMeasurements} today={today} demo={DEMO_EDITION && hasSamples} save={saveBodyMeasurement}/>
         </div>}
-        {page === "calendar" && <CalendarPage rows={store.rows} profile={profile} today={today} now={now} auth={auth} examples={useExampleHistory} stepHistory={stepHistory} addFood={addFoodOnDate}
+        {page === "calendar" && <CalendarPage rows={store.rows} profile={profile} today={today} now={now} auth={auth} examples={useExampleHistory} stepHistory={stepHistory} addFood={addFoodOnDate} removeEvent={remove}
+          saveEvent={async (event, before) => {
+            if (!validHealthEvent(event, today)) throw new Error(language === "en" ? "Check the event dates." : "请核对事件日期。");
+            await store.save((rows) => {
+              if (before && recordsOf(rows, "health_event").find(({ id }) => id === before.id)?.revision !== before.revision) {
+                throw new Error(language === "en" ? "This event changed. Reopen it and try again." : "事件已更新，请重新打开再编辑。");
+              }
+              return [{ kind: "health_event", id: before?.id ?? makeId(), payload: event, sample: before?.sample }];
+            });
+          }}
           jump={(destination, day) => {
             calendarJump.current = { page: destination, day };
             if (destination === "progress") {
@@ -480,7 +508,7 @@ function Tracker() {
       <a href={`#${id}`} key={id} aria-current={page === id ? "page" : undefined}><Icon name={icon} size={21}/><span>{id === "sleep" && language === "en" ? "Sleep" : t(label)}</span></a>)}</nav>
     {dialog?.kind === "date-picker" && datePickerMode && <MonthDatePicker steps={steps} rows={store.rows} profile={profile} today={today}
       mode={datePickerMode} selected={viewedDay} close={close} select={(day) => { selectDay(day); close(); }}/>}
-    {dialog?.kind === "food" && <FoodModal today={today} date={dialog.day} keepDay={dialog.keepDay} initialMeal={dialog.meal} initial={dialog.items}
+    {dialog?.kind === "food" && <FoodModal today={today} date={dialog.day} keepDay={dialog.keepDay} allowReplace={dialog.shortcut} initialMeal={dialog.meal} initial={dialog.items}
       entryId={dialog.row?.id} favorites={presets} history={foods.slice(0, 90)} providers={providers} getToken={auth.token} close={close}
       setFavorite={async (food) => {
         if (!food.spec) return;
@@ -500,7 +528,7 @@ function Tracker() {
           ? [old]
           : changes.map(({ kind, id }) => ({ kind, id, payload: null })));
       }}/>}
-    {dialog?.kind === "training" && <WorkoutModal key={workoutDraftKey} today={today} date={dialog.day} initial={dialog.row} presets={workoutPresets} close={close}
+    {dialog?.kind === "training" && <WorkoutModal key={workoutDraftKey} today={today} date={dialog.day} initial={dialog.row} plan={dialog.plan} presets={workoutPresets} close={close}
       draftKey={workoutDraftKey} history={workoutHistory} workouts={workouts} favorites={linkedFavorites} historyLinks={historyLinks}
       onViewHistory={viewExerciseHistory}
       save={async (workout, preset, savedExercises = []) => {

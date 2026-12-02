@@ -1,5 +1,8 @@
 "use client";
 
+import { shiftDay } from "../lib/dates";
+import { EventContext } from "./health-events";
+
 import type { StepIndex } from "../lib/steps";
 import { useMemo } from "react";
 import { number } from "../lib/nutrition";
@@ -48,6 +51,7 @@ export function WeightAnalysis({ rows, profile, today, sleep, steps }: { rows: R
       ? `${en ? "Estimated" : "预计"} ${result.forecast.from} – ${result.forecast.to} · ${goalTiming}`
       : en ? "No reliable arrival range yet" : "暂无法给出可信的达标区间"}</p>
     <ul className="fine list-disc pl-4">{result.advice.map((id) => <li key={id}>{suggestions[id][en ? 1 : 0]}</li>)}</ul>
+    <EventContext rows={rows} from={shiftDay(today, -29)} through={today}/>
     <details className="analytics-food-sources">
       <summary>{en ? "Trend and log coverage" : "趋势与覆盖依据"}</summary>
       <p className="fine">{en ? "Uses weighed dates across each window and a supported 7-day average, with weekly bounds widened to reflect uncertainty." :
