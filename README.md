@@ -45,3 +45,5 @@ npm run build
 App code lives in `src/`. The optional private Supabase deployment uses the migrations in `supabase/`. [.env.example](.env.example) documents configuration fields. Keep real deployment settings and connector credentials in their respective private environments.
 
 [Deployment and maintenance](docs/deployment.md) · [Muse sleep integration](docs/sleep-sync.md) · [Food and workout API](docs/agent-api.md)
+
+[Apple Health daily steps setup](docs/steps-sync.md)
