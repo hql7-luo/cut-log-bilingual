@@ -102,6 +102,7 @@ export type Exercise = {
   reps: number;
 };
 export type WorkoutIntensity = "light" | "moderate" | "vigorous";
+export type StrengthRole = "auto" | "main" | "accessory";
 export type DeviceCalories = { kcal: number; source: string; kind: "active" | "total" | "unknown" };
 export const WORKOUT_MEASUREMENT_LIMITS = {
   speedKph: 50, gradePercent: { min: -30, max: 40 }, distanceKm: 300, kcal: 5000, textLength: 100,
@@ -122,6 +123,7 @@ export type Workout = {
   kind: WorkoutKind;
   exercises: Exercise[];
   strengthDetails?: StrengthMove[];
+  strengthRole?: StrengthRole;
   muscles?: Muscle[];
   minutes: number | null;
   note: string;
