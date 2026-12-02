@@ -713,3 +713,17 @@ html[lang="en"] .training-dates .calendar-day span { white-space: nowrap; overfl
 .walking-energy-edit label { display: grid; gap: 4px; max-width: 200px; }
 .walking-energy-edit input { width: 100%; }
 .walking-energy-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Compact, shared layout for optional workout, meal and calendar records. */
+.feature-entry-list { list-style: none; display: grid; gap: .65rem; margin: 0; padding: 0; }
+.feature-entry-list li { min-width: 0; border-top: 1px solid var(--border); padding-top: .6rem; overflow-wrap: anywhere; }
+.feature-entry-list p { margin: .22rem 0 0; }
+
+/* One compact event marker per day. The day drawer holds the complete list. */
+.calendar-event-dot { display: inline-block; width: .38rem; height: .38rem; margin-inline-start: .24rem;
+  vertical-align: middle; border-radius: 50%; background: var(--accent); }
+.calendar-event-dot[data-category="illness"], .calendar-event-dot[data-category="alcohol"] { background: var(--amber); }
+.calendar-event-dot[data-category="stress"], .calendar-event-dot[data-category="schedule"] { background: var(--violet); }
+.calendar-event-dot[data-category="travel"] { background: var(--good); }
+.events-editor > .feature-entry-list { margin: .55rem 0; }
+.events-editor > .button { margin-top: .45rem; }
