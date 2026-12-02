@@ -16,6 +16,8 @@ import { pullSleepExport } from "../lib/supabase";
 import { useCloudAuth, useTracker, useTrackerClock } from "../lib/use-tracker";
 import { Dashboard, FoodList } from "./dashboard";
 import { CalendarPage, MonthDatePicker } from "./calendar";
+import { NextMeal } from "./next-meal";
+import { MonthlyReview, RecoveryReview } from "./period-review";
 import { FoodModal, type Providers } from "./food-modal";
 import { BodyMetrics, ProgressAnalytics, type SaveMeasurement } from "./progress-analytics";
 import { NutritionAnalytics } from "./nutrition-analytics";
@@ -33,7 +35,7 @@ const nav = [
   { id: "sleep", label: "睡眠", title: "睡眠管理", icon: "moon" },
   { id: "training", label: "训练", title: "训练记录", icon: "lift" },
   { id: "progress", label: "进度", title: "减脂进度", icon: "chart" },
-  { id: "calendar", label: "日历", title: "热量日历", icon: "calendar" },
+  { id: "calendar", label: "日历", title: "健康日历", icon: "calendar" },
   { id: "settings", label: "设置", title: "个人设置", icon: "settings" },
 ] as const satisfies { id: string; label: string; title: string; icon: IconName }[];
 type Page = typeof nav[number]["id"];
@@ -121,6 +123,7 @@ function Tracker() {
   const [toast, setToast] = useState<{ text: string; undo?: Change[] } | null>(null);
   const [providerFlags, setProviderFlags] = useState<Providers>(offline);
   const [trainingFocus, setTrainingFocus] = useState<string>();
+  const calendarJump = useRef<{ page: Page; day: string } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Use the same date selection for the overview and both record pages.
@@ -143,7 +146,10 @@ function Tracker() {
     const change = () => {
       const destination = mountName();
       setPage(destination);
-      if (destination !== "sleep") setRecordDay(null);
+      if (calendarJump.current?.page === destination) {
+        setRecordDay(calendarJump.current.day);
+        calendarJump.current = null;
+      } else if (destination !== "sleep") setRecordDay(null);
       setDialog((current) => current?.kind === "date-picker" ? null : current);
       window.scrollTo({ top: 0 });
     };
@@ -416,6 +422,8 @@ function Tracker() {
           onFoodComplete={(complete) => markFoodComplete(viewedDay, complete)} showToday={() => selectDay(today)}
           rows={foods} presets={presets} open={addFoodOnDate} edit={editFood} remove={remove}
           copy={(meal, items) => openFood(today, { meal, items: items.map(({ payload }) => payload), keepDay: true })} deletePreset={remove}/>
+          {viewedDay === today && <NextMeal rows={store.rows} today={today} stats={dayStats}
+            open={(items) => openFood(today, { items, keepDay: true })}/>}
           <NutritionAnalytics records={store.rows} profile={profile} day={viewedDay} today={today}/>
         </div>}
         {page === "training" && <div className="dashboard-column">
@@ -423,14 +431,24 @@ function Tracker() {
           <TrainingPage today={today} day={viewedDay} selectDay={selectDay} rows={workouts} presets={workoutPresets} edit={editWorkout}
             add={addWorkout} remove={remove} deletePreset={remove} favorites={strengthFavorites} removeFavorite={remove} focus={trainingFocus}
             historyLinks={historyLinks} saveHistoryLink={saveStrengthHistoryLink} draftBadge={draftBadge}/>
+          <RecoveryReview rows={store.rows} profile={profile} today={today} auth={auth}/>
         </div>}
         {page === "progress" && <div className="dashboard-column"><ProgressPage today={today} rows={weights} records={store.rows} profile={profile} sleep={sleep} add={addWeight}
           edit={editWeight} remove={remove} confirm={acknowledgeReview} confirmCalibration={saveCalibration}/>
           <ProgressAnalytics rows={store.rows} profile={profile} today={today}/>
+          <MonthlyReview rows={store.rows} profile={profile} today={today} auth={auth}/>
           <BodyMetrics items={profile.bodyMeasurements} today={today} demo={DEMO_EDITION && hasSamples} save={saveBodyMeasurement}/>
         </div>}
-        {page === "calendar" && <CalendarPage rows={store.rows} profile={profile} today={today} now={now} addFood={addFoodOnDate}
-          onFoodComplete={markFoodComplete}/>}
+        {page === "calendar" && <CalendarPage rows={store.rows} profile={profile} today={today} now={now} auth={auth} addFood={addFoodOnDate}
+          jump={(destination, day) => {
+            calendarJump.current = { page: destination, day };
+            if (destination === "progress") {
+              const row = weights.filter(({ payload }) => payload.day === day)
+                .sort((a, b) => b.cursor - a.cursor || b.revision - a.revision)[0];
+              if (row) editWeight(row);
+            }
+            window.location.hash = destination;
+          }} onFoodComplete={markFoodComplete}/>}
         {page === "settings" && <SettingsPage profile={profile} latest={latest} today={today} theme={theme} setTheme={themeChange} auth={auth}
           store={store} providers={providers} save={saveProfile} exportData={exportRecords}
           clearSamples={async () => { await store.discardExamples(); notify("示例已移除，可以开始记录。"); }}

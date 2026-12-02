@@ -1,5 +1,6 @@
 "use client";
 
+import { RestTimer } from "./rest-timer";
 import { useLanguage } from "./language";
 import { useEffect, useMemo, useState } from "react";
 import { calendarDays } from "../lib/calendar";
@@ -280,11 +281,11 @@ export function WorkoutModal({ today, date, initial, presets, draftKey, history,
         {!detailed && activeMoves.length > 0 && <p className="fine">
           {copy(`当前有 ${activeMoves.length} 个动作。`, `${activeMoves.length} exercises in this workout.`)}
         </p>}
-        {detailed && !showLegacy && <StrengthEditor moves={strength.moves} change={changeMoves} history={past} catalog={catalog}
+        {detailed && !showLegacy && <><RestTimer/><StrengthEditor moves={strength.moves} change={changeMoves} history={past} catalog={catalog}
           favoriteIds={favoriteIds} historyLinks={historyLinks} defaultMuscle={muscles[0]} draftChanged={draftChanged} onViewHistory={(id) => {
             if (draftChanged) writeLocalDraft(draftKey, draft);
             onViewHistory(id);
-          }}/>}
+          }}/></>}
       </>}
       <WorkoutMeasurementFields kind={kind} draft={measurements} change={changeMeasurements} error={measurementError}/>
       <Field label={t("训练备注（选填）")}><textarea rows={2} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)}
