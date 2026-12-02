@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { shiftDay, TZ } from "../lib/dates";
+import { TZ } from "../lib/dates";
 import { effectiveSteps, stepHistory, type StepDay } from "../lib/steps";
-import { useStepHistory } from "../lib/use-sleep";
+import type { StepHistoryView } from "../lib/use-sleep";
 import { AnalyticsPlot } from "./analytics-plot";
 import { useLanguage } from "./language";
 
@@ -15,14 +15,14 @@ export function stepOrigin(row: StepDay, language: "zh" | "en", today: string) {
   return `${source} · ${period}`;
 }
 
-export function StepsPanel({ auth, today, demoSteps }: {
-  auth: Parameters<typeof useStepHistory>[0]; today: string; demoSteps?: StepDay[];
+export function StepsPanel({ today, history }: {
+  today: string; history: StepHistoryView;
 }) {
   const { language } = useLanguage();
   const en = language === "en";
   const [expanded, setExpanded] = useState(false);
   const [range, setRange] = useState<7 | 30 | 90>(30);
-  const { rows, status } = useStepHistory(auth, shiftDay(today, 1 - range), today, expanded, demoSteps);
+  const { rows, status } = history;
   const format = new Intl.NumberFormat(language, { maximumFractionDigits: 0 });
   const chart = expanded ? stepHistory(rows, today, range) : null;
   const receipt = rows.reduce((latest, row) => row.received_at > latest ? row.received_at : latest, "");
@@ -47,7 +47,7 @@ export function StepsPanel({ auth, today, demoSteps }: {
           showLegend={false} barLabels={range === 7} label={en ? "Daily steps" : "每日步数"} />
         <p className="fine"><span className="steps-partial-key" aria-hidden="true"/> {en ? "Partial day" : "部分日"}
           {en ? " · 0 Recorded zero · — Missing" : " · 0 明确零步 · — 无记录"}</p>
-        <p className="fine">{en ? "Average uses full days. Steps are shown for reference." : "平均值基于全天记录。步数仅作活动参考。"}
+        <p className="fine">{en ? "Average uses full days." : "平均值基于全天记录。"}
           {stamp && (en ? ` Latest update ${stamp} PT.` : ` 最近更新（太平洋时间）${stamp}。`)}</p>
       </>}
     </div>}

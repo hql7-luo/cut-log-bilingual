@@ -12,7 +12,8 @@ import { foodTotals, normalize, sum, whole } from "../lib/nutrition";
 import { CLOUD_ENABLED, DEMO_EDITION } from "../lib/public-config";
 import { linkedExerciseId, matchingStrengthHistories, strengthEntries, strengthHistorySetup } from "../lib/strength";
 import { readLocalDraft } from "../lib/local-draft";
-import { pullSleepExport } from "../lib/supabase";
+import { validStepCount, type StepDay } from "../lib/steps";
+import { pullSleepExport, pullSteps, updateStepOverride } from "../lib/supabase";
 import { useCloudAuth, useTracker, useTrackerClock } from "../lib/use-tracker";
 import { Dashboard, FoodList } from "./dashboard";
 import { CalendarPage, MonthDatePicker } from "./calendar";
@@ -26,7 +27,7 @@ import { NutritionAnalytics } from "./nutrition-analytics";
 import { ProgressPage, WeightModal } from "./progress";
 import { SettingsPage, type Theme } from "./settings";
 import { SleepOverview, SleepPage } from "./sleep";
-import { useSleep } from "../lib/use-sleep";
+import { useSleep, useStepHistory } from "../lib/use-sleep";
 import { TrainingPage, WorkoutModal } from "./training";
 import { TrainingCyclePanel, type SaveTrainingCycle } from "./training-cycle";
 import { Button, CardHead, Empty, Icon, IconButton, type IconName } from "./ui";
@@ -282,9 +283,11 @@ function Tracker() {
         strengthHistoryLinks: [...links.filter((link) => !touched.includes(link)), { setup, ids: linked }] } }];
     });
   }
+  const stepHistory = useStepHistory(auth, today, store.demoSteps);
+  const steps = stepHistory.byDay;
   const liveNow = page === "today" && viewedDay === today ? now : undefined;
-  const dayStats = useMemo(() => calendarStats(store.rows, profile, viewedDay, viewedDay, today, liveNow).days[0],
-    [store.rows, profile, viewedDay, today, liveNow]);
+  const dayStats = useMemo(() => calendarStats(store.rows, profile, viewedDay, viewedDay, today, liveNow, steps).days[0],
+    [store.rows, profile, viewedDay, today, liveNow, steps]);
   const hasSamples = store.rows.some((row) => row.sample);
   const useExampleHistory = DEMO_EDITION && hasSamples && analyticsRows(store.rows) === store.rows;
   const session = auth.session;
@@ -300,9 +303,19 @@ function Tracker() {
     Object.keys(store.snapshot.conflicts).length ? "待处理冲突" : store.snapshot.pending.length ? "待同步" :
       store.snapshot.pulled ? "已同步" : "连接云端" : hasSamples ? "示例数据" : "本机记录";
 
+  async function correctSteps(row: StepDay, value: number | null) {
+    if ((value !== null && !validStepCount(value)) || row.day > today) throw new Error("steps_changed");
+    if (DEMO_EDITION) await store.correctDemoSteps(row, value);
+    else {
+      if (!session) throw new Error("steps_changed");
+      await updateStepOverride(await auth.token(), session.user.id, row, value);
+      stepHistory.refresh();
+    }
+  }
+
   // Take a snapshot of the day's targets only after the user confirms their log.
   async function markFoodComplete(day: string, complete: boolean) {
-    const stats = day === viewedDay ? dayStats : calendarStats(store.rows, profile, day, day, today).days[0];
+    const stats = day === viewedDay ? dayStats : calendarStats(store.rows, profile, day, day, today, undefined, steps).days[0];
     if (complete && (stats.kcal === null || stats.uncomputedFood > 0 || stats.foodMarked)) return false;
     const previous = recordsOf(store.rows, "food_day").find(({ id }) => id === day);
     const dayFoods = foods.filter(({ payload }) => payload.day === day);
@@ -327,13 +340,17 @@ function Tracker() {
     const selected = proposal.suggestion;
     const changed = language === "en" ? "The calibration evidence changed. Review the updated estimate." : "校准依据已更新，请重新查看估算。";
     if (!selected) throw new Error(changed);
+    const calibrationSteps = session && !DEMO_EDITION
+      ? new Map((await pullSteps(await auth.token(), proposal.start, proposal.end)).map((row) => [row.day, row]))
+      : steps;
     let applied = false;
     await store.save((rows) => {
       applied = false;
       if (todayLA() !== today) return [];
       const current = recordsOf(rows, "profile")[0]?.payload ?? profile;
-      const { suggestion } = calibrateTdee(rows, current, today, proposal.days);
-      if (!suggestion || suggestion.tdee !== selected.tdee || suggestion.baseline !== selected.baseline) return [];
+      const { suggestion } = calibrateTdee(rows, current, today, proposal.days, false, calibrationSteps);
+      if (!suggestion || suggestion.tdee !== selected.tdee || suggestion.baseline !== selected.baseline
+        || suggestion.walkingAdjustment !== selected.walkingAdjustment) return [];
       const history = (current.energyCalibrations ?? []).filter(({ fromDay }) => fromDay !== today);
       applied = true;
       return [{ kind: "profile", id: "personal", payload: { ...current,
@@ -412,11 +429,11 @@ function Tracker() {
       </div>
       {store.volatile && <p className="notice storage-notice">{t("浏览器仅允许临时保存。关闭页面前可在设置中导出 CSV。")}</p>}
       {!store.ready ? <div className="card loading-card" role="status">{t(store.problem || "正在载入记录…")}</div> : <>
-        {page === "sleep" && <SleepPage view={sleep} rows={store.rows} profile={profile} day={viewedDay} today={today} select={selectDay}/>}
-        {page === "today" && <Dashboard today={today} profile={profile} dayStats={dayStats}
+        {page === "sleep" && <SleepPage steps={steps} view={sleep} rows={store.rows} profile={profile} day={viewedDay} today={today} select={selectDay}/>}
+        {page === "today" && <Dashboard today={today} profile={profile} dayStats={dayStats} stepHistory={stepHistory} correctSteps={correctSteps}
           records={store.rows} foods={foods} workouts={workouts} weights={weights}
           accountScope={session?.user.id ?? "guest"} confirmYesterday={(day) => markFoodComplete(day, true)} openDay={selectDay}
-          overviewHealth={<SleepOverview view={sleep} rows={store.rows} profile={profile} day={viewedDay} today={today}
+          overviewHealth={<SleepOverview steps={steps} view={sleep} rows={store.rows} profile={profile} day={viewedDay} today={today}
             saveTrainingCycle={saveTrainingCycle}/>}
           onFoodComplete={(complete) => markFoodComplete(viewedDay, complete)}
           onFood={() => openFood(viewedDay, { keepDay: Boolean(recordDay) })} onWeight={addWeight}
@@ -427,23 +444,23 @@ function Tracker() {
           copy={(meal, items) => openFood(today, { meal, items: items.map(({ payload }) => payload), keepDay: true })} deletePreset={remove}/>
           {viewedDay === today && <NextMeal rows={store.rows} today={today} stats={dayStats}
             open={(items) => openFood(today, { items, keepDay: true })}/>}
-          <NutritionAnalytics records={store.rows} profile={profile} day={viewedDay} today={today}/>
+          <NutritionAnalytics steps={steps} records={store.rows} profile={profile} day={viewedDay} today={today}/>
         </div>}
         {page === "training" && <div className="dashboard-column">
           <TrainingCyclePanel rows={store.rows} today={today} settings={profile.trainingCycle} onSave={saveTrainingCycle}/>
           <TrainingPage today={today} day={viewedDay} selectDay={selectDay} rows={workouts} presets={workoutPresets} edit={editWorkout}
             add={addWorkout} remove={remove} deletePreset={remove} favorites={strengthFavorites} removeFavorite={remove} focus={trainingFocus}
             historyLinks={historyLinks} saveHistoryLink={saveStrengthHistoryLink} draftBadge={draftBadge}/>
-          <StepsPanel today={today} auth={auth} demoSteps={store.demoSteps}/>
-          <RecoveryReview rows={store.rows} profile={profile} today={today} auth={auth} examples={useExampleHistory}/>
+          <StepsPanel today={today} history={stepHistory}/>
+          <RecoveryReview steps={steps} rows={store.rows} profile={profile} today={today} auth={auth} examples={useExampleHistory}/>
         </div>}
-        {page === "progress" && <div className="dashboard-column"><ProgressPage today={today} rows={weights} records={store.rows} profile={profile} sleep={sleep} add={addWeight}
+        {page === "progress" && <div className="dashboard-column"><ProgressPage steps={steps} today={today} rows={weights} records={store.rows} profile={profile} sleep={sleep} add={addWeight}
           edit={editWeight} remove={remove} confirm={acknowledgeReview} confirmCalibration={saveCalibration}/>
-          <ProgressAnalytics rows={store.rows} profile={profile} today={today}/>
-          <MonthlyReview rows={store.rows} profile={profile} today={today} auth={auth} examples={useExampleHistory} demoSteps={store.demoSteps}/>
+          <ProgressAnalytics steps={steps} rows={store.rows} profile={profile} today={today}/>
+          <MonthlyReview rows={store.rows} profile={profile} today={today} auth={auth} examples={useExampleHistory} stepHistory={stepHistory}/>
           <BodyMetrics items={profile.bodyMeasurements} today={today} demo={DEMO_EDITION && hasSamples} save={saveBodyMeasurement}/>
         </div>}
-        {page === "calendar" && <CalendarPage rows={store.rows} profile={profile} today={today} now={now} auth={auth} examples={useExampleHistory} demoSteps={store.demoSteps} addFood={addFoodOnDate}
+        {page === "calendar" && <CalendarPage rows={store.rows} profile={profile} today={today} now={now} auth={auth} examples={useExampleHistory} stepHistory={stepHistory} addFood={addFoodOnDate}
           jump={(destination, day) => {
             calendarJump.current = { page: destination, day };
             if (destination === "progress") {
@@ -453,7 +470,7 @@ function Tracker() {
             }
             window.location.hash = destination;
           }} onFoodComplete={markFoodComplete}/>}
-        {page === "settings" && <SettingsPage profile={profile} latest={latest} today={today} theme={theme} setTheme={themeChange} auth={auth}
+        {page === "settings" && <SettingsPage steps={steps} profile={profile} latest={latest} today={today} theme={theme} setTheme={themeChange} auth={auth}
           store={store} providers={providers} save={saveProfile} exportData={exportRecords}
           clearSamples={async () => { await store.discardExamples(); notify("示例已移除，可以开始记录。"); }}
           hasSamples={hasSamples} message={notify}/>}
@@ -461,7 +478,7 @@ function Tracker() {
     </main>
     <nav className="bottom-nav" aria-label={t("手机导航")}>{nav.map(({ id, label, icon }) =>
       <a href={`#${id}`} key={id} aria-current={page === id ? "page" : undefined}><Icon name={icon} size={21}/><span>{id === "sleep" && language === "en" ? "Sleep" : t(label)}</span></a>)}</nav>
-    {dialog?.kind === "date-picker" && datePickerMode && <MonthDatePicker rows={store.rows} profile={profile} today={today}
+    {dialog?.kind === "date-picker" && datePickerMode && <MonthDatePicker steps={steps} rows={store.rows} profile={profile} today={today}
       mode={datePickerMode} selected={viewedDay} close={close} select={(day) => { selectDay(day); close(); }}/>}
     {dialog?.kind === "food" && <FoodModal today={today} date={dialog.day} keepDay={dialog.keepDay} initialMeal={dialog.meal} initial={dialog.items}
       entryId={dialog.row?.id} favorites={presets} history={foods.slice(0, 90)} providers={providers} getToken={auth.token} close={close}

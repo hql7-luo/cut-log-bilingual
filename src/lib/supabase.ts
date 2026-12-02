@@ -1,3 +1,4 @@
+import { shiftDay } from "./dates.ts";
 import type { BackupData, RestoreCounts } from "./backup.ts";
 import { CLOUD_ENABLED, SUPABASE_KEY, SUPABASE_URL } from "./public-config.ts";
 import type { Change, Row } from "./model.ts";
@@ -32,13 +33,13 @@ class CloudError extends Error {
   }
 }
 
-async function request(path: string, method: string, body?: unknown, token?: string, signal?: AbortSignal) {
+async function request(path: string, method: string, body?: unknown, token?: string, signal?: AbortSignal, prefer?: string) {
   if (!CLOUD_ENABLED) throw new Error("尚未配置 Supabase。");
   const timeout = AbortSignal.timeout(12_000);
   const response = await fetch(SUPABASE_URL + path, {
     method,
     headers: { apikey: SUPABASE_KEY, ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(prefer ? { Prefer: prefer } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store",
     signal: signal && typeof AbortSignal.any === "function" ? AbortSignal.any([signal, timeout]) : timeout,
@@ -246,11 +247,30 @@ export const exportAccountBackup = (token: string): Promise<BackupData> =>
 export const restoreAccountBackup = (token: string, data: BackupData, ticket: string | null = null): Promise<RestoreCounts & { applied: boolean }> =>
   request("/rest/v1/rpc/daybaseline_restore", "POST", { p_data: data, p_ticket: ticket }, token);
 
-// The account session and row policy scope step history to the signed-in owner.
-export async function pullSteps(token: string, from: string, to: string, signal?: AbortSignal): Promise<StepDay[]> {
-  const query = new URLSearchParams({ select: "day,steps,override_steps,is_final,observed_at,received_at",
-    and: `(day.gte.${from},day.lte.${to})`, order: "day.asc", limit: "100" });
-  const rows = await request(`/rest/v1/daybaseline_steps?${query}`, "GET", undefined, token, signal);
-  if (!Array.isArray(rows)) throw new Error("无法读取步数。");
-  return rows;
+const STEP_COLUMNS = "day,steps,override_steps,is_final,observed_at,received_at";
+
+// Page by date so earlier years remain available to the calendar and energy estimates.
+export async function pullSteps(token: string, from: string | null, to: string, signal?: AbortSignal): Promise<StepDay[]> {
+  const result: StepDay[] = [];
+  const pageSize = 250;
+  let firstDay = from;
+  for (;;) {
+    signal?.throwIfAborted();
+    const base = [firstDay ? `day.gte.${firstDay}` : null, `day.lte.${to}`].filter(Boolean);
+    const query = new URLSearchParams({ select: STEP_COLUMNS, and: `(${base.join(",")})`, order: "day.asc", limit: String(pageSize) });
+    const rows = await request(`/rest/v1/daybaseline_steps?${query}`, "GET", undefined, token, signal);
+    if (!Array.isArray(rows)) throw new Error("无法读取步数。");
+    result.push(...rows);
+    if (rows.length < pageSize || rows.at(-1).day === to) return result;
+    firstDay = shiftDay(rows.at(-1).day, 1);
+  }
+}
+
+// A correction changes only the owner's override, leaving the Apple Health snapshot intact.
+export async function updateStepOverride(token: string, owner: string, row: StepDay, value: number | null): Promise<StepDay> {
+  const query = new URLSearchParams({ select: STEP_COLUMNS, user_id: `eq.${owner}`, day: `eq.${row.day}`,
+    override_steps: row.override_steps === null ? "is.null" : `eq.${row.override_steps}` });
+  const rows = await request(`/rest/v1/daybaseline_steps?${query}`, "PATCH", { override_steps: value }, token, undefined, "return=representation");
+  if (!Array.isArray(rows) || rows.length !== 1 || rows[0].override_steps !== value) throw new Error("steps_changed");
+  return rows[0];
 }

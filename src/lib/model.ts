@@ -134,7 +134,7 @@ export function workoutMuscles(workout: Workout): Muscle[] {
 }
 
 export type CalibrationWindow = 14 | 30;
-export type TdeeCalibration = { baseline: number; tdee: number; fromDay: string; days: CalibrationWindow };
+export type TdeeCalibration = { baseline: number; tdee: number; fromDay: string; days: CalibrationWindow; walkingAdjustment?: number };
 export const DEFAULT_DEFICIT = { min: 600, max: 750 } as const;
 
 export type StrengthHistoryLink = { setup: string; ids: string[] };

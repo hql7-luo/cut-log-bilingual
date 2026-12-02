@@ -702,3 +702,14 @@ html[lang="en"] .training-dates .calendar-day span { white-space: nowrap; overfl
 /* Let long settings actions wrap before they widen a narrow grid. */
 .subpage-grid .card.form-stack { grid-template-columns: minmax(0, 1fr); }
 .subpage-grid .form-stack > .button { white-space: normal; }
+
+/* Synced daily walking sits beside the existing workout estimates. */
+.walking-energy { margin: 9px 0 12px; padding: 9px 10px; border-block-end: 1px solid var(--border); }
+.walking-energy-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; }
+.walking-energy-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 10px; margin-top: 4px; }
+.walking-energy-foot > p, .walking-energy > p, .walking-energy-edit > p { margin: 0; }
+.walking-energy-foot .text-link { min-height: 34px; }
+.walking-energy-edit { display: grid; gap: 7px; margin-top: 8px; }
+.walking-energy-edit label { display: grid; gap: 4px; max-width: 200px; }
+.walking-energy-edit input { width: 100%; }
+.walking-energy-actions { display: flex; flex-wrap: wrap; gap: 6px; }

@@ -11,6 +11,9 @@ import { estimateWorkoutEnergy, type WorkoutEnergy } from "../lib/energy";
 import { dualWeight, loadNames, workoutStrength } from "../lib/strength";
 import { translate, type Language } from "../lib/locale";
 import { trend } from "../lib/trends";
+import type { StepDay, StepIndex } from "../lib/steps";
+import type { StepHistoryView } from "../lib/use-sleep";
+import { WalkingEnergy } from "./walking-energy";
 import { BalanceAverages, balanceKind, energyCopy, intakeStatus } from "./energy-balance";
 import { Button, CardHead, Empty, Icon, IconButton, type IconName } from "./ui";
 import { WeightPlot } from "./weight-plot";
@@ -199,8 +202,8 @@ export function TrainingEstimateNotes({ day, isToday, expanded = false, embedded
   </details>;
 }
 
-function Budget({ day, records, profile, today, onFoodComplete }: {
-  day: CalendarDayStats; records: Row[]; profile: Profile; today: string; onFoodComplete: (complete: boolean) => void;
+function Budget({ day, records, profile, today, onFoodComplete, steps }: {
+  day: CalendarDayStats; records: Row[]; profile: Profile; steps: StepIndex; today: string; onFoodComplete: (complete: boolean) => void;
 }) {
   const { language, t } = useLanguage();
   const copy = nutritionCopy[language];
@@ -253,15 +256,15 @@ function Budget({ day, records, profile, today, onFoodComplete }: {
       <summary>{language === "en" ? "Nutrition details" : "营养详情"}</summary>
       <DailyBalanceStatus day={day} onFoodComplete={onFoodComplete} embedded/>
       {!isToday && target && <p className="fine">{day.targetSaved ? copy.savedTarget : copy.currentTarget}</p>}
-      <BalanceAverages rows={records} profile={profile} day={day.day} today={today} embedded/>
+      <BalanceAverages rows={records} profile={profile} day={day.day} today={today} steps={steps} embedded/>
       <TrainingEstimateNotes day={day} isToday={isToday} embedded/>
     </details>
   </section>;
 }
 
 // Reuse the optional reminder slot. Dismissals are scoped to the account and the reviewed data.
-function YesterdayFoodReminder({ records, profile, today, scope, complete, openDay }: {
-  records: Row[]; profile: Profile; today: string; scope: string;
+function YesterdayFoodReminder({ records, profile, today, scope, complete, openDay, steps }: {
+  records: Row[]; profile: Profile; today: string; scope: string; steps: StepIndex;
   complete: (day: string) => Promise<boolean>; openDay: (day: string) => void;
 }) {
   const { language, t } = useLanguage();
@@ -272,7 +275,7 @@ function YesterdayFoodReminder({ records, profile, today, scope, complete, openD
     try { return localStorage.getItem(`cut-log:food-reminder:v1:${scope}`); } catch { return null; }
   });
   const [busy, setBusy] = useState(false);
-  const review = useMemo(() => reviewYesterdayFood(records, profile, today), [records, profile, today]);
+  const review = useMemo(() => reviewYesterdayFood(records, profile, today, steps), [records, profile, today, steps]);
   // Preserve the last dismissal across the upgrade, then use the new snapshot for meaningful edits.
   const legacySnapshot = !handled && review?.snapshot.day === legacyDay ? review.snapshot : null;
   useEffect(() => {
@@ -307,9 +310,10 @@ function YesterdayFoodReminder({ records, profile, today, scope, complete, openD
   </aside>;
 }
 
-export function Dashboard({ today, profile, dayStats, records, foods, workouts, weights, onFood,
+export function Dashboard({ today, profile, dayStats, records, foods, workouts, weights, onFood, stepHistory, correctSteps,
   onWeight, onFoodComplete, onFoodEdit, onFoodDelete, onWorkoutEdit, onWorkoutDelete, overviewHealth, accountScope, confirmYesterday, openDay }: {
   today: string; profile: Profile; dayStats: CalendarDayStats; records: Row[];
+  stepHistory: StepHistoryView; correctSteps: (row: StepDay, value: number | null) => Promise<void>;
   foods: LogRow<"food">[]; workouts: LogRow<"workout">[]; weights: LogRow<"weight">[];
   onFood: () => void; onWeight: () => void; onFoodComplete: (complete: boolean) => void;
   overviewHealth: ReactNode; accountScope: string; confirmYesterday: (day: string) => Promise<boolean>; openDay: (day: string) => void;
@@ -329,8 +333,8 @@ export function Dashboard({ today, profile, dayStats, records, foods, workouts, 
   const en = language === "en";
 
   return <div className="dashboard-overview">
-    <Budget day={dayStats} records={records} profile={profile} today={today} onFoodComplete={onFoodComplete}/>
-    {isToday && <YesterdayFoodReminder key={accountScope} records={records} profile={profile} today={today} scope={accountScope} complete={confirmYesterday} openDay={openDay}/>}
+    <Budget day={dayStats} records={records} profile={profile} today={today} onFoodComplete={onFoodComplete} steps={stepHistory.byDay}/>
+    {isToday && <YesterdayFoodReminder key={accountScope} records={records} profile={profile} today={today} scope={accountScope} steps={stepHistory.byDay} complete={confirmYesterday} openDay={openDay}/>}
     {overviewHealth}
     <div className="dashboard-grid">
     <div className="dashboard-column">
@@ -351,6 +355,8 @@ export function Dashboard({ today, profile, dayStats, records, foods, workouts, 
           <div><dt>{copy.addedEnergy}</dt><dd>{energy && (!energy.unestimatedWorkouts || energy.workoutDetails.some(({ extraKcal }) => extraKcal !== null)) ?
             <>{whole.format(energy.training)} <small>kcal</small></> : "—"}</dd></div>
         </dl>
+        <WalkingEnergy key={accountScope + ":" + day} row={stepHistory.byDay.get(day)} day={dayStats} today={today}
+          status={stepHistory.status} onCorrect={correctSteps}/>
         {dailyWorkouts.length ? <WorkoutList rows={dailyWorkouts} energyWeight={dayStats.weight} onEdit={onWorkoutEdit} onDelete={onWorkoutDelete}/> :
           <p className="muted inner-text">{copy.trainingEmpty}</p>}
       </section>

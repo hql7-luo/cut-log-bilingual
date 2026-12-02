@@ -10,9 +10,9 @@ import { recordsOf, type Profile, type Row } from "../lib/model";
 import { number, whole } from "../lib/nutrition";
 import { sleepDuration, type Night } from "../lib/sleep";
 import { datedWeighIns } from "../lib/trends";
-import { effectiveSteps, type StepDay } from "../lib/steps";
+import { effectiveSteps, type StepDay, type StepIndex } from "../lib/steps";
 import { stepOrigin } from "./steps";
-import { useHealthNights, useStepHistory } from "../lib/use-sleep";
+import { useHealthNights, type StepHistoryView } from "../lib/use-sleep";
 import { formatWorkoutDuration } from "../lib/workout-analytics";
 import { DailyBalanceStatus, FoodList, nutritionCopy, TrainingEstimateNotes, WorkoutList } from "./dashboard";
 import { BalanceAverages, balanceAmount, balanceKind, energyCopy, EnergyMeasures, historyBalance, IntakeSuggestion, intakeStatus } from "./energy-balance";
@@ -138,7 +138,7 @@ function CalendarGrid({ days, selected, today, monthLabel, select }: {
 
 // Home and the calendar share the same daily totals and underlying records.
 function CalendarDayDetails({ active, rows, today, night, sleepStatus, step, stepStatus, kg, jump, addFood, close, onFoodComplete }: {
-  step?: StepDay; stepStatus: ReturnType<typeof useStepHistory>["status"];
+  step?: StepDay; stepStatus: StepHistoryView["status"];
   night?: Night; sleepStatus: ReturnType<typeof useHealthNights>["status"]; kg?: number; jump: (page: CalendarDestination) => void;
   active: CalendarDayStats; rows: Row[]; today: string; addFood: (day: string) => void; close: () => void;
   onFoodComplete: (complete: boolean) => void;
@@ -189,15 +189,15 @@ function CalendarDayDetails({ active, rows, today, night, sleepStatus, step, ste
   </Modal>;
 }
 
-export function MonthDatePicker({ rows, profile, today, selected, mode, select, close }: Omit<CalendarProps, "addFood"> & {
-  selected: string; mode: "food" | "training" | "balance"; select: (day: string) => void; close: () => void;
+export function MonthDatePicker({ rows, profile, today, selected, mode, select, close, steps }: Omit<CalendarProps, "addFood"> & {
+  steps: StepIndex; selected: string; mode: "food" | "training" | "balance"; select: (day: string) => void; close: () => void;
 }) {
   const { language, t } = useLanguage();
   const [month, setMonth] = useState(selected);
   const { start, end, label } = calendarPeriod(month, "month", language);
   const days = useMemo(() => {
     if (mode !== "training") {
-      return calendarStats(rows, profile, start, end, today).days.map((day) => mode === "balance"
+      return calendarStats(rows, profile, start, end, today, undefined, steps).days.map((day) => mode === "balance"
         ? balanceCell(day, today, language, t) : intakeCell(day, language, t));
     }
     const counts = new Map<string, number>();
@@ -208,7 +208,7 @@ export function MonthDatePicker({ rows, profile, today, selected, mode, select, 
       const count = counts.get(day);
       return count ? { day, label: t`${count} 项训练`, caption: t`${count} 项`, tone: "recorded" } : { day, label: t("未记训练") };
     });
-  }, [mode, rows, profile, start, end, today, language, t]);
+  }, [mode, rows, profile, start, end, today, language, t, steps]);
   return <Modal title={t("选择日期")} close={close}>
     <PeriodHeading label={label} canAdvance={end < today} insideDialog move={(amount) => setMonth(shiftMonth(start, amount))}/>
     {mode === "balance" && <p className="fine">{calendarCopy[language].legend}</p>}
@@ -216,8 +216,8 @@ export function MonthDatePicker({ rows, profile, today, selected, mode, select, 
   </Modal>;
 }
 
-export function CalendarPage({ rows, profile, today, now, auth, examples, demoSteps, addFood, onFoodComplete, jump }: CalendarProps & {
-  examples: boolean; demoSteps?: StepDay[]; auth: Parameters<typeof useHealthNights>[0]; jump: (page: CalendarDestination, day: string) => void;
+export function CalendarPage({ rows, profile, today, now, auth, examples, stepHistory: steps, addFood, onFoodComplete, jump }: CalendarProps & {
+  examples: boolean; stepHistory: StepHistoryView; auth: Parameters<typeof useHealthNights>[0]; jump: (page: CalendarDestination, day: string) => void;
   now: Date; onFoodComplete: (day: string, complete: boolean) => void;
 }) {
   const { language, t } = useLanguage();
@@ -228,10 +228,7 @@ export function CalendarPage({ rows, profile, today, now, auth, examples, demoSt
   const { start, end, label } = calendarPeriod(selected, view, language);
   const copy = healthCopy[language];
   const sleep = useHealthNights(auth, today, start, end > today ? today : end, metric === "sleep" || detailOpen, examples);
-  const showSteps = metric === "steps";
-  const steps = useStepHistory(auth, showSteps ? start : selected, showSteps && end <= today ? end : showSteps ? today : selected,
-    showSteps || detailOpen, demoSteps);
-  const stepsByDay = new Map(steps.rows.map((row) => [row.day, row]));
+  const stepsByDay = steps.byDay;
   const stepStatus = { ready: "", loading: copy.stepLoading, error: copy.stepError, signedOut: copy.stepSignedOut }[steps.status];
   const nights = new Map(sleep.nights.map((night) => [night.day, night]));
   const weights = useMemo(() => new Map(datedWeighIns(rows).map(({ day, kg }) => [day, kg])), [rows]);
@@ -281,7 +278,7 @@ export function CalendarPage({ rows, profile, today, now, auth, examples, demoSt
   }
 
   const liveNow = selected === today && detailOpen ? now : undefined;
-  const stats = useMemo(() => calendarStats(rows, profile, start, end, today, liveNow), [rows, profile, start, end, today, liveNow]);
+  const stats = useMemo(() => calendarStats(rows, profile, start, end, today, liveNow, stepsByDay), [rows, profile, start, end, today, liveNow, stepsByDay]);
   const active = stats.days.find(({ day }) => day === selected) ?? stats.days[0];
   const coverage = language === "zh" ? `有摄入记录 ${stats.recorded}/${stats.elapsed} 天 · 历史估算 ${stats.estimated}/${stats.historicalElapsed} 天 · 可比较 ${stats.comparable} 天` :
     `Intake logged ${stats.recorded}/${stats.elapsed} days · Historical estimates ${stats.estimated}/${stats.historicalElapsed} days · Comparable ${stats.comparable} days`;
@@ -316,14 +313,14 @@ export function CalendarPage({ rows, profile, today, now, auth, examples, demoSt
       {stats.unestimatedWorkouts > 0 && <p className="fine">{language === "en" ?
         `${stats.unestimatedWorkouts} workouts could not be estimated.` : `有 ${stats.unestimatedWorkouts} 项训练暂无法估算消耗。`}</p>}
       {active.expenditure === null && <a href="#settings" className="text-link">{nutritionCopy[language].profile}</a>}
-      <BalanceAverages rows={rows} profile={profile} day={selected} today={today}/></>}
+      <BalanceAverages rows={rows} profile={profile} day={selected} today={today} steps={stepsByDay}/></>}
     </section>
     <section className="card padded" aria-label={copy.title}>
       {metric === "calories" ? <p className="fine">{calendarCopy[language].legend}</p> :
         metric === "steps" && steps.status !== "ready" ? <p className="fine" role="status">{stepStatus}</p> :
         metric === "sleep" && sleep.status !== "ready" ? <p className="fine" role="status">{copy[sleep.status]}</p> :
           <p className="fine">{metric === "weight" ? "kg · " : ""}— {copy.empty}
-            {showSteps && (language === "en" ? " · 0 Explicit zero · Dashed border Partial day" : " · 0 明确零步 · 虚线框表示部分日")}
+            {metric === "steps" && (language === "en" ? " · 0 Explicit zero · Dashed border Partial day" : " · 0 明确零步 · 虚线框表示部分日")}
             {metric === "training" && (language === "en" ? " · * Some workout durations are missing" : " · * 部分训练未记录时长")}</p>}
       <div className={view === "quarter" ? "calendar-quarter" : ""}>
         {months.map((days) => <CalendarGrid key={days[0].day} days={days.map(healthCell)} selected={selected} today={today}

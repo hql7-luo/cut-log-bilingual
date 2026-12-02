@@ -1,3 +1,5 @@
+import { estimateExtraWalking } from "./walking-energy.ts";
+import type { StepDay } from "./steps.ts";
 import { isDay, shiftDay, todayLA, TZ } from "./dates.ts";
 import { DEFAULT_DEFICIT, energyEstimate, WORKOUT_MEASUREMENT_LIMITS, type Profile, type TdeeCalibration,
   type Workout, type WorkoutIntensity, type WorkoutKind } from "./model.ts";
@@ -154,7 +156,7 @@ export function activeCalibration(profile: Profile, day: string) {
 
 function baselineEstimate(profile: Profile, day: string) {
   const accepted = activeCalibration(profile, day);
-  if (accepted) return { baseline: accepted.baseline, source: "calibrated" as const };
+  if (accepted) return { baseline: accepted.baseline, source: "calibrated" as const, accepted };
   const validProfile = (profile.sex === "male" || profile.sex === "female")
     && [profile.age, profile.height, profile.weight].every((value) => validPositive(value));
   const estimate = validProfile ? energyEstimate({ ...profile, level: "low" })?.tdee ?? null : null;
@@ -164,14 +166,22 @@ function baselineEstimate(profile: Profile, day: string) {
 }
 
 // Each completed workout adds its net energy once to a baseline that already includes resting energy.
-export function estimateDayEnergy(profile: Profile, workouts: Workout[], day: string) {
-  const { baseline, source } = baselineEstimate(profile, day);
+export function estimateDayEnergy(profile: Profile, workouts: Workout[], day: string, step?: StepDay, today = day) {
+  const { baseline, source, accepted } = baselineEstimate(profile, day);
   const workoutDetails = workouts.filter((workout) => workout.day === day)
     .map((workout) => estimateWorkoutEnergy(workout, profile.weight));
   const training = Math.round(workoutDetails.reduce((total, { extraKcal }) => total + (extraKcal ?? 0), 0));
   const unestimatedWorkouts = workoutDetails.filter(({ extraKcal }) => extraKcal === null).length;
-  return { baseline, source, training, loggedTraining: training, workoutDetails, unestimatedWorkouts,
-    total: baseline === null ? null : baseline + training };
+  const estimate = estimateExtraWalking(step, workouts, day, today, profile.weight);
+  // A measured baseline already contains walking unless the user confirmed a separate deduction.
+  const adjustment = accepted?.walkingAdjustment;
+  const walkingSeparated = !accepted || (typeof adjustment === "number" && Number.isFinite(adjustment)
+    && adjustment >= 0 && adjustment <= accepted.tdee - accepted.baseline);
+  const walking = estimate.kcal === null || estimate.kcal === 0 ? estimate
+    : !walkingSeparated ? { kcal: null, reason: "calibration" as const }
+      : baseline === null ? { kcal: null, reason: "baseline" as const } : estimate;
+  return { baseline, source, training, walking, walkingEstimate: estimate, loggedTraining: training, workoutDetails, unestimatedWorkouts,
+    total: baseline === null ? null : baseline + training + (walking.kcal ?? 0) };
 }
 
 // Pacific offsets change after midnight. UTC midnight is on the local prior afternoon.
@@ -187,5 +197,5 @@ export function accumulatedEnergy(energy: ReturnType<typeof estimateDayEnergy> |
   const start = localMidnight(day);
   const end = localMidnight(shiftDay(day, 1));
   const fraction = Math.max(0, Math.min(1, (+now - start) / (end - start)));
-  return Math.round(energy.baseline * fraction + energy.loggedTraining);
+  return Math.round(energy.baseline * fraction + energy.loggedTraining + (energy.walking.kcal ?? 0));
 }

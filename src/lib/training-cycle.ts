@@ -1,3 +1,4 @@
+import type { StepIndex } from "./steps.ts";
 import { calendarStats } from "./calendar.ts";
 import { dayIndex, isDay, shiftDay } from "./dates.ts";
 import { MUSCLES, recordsOf, workoutMuscles, type LogRow, type Muscle, type Profile, type Row, type Workout } from "./model.ts";
@@ -231,8 +232,8 @@ function sleepEvidence(nights: Night[], profile: Profile, day: string) {
 }
 
 // Complete days with saved targets can provide nutrition context for recovery.
-function foodEvidence(rows: Row[], profile: Profile, day: string, today: string) {
-  const days = calendarStats(rows, profile, shiftDay(day, -6), day, today).days;
+function foodEvidence(rows: Row[], profile: Profile, day: string, today: string, steps?: StepIndex) {
+  const days = calendarStats(rows, profile, shiftDay(day, -6), day, today, undefined, steps).days;
   const compared = days.flatMap(({ day, foodComplete, targetSaved, nutritionIntake, nutritionTarget }) =>
     foodComplete && targetSaved && nutritionIntake && nutritionTarget ? [{ day, intake: nutritionIntake, target: nutritionTarget }] : []);
   const lowCalories = compared.filter(({ intake, target }) => intake.kcal < target.kcal * 0.8).length;
@@ -252,8 +253,8 @@ const demandingCardio = (workout: Workout) => isCardio(workout) && (workout.inte
   (workout.kind !== "walking" && workout.intensity !== "light" && workout.minutes !== null && workout.minutes >= 40));
 
 // Read the current log without adding, rescheduling, or changing a workout.
-export function recommendTraining({ rows, profile, nights, day: selected, today, demoSleep = false, sleepCurrent = true }: {
-  rows: Row[]; profile: Profile; nights: Night[]; day: string; today: string; demoSleep?: boolean; sleepCurrent?: boolean;
+export function recommendTraining({ rows, profile, nights, day: selected, today, demoSleep = false, sleepCurrent = true, steps }: {
+  rows: Row[]; profile: Profile; nights: Night[]; day: string; today: string; demoSleep?: boolean; sleepCurrent?: boolean; steps?: StepIndex;
 }) {
   const day = isDay(selected) && selected <= today ? selected : today;
   const source = trainingSource(rows);
@@ -285,7 +286,7 @@ export function recommendTraining({ rows, profile, nights, day: selected, today,
   const workload = strengthEvidence(strength, day, target);
   const exampleSleep = demoSleep && !source.personal;
   const sleep = sleepEvidence(sleepCurrent && (demoSleep ? exampleSleep : !source.example) ? nights : [], profile, day);
-  const nutrition = foodEvidence(source.rows, profile, day, today);
+  const nutrition = foodEvidence(source.rows, profile, day, today, steps);
   const checkIn = settings.checkIns?.[day] ?? {};
   const reasons: AdviceReason[] = [];
   const sameMuscle = target.some((muscle) => daysSince(muscleDates[muscle].last) === 1);

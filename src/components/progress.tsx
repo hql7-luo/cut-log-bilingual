@@ -1,5 +1,6 @@
 "use client";
 
+import type { StepIndex } from "../lib/steps";
 import { useLanguage } from "./language";
 import type { Translate } from "../lib/locale";
 import { useState } from "react";
@@ -50,10 +51,10 @@ function rateText(rate: number | null, t: Translate) {
   return t`${t(rate > 0 ? "下降" : "上升")} ${number.format(Math.abs(rate))} kg/周`;
 }
 
-export function ProgressPage({ today, rows, records, profile, sleep, add, edit, remove, confirm, confirmCalibration }: {
+export function ProgressPage({ today, rows, records, profile, sleep, add, edit, remove, confirm, confirmCalibration, steps }: {
   today: string; rows: LogRow<"weight">[]; records: Row[]; profile: Profile; sleep: SleepView; add: () => void; edit: (row: LogRow<"weight">) => void;
   remove: (row: LogRow<"weight">) => void; confirm: (day: string) => Promise<void>;
-  confirmCalibration: (proposal: CalibrationResult) => Promise<void>;
+  steps: StepIndex; confirmCalibration: (proposal: CalibrationResult) => Promise<void>;
 }) {
   const { t, language } = useLanguage();
   const [days, setDays] = useState(30);
@@ -95,12 +96,12 @@ export function ProgressPage({ today, rows, records, profile, sleep, add, edit, 
     </section>
     <div className="subpage-grid">
       <div className="dashboard-column">
-        <TdeeCalibration records={records} profile={profile} today={today} confirm={confirmCalibration}/>
+        <TdeeCalibration records={records} profile={profile} today={today} steps={steps} confirm={confirmCalibration}/>
         <section className="card padded">
           <CardHead title={language === "en" ? "Weight loss analysis" : "智能减脂分析"} icon="pulse">
             {exampleReview && <span className="fine">{language === "en" ? "Fictional example" : "模拟示例"}</span>}
           </CardHead>
-          <WeightAnalysis rows={records} profile={profile} today={today} sleep={sleep}/>
+          <WeightAnalysis rows={records} profile={profile} today={today} sleep={sleep} steps={steps}/>
           <details className="analytics-food-sources">
             <summary>{t("14 天趋势复盘")}</summary>
             {!review ? <p className="muted">{t("首次录入实际体重后，开始计算第一个 14 天周期。")}</p> :

@@ -4,6 +4,7 @@ import { planLocalRestore, type BackupData } from "./backup";
 import { DEMO_EDITION } from "./public-config";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { todayLA } from "./dates.ts";
+import type { StepDay } from "./steps.ts";
 import { rowKey, type Change, type Row } from "./model.ts";
 import { applyChanges, visibleDemoSteps, emptySnapshot, mergeRemote, updateSnapshot, usesVolatileStorage, visibleRows } from "./persistence.ts";
 import { CLOUD_ENABLED } from "./public-config.ts";
@@ -212,6 +213,16 @@ export function useTracker(today: string, auth: ReturnType<typeof useCloudAuth>)
   const demoSteps = useMemo(() => DEMO_EDITION && !isCloud ? visibleDemoSteps(snapshot, today) : undefined,
     [snapshot, today, isCloud]);
 
+  async function correctDemoSteps(row: StepDay, value: number | null) {
+    if (!ready || isCloud || !DEMO_EDITION) throw new Error("steps_changed");
+    await commit((before) => {
+      const current = visibleDemoSteps(before, todayRef.current).find(({ day }) => day === row.day);
+      if (!current || current.override_steps !== row.override_steps) throw new Error("steps_changed");
+      const demoSteps = (before.demoSteps ?? []).filter(({ day }) => day !== row.day);
+      return { ...before, demoSteps: [...demoSteps, { ...current, override_steps: value }] };
+    });
+  }
+
   async function restoreDemo(data: BackupData, ticket: string) {
     if (!ready || isCloud || !DEMO_EDITION) throw new Error("demo restore unavailable");
     let result: ReturnType<typeof planLocalRestore> | undefined;
@@ -262,5 +273,5 @@ export function useTracker(today: string, auth: ReturnType<typeof useCloudAuth>)
   }
 
   return { ready, isCloud, rows, snapshot, running, problem, volatile: usesVolatileStorage(),
-    sync, save, demoSteps, restoreDemo, discardExamples, importGuest, resolveConflict };
+    sync, save, demoSteps, correctDemoSteps, restoreDemo, discardExamples, importGuest, resolveConflict };
 }

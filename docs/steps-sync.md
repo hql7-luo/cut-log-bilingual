@@ -6,4 +6,14 @@ Use the Apple Health cumulative daily step count for America/Los_Angeles. Send t
 
 A response is successful only when status is 200, verified is true, and confirmed matches the number of submitted buckets. A 503 allows a single retry with the identical observation. Keep the sleep upload independent. When the Muse free allowance or source availability is uncertain, skip steps for that run. The existing Monday report does not depend on steps.
 
-Current-day data is a snapshot. Completed-day totals and coverage appear on Training. Daily details display steps from the same record on Calendar. The dashboard, energy, TDEE, training and existing sleep logic are independent of steps.
+Current-day data is a cumulative snapshot. Training shows completed-day averages. Calendar shows the same snapshots, including missing, partial and explicit-zero days. An account owner can correct a recorded day's count from Training & energy on the overview and restore the raw Apple Health number there. The correction changes one field and survives the next sync. Neither a correction nor an update creates a workout.
+
+## Walking energy
+
+For eligible dates, estimate net walking at 0.5 kcal per kilogram per kilometre, using 0.65 metres per step as an assumed step length. The level-walking horizontal term in the [ACSM walking equation](https://bmjopensem.bmj.com/content/bmjosem/suppl/2021/06/08/7.2.e001106.DC1/bmjsem-2021-001106supp001_data_supplement.pdf) is the basis for the energy coefficient. Speed, stride, terrain and device coverage can change actual energy.
+
+The calculator first reserves 5,000 steps for activity already in the formula baseline, plus 100 steps per logged minute of strength training or cycling. It caps remaining eligible steps at 10,000. With only all-day totals, a basketball, run, manual walk, incline, treadmill, or unclassified workout suppresses the separate walking estimate for that day. Missing or historical partial days add no walking. Today's estimate uses the steps already captured and does not predict additional steps. A dated weigh-in is preferred, with profile weight as a fallback.
+
+The extra estimate flows into accumulated burn, projected burn, estimated calorie balance and dynamic intake. Historical confirmed intake targets stay saved. Existing TDEE calibrations already absorb walking. When all 14 or 30 days have complete step snapshots, a new user-confirmed calibration subtracts the same model's mean walking estimate from the measured baseline before individual dates add it back. With incomplete step coverage, the calibration can still proceed as before, with walking kept inside its measured baseline.
+
+The update reads existing account snapshots. It does not call Muse, change the 11:00 PT schedule, or expand the connector's daily energy and weekly-report data scopes.

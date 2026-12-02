@@ -1,5 +1,6 @@
 "use client";
 
+import type { StepIndex } from "../lib/steps";
 import { BackupPanel } from "./backup-panel";
 import { SleepConnection } from "./sleep-connection";
 import { useLanguage } from "./language";
@@ -55,8 +56,8 @@ function AccountForm({ auth }: { auth: ReturnType<typeof useCloudAuth> }) {
   </form>;
 }
 
-function ProfileForm({ profile, latest, records, today, save }: {
-  profile: Profile; latest?: number; records: Row[]; today: string; save: (profile: Profile) => Promise<void>;
+function ProfileForm({ profile, latest, records, today, save, steps }: {
+  profile: Profile; latest?: number; records: Row[]; today: string; steps: StepIndex; save: (profile: Profile) => Promise<void>;
 }) {
   const { t, language } = useLanguage();
   const en = language === "en";
@@ -74,7 +75,7 @@ function ProfileForm({ profile, latest, records, today, save }: {
   const weeklyGoal = deficitLower !== "" && deficitUpper !== "" && validDeficit(lower, upper)
     ? weeklyLossGoal({ min: lower, max: upper }) : null;
   const weeklyText = weeklyGoal ? `${weeklyGoal.min.toFixed(2)}–${weeklyGoal.max.toFixed(2)} kg/${en ? "week" : "周"}` : "—";
-  const estimates = review && [profile, review].map((candidate) => calendarStats(records, candidate, today, today, today).days[0]);
+  const estimates = review && [profile, review].map((candidate) => calendarStats(records, candidate, today, today, today, undefined, steps).days[0]);
   const formatted = (range: { min: number; max: number } | null) => !range ? "—" :
     `${whole.format(range.min)}${range.min === range.max ? "" : `–${whole.format(range.max)}`} kcal`;
   async function persist(next: Profile) {
@@ -188,10 +189,10 @@ function ProfileForm({ profile, latest, records, today, save }: {
   </form>;
 }
 
-export function SettingsPage({ profile, latest, today, theme, setTheme, auth, store, providers, save, exportData, clearSamples, hasSamples,
+export function SettingsPage({ profile, latest, today, theme, setTheme, auth, store, steps, providers, save, exportData, clearSamples, hasSamples,
   message }: {
   profile: Profile; latest?: number; today: string; theme: Theme; setTheme: (theme: Theme) => void; auth: ReturnType<typeof useCloudAuth>;
-  store: ReturnType<typeof useTracker>; providers: Providers; save: (profile: Profile) => Promise<void>;
+  store: ReturnType<typeof useTracker>; steps: StepIndex; providers: Providers; save: (profile: Profile) => Promise<void>;
   exportData: () => Promise<void>; clearSamples: () => Promise<void>; hasSamples: boolean; message: (text: string) => void;
 }) {
   const { language, t } = useLanguage();
@@ -217,7 +218,7 @@ export function SettingsPage({ profile, latest, today, theme, setTheme, auth, st
     return data.name ?? (data.kg ? `${data.day} · ${data.kg} kg` : data.day ?? "个人设置或模板");
   };
   return <div className="subpage-grid">
-    <ProfileForm key={JSON.stringify(profile)} profile={profile} latest={latest} today={today} records={store.rows} save={save}/>
+    <ProfileForm key={JSON.stringify(profile)} profile={profile} latest={latest} today={today} records={store.rows} steps={steps} save={save}/>
     <div className="dashboard-column">
       <section className="card padded form-stack">
         <CardHead title={t("账号与同步")} icon="cloud"/>

@@ -1,3 +1,4 @@
+import type { StepIndex } from "./steps.ts";
 import { calendarStats, type CalendarDayStats } from "./calendar.ts";
 import { shiftDay } from "./dates.ts";
 import { recordsOf, type Nutrition, type Profile, type Row } from "./model.ts";
@@ -13,10 +14,10 @@ export function analyticsRows<T extends Row>(rows: T[]) {
   return rows.some((row) => !row.sample && isLog(row)) ? rows.filter((row) => !row.sample) : rows;
 }
 
-export function nutritionTrend(rows: Row[], profile: Profile, end: string, today: string, count: number) {
+export function nutritionTrend(rows: Row[], profile: Profile, end: string, today: string, count: number, steps?: StepIndex) {
   const start = shiftDay(end, 1 - count);
   const source = analyticsRows(rows);
-  const { days } = calendarStats(source, profile, start, end, today);
+  const { days } = calendarStats(source, profile, start, end, today, undefined, steps);
   const foods = new Map<string, { name: string; days: Set<string>; kcal: number | null; protein: number | null }>();
   for (const { payload } of recordsOf(source, "food")) {
     if (payload.day < start || payload.day > end) continue;
