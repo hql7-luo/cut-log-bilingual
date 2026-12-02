@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { shiftDay } from "./dates";
 import { DEMO_EDITION } from "./public-config";
 import { EMPTY_SLEEP, sampleSleep, type Night, type SleepData, type SleepSyncSummary } from "./sleep";
-import type { StepDay } from "./steps";
+import type { StepDay, StepIndex } from "./steps";
 import { pullSteps, pullNightHistory, pullSleep, pullSleepStatus } from "./supabase";
 import type { useCloudAuth } from "./use-tracker";
 
@@ -18,7 +18,7 @@ export type SleepView = SleepData & {
 
 // Keep each read scoped to its own account and date key, including cached results after a failed refresh.
 function useAccountRead<T>(key: string | undefined, enabled: boolean, token: () => Promise<string>,
-  read: (access: string, signal: AbortSignal) => Promise<T>) {
+  read: (access: string, signal: AbortSignal) => Promise<T>, refreshEvent = 0, intervalMs = 60_000) {
   const [result, setResult] = useState<SleepRead<T> | null>(null);
 
   useEffect(() => {
@@ -39,7 +39,7 @@ function useAccountRead<T>(key: string | undefined, enabled: boolean, token: () 
       } finally { running = false; }
     }
     void refresh();
-    const interval = window.setInterval(refresh, 60_000);
+    const interval = window.setInterval(refresh, intervalMs);
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("online", refresh);
     return () => {
@@ -48,7 +48,7 @@ function useAccountRead<T>(key: string | undefined, enabled: boolean, token: () 
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("online", refresh);
     };
-  }, [enabled, key, read, token]);
+  }, [enabled, key, read, token, refreshEvent, intervalMs]);
 
   return result?.key === key ? result : null;
 }
@@ -82,13 +82,18 @@ export function useHealthNights(auth: ReturnType<typeof useCloudAuth>, today: st
   };
 }
 
-export function useStepHistory(auth: ReturnType<typeof useCloudAuth>, from: string, to: string, enabled: boolean, demoSteps: StepDay[] | undefined):
-  { rows: StepDay[]; status: "ready" | "signedOut" | "loading" | "error" } {
+export type StepHistoryView = { rows: StepDay[]; byDay: StepIndex; status: ReadStatus | "signedOut"; refresh: () => void };
+const NO_STEPS: StepDay[] = [];
+
+// Read once for the account; all pages use the same snapshot, and opening them never calls Muse.
+export function useStepHistory(auth: ReturnType<typeof useCloudAuth>, today: string, demoSteps: StepDay[] | undefined): StepHistoryView {
   const owner = auth.session?.user.id;
-  const read = useCallback((token: string, signal: AbortSignal) => pullSteps(token, from, to, signal), [from, to]);
-  const result = useAccountRead(owner ? [owner, "steps", from, to].join(":") : undefined, enabled && !DEMO_EDITION, auth.token, read);
-  return {
-    rows: DEMO_EDITION ? (demoSteps ?? []).filter((row) => row.day >= from && row.day <= to) : result?.data ?? [],
-    status: DEMO_EDITION ? "ready" : !owner ? auth.ready ? "signedOut" : "loading" : result?.status ?? "loading",
-  };
+  const [refreshEvent, setRefreshEvent] = useState(0);
+  const refresh = useCallback(() => setRefreshEvent((value) => value + 1), []);
+  const read = useCallback((token: string, signal: AbortSignal) => pullSteps(token, null, today, signal), [today]);
+  const result = useAccountRead(owner ? `${owner}:steps` : undefined, !DEMO_EDITION, auth.token, read, refreshEvent, 60_000);
+  const rows = DEMO_EDITION ? demoSteps ?? NO_STEPS : result?.data ?? NO_STEPS;
+  const byDay = useMemo(() => new Map(rows.map((row) => [row.day, row])), [rows]);
+  return { rows, byDay, refresh,
+    status: DEMO_EDITION ? "ready" : !owner ? auth.ready ? "signedOut" : "loading" : result?.status ?? "loading" };
 }

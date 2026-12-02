@@ -1,3 +1,4 @@
+import type { StepIndex } from "./steps.ts";
 import { calendarStats } from "./calendar.ts";
 import { shiftDay } from "./dates.ts";
 import { MEALS, recordsOf, type Meal, type Profile, type Row } from "./model.ts";
@@ -18,7 +19,7 @@ function median(values: number[]) {
 }
 
 // Review yesterday using real records only. The history window ends before the date being reviewed.
-export function reviewYesterdayFood(rows: Row[], profile: Profile, today: string) {
+export function reviewYesterdayFood(rows: Row[], profile: Profile, today: string, steps?: StepIndex) {
   const yesterday = shiftDay(today, -1);
   const start = shiftDay(yesterday, -28);
   const personal = rows.filter(({ sample }) => !sample);
@@ -37,7 +38,7 @@ export function reviewYesterdayFood(rows: Row[], profile: Profile, today: string
 
   const intake = days.get(yesterday);
   if (!intake) return null;
-  const [stats] = calendarStats(personal, profile, yesterday, yesterday, today).days;
+  const [stats] = calendarStats(personal, profile, yesterday, yesterday, today, undefined, steps).days;
   if (stats.foodMarked) return null;
 
   const confirmed = new Set(recordsOf(personal, "food_day")

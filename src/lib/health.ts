@@ -1,3 +1,4 @@
+import type { StepIndex } from "./steps.ts";
 import { deficitGoal, weeklyLossGoal } from "./energy.ts";
 import { calendarStats, historicalEnergyStats, type CalendarDayStats } from "./calendar.ts";
 import { dayIndex, shiftDay } from "./dates.ts";
@@ -220,9 +221,9 @@ function summarizeSleep(nights: Night[], profile: Profile, start: string, end: s
 }
 
 // Build a dated summary from local records, with example and personal data in separate views.
-export function healthSummary({ rows, profile, nights, day, today, window, demoSleep = false, sleepCurrent = true }: {
+export function healthSummary({ rows, profile, nights, day, today, window, demoSleep = false, sleepCurrent = true, steps }: {
   rows: Row[]; profile: Profile; nights: Night[]; day: string; today: string; window: HealthWindow;
-  demoSleep?: boolean; sleepCurrent?: boolean;
+  demoSleep?: boolean; sleepCurrent?: boolean; steps?: StepIndex;
 }) {
   const end = day <= today ? day : today;
   const start = shiftDay(end, 1 - window);
@@ -232,8 +233,8 @@ export function healthSummary({ rows, profile, nights, day, today, window, demoS
   const exampleRows = !personal && rows.some((row) => row.sample && hasIntakeOrActivity(row));
   const exampleSleep = demoSleep && !personal;
   const sameSource = rows.filter((row) => Boolean(row.sample) === exampleRows);
-  const food = summarizeFood(sameSource, calendarStats(sameSource, profile, start, end, today).days, profile, end, window);
-  const energyHistory = window === 1 ? null : historicalEnergyStats(sameSource, profile, end, today, window);
+  const food = summarizeFood(sameSource, calendarStats(sameSource, profile, start, end, today, undefined, steps).days, profile, end, window);
+  const energyHistory = window === 1 ? null : historicalEnergyStats(sameSource, profile, end, today, window, steps);
   const weight = summarizeWeight(sameSource, profile, start, end, window);
   const training = summarizeTraining(sameSource, start, end, window);
   const sameSleepSource = demoSleep ? exampleSleep : !exampleRows;

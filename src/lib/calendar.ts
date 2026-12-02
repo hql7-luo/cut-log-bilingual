@@ -3,6 +3,7 @@ import { accumulatedEnergy, deficitGoal, estimateDayEnergy, suggestedIntake } fr
 import type { Language } from "./locale.ts";
 import { recordsOf, targetFromCalories, type Nutrition, type Profile, type Row, type Workout } from "./model.ts";
 import { foodTotals, NUTRIENTS, sum } from "./nutrition.ts";
+import type { StepIndex } from "./steps.ts";
 import { datedWeighIns } from "./trends.ts";
 
 export const CALENDAR_VIEWS = ["week", "month", "quarter"] as const;
@@ -45,7 +46,7 @@ function validNutrition(value: Nutrition | null | undefined): value is Nutrition
 }
 
 // Track unusable food entries alongside valid totals, so they cannot disappear from the completeness check.
-export function calendarStats(rows: Row[], profile: Profile, start: string, end: string, today: string, now?: Date) {
+export function calendarStats(rows: Row[], profile: Profile, start: string, end: string, today: string, now?: Date, steps?: StepIndex) {
   const intake = new Map<string, { nutrition: Nutrition | null; uncomputed: number }>();
   for (const { payload } of recordsOf(rows, "food")) {
     if (payload.day < start || payload.day > end || payload.day > today) continue;
@@ -88,7 +89,7 @@ export function calendarStats(rows: Row[], profile: Profile, start: string, end:
     const hasIntake = kcal !== null;
     const foodComplete = foodMarked && hasIntake && uncomputedFood === 0;
     // Use recorded sessions and the last known weight at this date. Legacy activity selections are retained as data.
-    const energy = day <= today ? estimateDayEnergy({ ...profile, weight }, dayWorkouts, day) : null;
+    const energy = day <= today ? estimateDayEnergy({ ...profile, weight }, dayWorkouts, day, steps?.get(day), today) : null;
     const expenditure = energy?.total ?? null;
     const intakeRange = suggestedIntake(profile, expenditure, goal);
     const targetSaved = day < today && validNutrition(savedTarget) && savedTarget.kcal > 0;
@@ -131,11 +132,11 @@ export function calendarStats(rows: Row[], profile: Profile, start: string, end:
 export type CalendarDayStats = ReturnType<typeof calendarStats>["days"][number];
 
 // Use completed calendar days so today's forecast is never part of a historical average.
-export function historicalEnergyStats(rows: Row[], profile: Profile, day: string, today: string, window: number) {
+export function historicalEnergyStats(rows: Row[], profile: Profile, day: string, today: string, window: number, steps?: StepIndex) {
   const end = day < today ? day : shiftDay(today, -1);
   const start = shiftDay(end, 1 - window);
   const { estimated, estimatedShortfall, estimatedIncomplete, comparable, shortfall } =
-    calendarStats(rows, profile, start, end, today);
+    calendarStats(rows, profile, start, end, today, undefined, steps);
   return {
     start, end, window, estimatedDays: estimated, completeFoodDays: estimated - estimatedIncomplete,
     estimatedAverage: estimatedShortfall === null || !estimated ? null : estimatedShortfall / estimated,

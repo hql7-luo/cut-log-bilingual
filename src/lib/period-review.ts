@@ -1,3 +1,4 @@
+import type { StepIndex } from "./steps.ts";
 import { analyticsRows, mean, nutritionSummary } from "./analytics.ts";
 import { calendarPeriod, calendarStats, shiftMonth } from "./calendar.ts";
 import { dayIndex, shiftDay } from "./dates.ts";
@@ -52,13 +53,13 @@ function association(values: Pair[]) {
   return { count, coefficient: scale > 0 ? Math.min(1, Math.max(-1, product / scale)) : null };
 }
 
-export function recoveryReview(rows: Row[], profile: Profile, nights: Night[], today: string, window: ReviewRange) {
+export function recoveryReview(rows: Row[], profile: Profile, nights: Night[], today: string, window: ReviewRange, steps?: StepIndex) {
   const source = analyticsRows(rows);
   const workouts = recordsOf(source, "workout");
   const from = window === "all" ? workouts.reduce((first, { payload }) => payload.day < first ? payload.day : first, today)
     : shiftDay(today, 1 - window);
   const changes = performanceChanges(source, profile, from, today);
-  const daily = new Map(calendarStats(source, profile, shiftDay(from, -7), today, today).days.map((entry) => [entry.day, entry]));
+  const daily = new Map(calendarStats(source, profile, shiftDay(from, -7), today, today, undefined, steps).days.map((entry) => [entry.day, entry]));
   const strengthDays = new Set(workouts.filter(({ payload }) => payload.kind === "strength").map(({ payload }) => payload.day));
   const byDay = new Map(nights.map((night) => [night.day, night]));
   const sleepPairs: Pair[] = [], energyPairs: Pair[] = [], proteinPairs: Pair[] = [], rhrPairs: Pair[] = [], hrvPairs: Pair[] = [];
@@ -94,12 +95,12 @@ export function recoveryReview(rows: Row[], profile: Profile, nights: Night[], t
     rhr: association(rhrPairs), hrv: association(hrvPairs), below: split(false), met: split(true) };
 }
 
-export function monthlyReview(rows: Row[], profile: Profile, nights: Night[], month: string, today: string) {
+export function monthlyReview(rows: Row[], profile: Profile, nights: Night[], month: string, today: string, steps?: StepIndex) {
   const period = calendarPeriod(month, "month");
   const end = period.end > today ? today : period.end;
   const from = period.start;
   const source = analyticsRows(rows);
-  const { days, recorded, comparable, estimated } = calendarStats(source, profile, from, end, today);
+  const { days, recorded, comparable, estimated } = calendarStats(source, profile, from, end, today, undefined, steps);
   const weighIns = datedWeighIns(source).filter(({ day }) => day >= from && day <= end);
   const kg = mean(weighIns.map(({ kg }) => kg));
   const nightsInMonth = nights.filter(({ day }) => day >= from && day <= end);

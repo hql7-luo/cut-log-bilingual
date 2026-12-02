@@ -1,3 +1,4 @@
+import type { StepIndex } from "./steps.ts";
 import { analyticsRows, mean } from "./analytics.ts";
 import { historicalEnergyStats } from "./calendar.ts";
 import { measuredWeightSlope } from "./calibration.ts";
@@ -10,7 +11,7 @@ import { datedWeighIns, trend } from "./trends.ts";
 
 type WeightStatus = "goal" | "insufficient" | "plateau" | "slow" | "fast" | "on-track" | "mixed";
 
-export function analyzeWeight(rows: Row[], profile: Profile, today: string, nights: Night[], sampleSleep: boolean, sleepCurrent: boolean) {
+export function analyzeWeight(rows: Row[], profile: Profile, today: string, nights: Night[], sampleSleep: boolean, sleepCurrent: boolean, steps?: StepIndex) {
   const source = analyticsRows(rows);
   const weights = datedWeighIns(source).filter(({ day }) => day <= today);
   const stats = trend(weights, today, profile);
@@ -27,7 +28,7 @@ export function analyzeWeight(rows: Row[], profile: Profile, today: string, nigh
   const enough = fresh && recent !== null && short.loss !== null && medium.loss !== null;
   const loss = enough ? (short.loss! + medium.loss!) / 2 : null;
   const goal = weeklyLossGoal(deficitGoal(profile));
-  const energy = historicalEnergyStats(source, profile, today, today, 30);
+  const energy = historicalEnergyStats(source, profile, today, today, 30, steps);
   const recentHealth = healthSummary({ rows: source, profile, nights, day: today, today, window: 7,
     demoSleep: sampleSleep, sleepCurrent });
   const sessions = recordsOf(source, "workout").filter(({ payload }) => payload.day > shiftDay(today, -14) && payload.day <= today);

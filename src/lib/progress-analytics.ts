@@ -1,3 +1,4 @@
+import type { StepIndex } from "./steps.ts";
 import { analyticsRows, mean } from "./analytics.ts";
 import { calendarStats } from "./calendar.ts";
 import { dayIndex, isDay, shiftDay, weekStart } from "./dates.ts";
@@ -6,14 +7,14 @@ import { datedWeighIns } from "./trends.ts";
 
 export type ProgressRange = 30 | 90 | "all";
 
-export function weeklyProgress(rows: Row[], profile: Profile, today: string, range: ProgressRange) {
+export function weeklyProgress(rows: Row[], profile: Profile, today: string, range: ProgressRange, steps?: StepIndex) {
   const source = analyticsRows(rows);
   const end = shiftDay(today, -1);
   const weighIns = datedWeighIns(source).filter(({ day }) => day <= end);
   const foodDates = recordsOf(source, "food").map(({ payload }) => payload.day).filter((day) => isDay(day) && day <= end).sort();
   const start = range === "all" ? [foodDates[0], weighIns[0]?.day].filter(Boolean).sort()[0] ?? end : shiftDay(end, 1 - range);
   const weights = new Map(weighIns.map(({ day, kg }) => [day, kg]));
-  const { days } = calendarStats(source, profile, start, end, today);
+  const { days } = calendarStats(source, profile, start, end, today, undefined, steps);
   const groups = new Map<string, typeof days>();
   for (const day of days) {
     const monday = weekStart(day.day);
