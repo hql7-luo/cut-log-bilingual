@@ -19,7 +19,7 @@ export function trainingPlan(rows: Row[], profile: Profile, day: string, advice:
   const templates = template ? workoutStrength(template.payload).filter(({ muscle }) => muscles.includes(muscle)) : [];
   const candidates = [...templates, ...favorites.filter(({ payload }) => muscles.includes(payload.muscle))
     .map(({ payload }) => ({ ...payload, sets: [] })), ...recent.map(({ move }) => move).filter(({ muscle }) => muscles.includes(muscle))];
-  const reduced = advice.advice === "rest" || advice.light || advice.evidence.consecutive >= 3;
+  const reduced = advice.advice === "rest" || advice.light;
   const matches = new Set<string>();
   const moves: PlanMove[] = [];
   for (const candidate of candidates) {

@@ -41,6 +41,7 @@ function normalizedRecord(entry: unknown, scope: BackupScope): SavedRecord {
   const nutrition = (value: unknown) => object(value) && ["kcal", "protein", "carbs", "fat"].every((key) => finite(value[key]));
   const foodSpec = (value: unknown) => object(value) && text(value.name) && nutrition(value.base) && object(value.portions);
   const workout = () => WORKOUT_KINDS.some((kind) => kind === p.kind) && Array.isArray(p.exercises)
+    && (p.strengthRole === undefined || (p.kind === "strength" && ["auto", "main", "accessory"].includes(String(p.strengthRole))))
     && (p.muscles === undefined || Array.isArray(p.muscles))
     && (p.strengthDetails === undefined || (Array.isArray(p.strengthDetails) && p.strengthDetails.every((move) =>
       object(move) && text(move.name) && Array.isArray(move.sets) && move.sets.every((set) => object(set) && finite(set.reps)))));

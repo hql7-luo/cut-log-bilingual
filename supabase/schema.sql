@@ -94,13 +94,18 @@ begin
   -- Preserve optional fields when an older site edits a workout or profile.
   if p_kind in ('workout','workout_preset') and p_payload is not null then
     foreach measurement in array array['intensity','speedKph','gradePercent','distanceKm','activityName',
-      'deviceCalories','activeCaloriesOverride'] loop
+      'deviceCalories','activeCaloriesOverride','strengthRole'] loop
       if p_payload->measurement = 'null'::jsonb then
         p_payload := p_payload - measurement;
       elsif not (p_payload ? measurement) and found_row.payload ? measurement then
         p_payload := jsonb_set(p_payload, array[measurement], found_row.payload->measurement);
       end if;
     end loop;
+    if (p_payload->>'kind') is distinct from 'strength' then
+      p_payload := p_payload - 'strengthRole';
+    elsif p_payload ? 'strengthRole' and not coalesce(p_payload->>'strengthRole' in ('auto','main','accessory'), false) then
+      raise exception 'invalid strength role' using errcode = '22023';
+    end if;
   elsif p_kind = 'profile' and p_payload is not null and not (p_payload ? 'trainingCycle')
     and found_row.payload ? 'trainingCycle' then
     p_payload := jsonb_set(p_payload, '{trainingCycle}', found_row.payload->'trainingCycle');
