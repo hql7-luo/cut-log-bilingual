@@ -1,6 +1,7 @@
 import type { BackupData, RestoreCounts } from "./backup.ts";
 import { CLOUD_ENABLED, SUPABASE_KEY, SUPABASE_URL } from "./public-config.ts";
 import type { Change, Row } from "./model.ts";
+import type { StepDay } from "./steps.ts";
 import type { Night, SleepData, SleepReport, SleepSyncSummary } from "./sleep.ts";
 
 // Supabase Auth and PostgREST use their documented HTTPS endpoints.
@@ -244,3 +245,12 @@ export const exportAccountBackup = (token: string): Promise<BackupData> =>
   request("/rest/v1/rpc/daybaseline_backup", "POST", {}, token);
 export const restoreAccountBackup = (token: string, data: BackupData, ticket: string | null = null): Promise<RestoreCounts & { applied: boolean }> =>
   request("/rest/v1/rpc/daybaseline_restore", "POST", { p_data: data, p_ticket: ticket }, token);
+
+// The account session and row policy scope step history to the signed-in owner.
+export async function pullSteps(token: string, from: string, to: string, signal?: AbortSignal): Promise<StepDay[]> {
+  const query = new URLSearchParams({ select: "day,steps,override_steps,is_final,observed_at,received_at",
+    and: `(day.gte.${from},day.lte.${to})`, order: "day.asc", limit: "100" });
+  const rows = await request(`/rest/v1/daybaseline_steps?${query}`, "GET", undefined, token, signal);
+  if (!Array.isArray(rows)) throw new Error("无法读取步数。");
+  return rows;
+}
