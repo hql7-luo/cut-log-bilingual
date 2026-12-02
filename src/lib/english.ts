@@ -14,6 +14,7 @@ export const ENGLISH: Readonly<Record<string, string>> = {
   "进度": "Progress",
   "减脂进度": "Progress",
   "日历": "Calendar",
+  "健康日历": "Health Calendar",
   "热量日历": "Calorie Calendar",
   "设置": "Settings",
   "个人设置": "Settings",
