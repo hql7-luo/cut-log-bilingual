@@ -9,7 +9,9 @@ import { MUSCLE_LABELS, WORKOUT_LABELS, recordsOf, workoutMuscles, type Profile,
 import { number, whole } from "../lib/nutrition";
 import { sleepDuration, type Night } from "../lib/sleep";
 import { datedWeighIns } from "../lib/trends";
-import { useHealthNights } from "../lib/use-sleep";
+import { effectiveSteps, type StepDay } from "../lib/steps";
+import { stepOrigin } from "./steps";
+import { useHealthNights, useStepHistory } from "../lib/use-sleep";
 import { formatWorkoutDuration } from "../lib/workout-analytics";
 import { DailyBalanceStatus, FoodList, nutritionCopy, TrainingEstimateNotes, WorkoutList } from "./dashboard";
 import { BalanceAverages, balanceAmount, balanceKind, energyCopy, EnergyMeasures, historyBalance, IntakeSuggestion, intakeStatus } from "./energy-balance";
@@ -129,7 +131,8 @@ function CalendarGrid({ days, selected, today, monthLabel, select }: {
 }
 
 // Home and the calendar share the same daily totals and underlying records.
-function CalendarDayDetails({ active, rows, today, night, sleepStatus, kg, jump, addFood, close, onFoodComplete }: {
+function CalendarDayDetails({ active, rows, today, night, sleepStatus, step, stepStatus, kg, jump, addFood, close, onFoodComplete }: {
+  step?: StepDay; stepStatus: ReturnType<typeof useStepHistory>["status"];
   night?: Night; sleepStatus: ReturnType<typeof useHealthNights>["status"]; kg?: number; jump: (page: CalendarDestination) => void;
   active: CalendarDayStats; rows: Row[]; today: string; addFood: (day: string) => void; close: () => void;
   onFoodComplete: (complete: boolean) => void;
@@ -160,6 +163,10 @@ function CalendarDayDetails({ active, rows, today, night, sleepStatus, kg, jump,
         <button className="text-link" type="button" onClick={() => jump("sleep")}>{healthCopy[language].sleep}</button></div>
       <div><dt>{metricLabels[language].weight}</dt><dd>{kg === undefined ? healthCopy[language].empty : `${number.format(kg)} kg`}</dd>
         <button className="text-link" type="button" onClick={() => jump("progress")}>{healthCopy[language].weight}</button></div>
+      <div><dt>{language === "en" ? "Steps" : "步数"}</dt>
+        <dd>{step ? whole.format(effectiveSteps(step)) : stepStatus === "loading" ? "…" : stepStatus === "ready" ? healthCopy[language].empty :
+          language === "en" ? "Unavailable" : "暂不可用"}</dd>
+        {step && <small className="fine">{stepOrigin(step, language)}</small>}</div>
     </dl>
     <div className="calendar-logs">
       <section aria-labelledby="calendar-day-workouts">
@@ -203,8 +210,8 @@ export function MonthDatePicker({ rows, profile, today, selected, mode, select, 
   </Modal>;
 }
 
-export function CalendarPage({ rows, profile, today, now, auth, addFood, onFoodComplete, jump }: CalendarProps & {
-  auth: Parameters<typeof useHealthNights>[0]; jump: (page: CalendarDestination, day: string) => void;
+export function CalendarPage({ rows, profile, today, now, auth, examples, addFood, onFoodComplete, jump }: CalendarProps & {
+  examples: boolean; auth: Parameters<typeof useHealthNights>[0]; jump: (page: CalendarDestination, day: string) => void;
   now: Date; onFoodComplete: (day: string, complete: boolean) => void;
 }) {
   const { language, t } = useLanguage();
@@ -214,7 +221,8 @@ export function CalendarPage({ rows, profile, today, now, auth, addFood, onFoodC
   const [detailOpen, setDetailOpen] = useState(false);
   const { start, end, label } = calendarPeriod(selected, view, language);
   const copy = healthCopy[language];
-  const sleep = useHealthNights(auth, today, start, end > today ? today : end, metric === "sleep" || detailOpen);
+  const sleep = useHealthNights(auth, today, start, end > today ? today : end, metric === "sleep" || detailOpen, examples);
+  const steps = useStepHistory(auth, today, selected, selected, detailOpen, examples);
   const nights = new Map(sleep.nights.map((night) => [night.day, night]));
   const weights = useMemo(() => new Map(datedWeighIns(rows).map(({ day, kg }) => [day, kg])), [rows]);
   const workouts = useMemo(() => {
@@ -307,7 +315,7 @@ export function CalendarPage({ rows, profile, today, now, auth, addFood, onFoodC
       </div>
     </section>
     {detailOpen && <CalendarDayDetails active={active} rows={rows} today={today} close={() => setDetailOpen(false)}
-      night={nights.get(active.day)} kg={weights.get(active.day)} sleepStatus={sleep.status}
+      night={nights.get(active.day)} step={steps.rows.find((row) => row.day === active.day)} stepStatus={steps.status} kg={weights.get(active.day)} sleepStatus={sleep.status}
       jump={(page) => { setDetailOpen(false); jump(page, active.day); }}
       addFood={(day) => { setDetailOpen(false); addFood(day); }} onFoodComplete={(complete) => onFoodComplete(active.day, complete)}/>}
   </div>;
