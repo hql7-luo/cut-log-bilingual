@@ -16,6 +16,8 @@ import { pullSleepExport } from "../lib/supabase";
 import { useCloudAuth, useTracker, useTrackerClock } from "../lib/use-tracker";
 import { Dashboard, FoodList } from "./dashboard";
 import { CalendarPage, MonthDatePicker } from "./calendar";
+import { StepsPanel } from "./steps";
+import { analyticsRows } from "../lib/analytics";
 import { NextMeal } from "./next-meal";
 import { MonthlyReview, RecoveryReview } from "./period-review";
 import { FoodModal, type Providers } from "./food-modal";
@@ -284,6 +286,7 @@ function Tracker() {
   const dayStats = useMemo(() => calendarStats(store.rows, profile, viewedDay, viewedDay, today, liveNow).days[0],
     [store.rows, profile, viewedDay, today, liveNow]);
   const hasSamples = store.rows.some((row) => row.sample);
+  const useExampleHistory = DEMO_EDITION && hasSamples && analyticsRows(store.rows) === store.rows;
   const session = auth.session;
   const workoutDraftPrefix = `cut-log:workout-draft:v1:${session?.user.id ?? "guest"}:`;
   const newWorkoutDraftKey = workoutDraftPrefix + "new";
@@ -431,15 +434,16 @@ function Tracker() {
           <TrainingPage today={today} day={viewedDay} selectDay={selectDay} rows={workouts} presets={workoutPresets} edit={editWorkout}
             add={addWorkout} remove={remove} deletePreset={remove} favorites={strengthFavorites} removeFavorite={remove} focus={trainingFocus}
             historyLinks={historyLinks} saveHistoryLink={saveStrengthHistoryLink} draftBadge={draftBadge}/>
-          <RecoveryReview rows={store.rows} profile={profile} today={today} auth={auth}/>
+          <StepsPanel today={today} auth={auth} examples={useExampleHistory}/>
+          <RecoveryReview rows={store.rows} profile={profile} today={today} auth={auth} examples={useExampleHistory}/>
         </div>}
         {page === "progress" && <div className="dashboard-column"><ProgressPage today={today} rows={weights} records={store.rows} profile={profile} sleep={sleep} add={addWeight}
           edit={editWeight} remove={remove} confirm={acknowledgeReview} confirmCalibration={saveCalibration}/>
           <ProgressAnalytics rows={store.rows} profile={profile} today={today}/>
-          <MonthlyReview rows={store.rows} profile={profile} today={today} auth={auth}/>
+          <MonthlyReview rows={store.rows} profile={profile} today={today} auth={auth} examples={useExampleHistory}/>
           <BodyMetrics items={profile.bodyMeasurements} today={today} demo={DEMO_EDITION && hasSamples} save={saveBodyMeasurement}/>
         </div>}
-        {page === "calendar" && <CalendarPage rows={store.rows} profile={profile} today={today} now={now} auth={auth} addFood={addFoodOnDate}
+        {page === "calendar" && <CalendarPage rows={store.rows} profile={profile} today={today} now={now} auth={auth} examples={useExampleHistory} addFood={addFoodOnDate}
           jump={(destination, day) => {
             calendarJump.current = { page: destination, day };
             if (destination === "progress") {

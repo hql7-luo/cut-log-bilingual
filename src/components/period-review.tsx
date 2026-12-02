@@ -11,15 +11,15 @@ import { useHealthNights } from "../lib/use-sleep";
 import { formatWorkoutDuration } from "../lib/workout-analytics";
 import { useLanguage } from "./language";
 
-type ReviewProps = { rows: Row[]; profile: Profile; today: string; auth: Parameters<typeof useHealthNights>[0] };
+type ReviewProps = { rows: Row[]; profile: Profile; today: string; examples: boolean; auth: Parameters<typeof useHealthNights>[0] };
 
-export function RecoveryReview({ rows, profile, today, auth }: ReviewProps) {
+export function RecoveryReview({ rows, profile, today, auth, examples }: ReviewProps) {
   const { language } = useLanguage();
   const en = language === "en";
   const [expanded, setExpanded] = useState(false);
   const [range, setRange] = useState<ReviewRange>(30);
   const from = range === "all" ? null : shiftDay(today, 1 - range);
-  const { nights, status } = useHealthNights(auth, today, from, today, expanded);
+  const { nights, status } = useHealthNights(auth, today, from, today, expanded, examples);
   const report = useMemo(() => expanded ? recoveryReview(rows, profile, nights, today, range) : null,
     [expanded, rows, profile, nights, today, range]);
   const unavailable = status === "loading" ? (en ? "Reading sleep and recovery records…" : "正在读取睡眠和恢复记录…")
@@ -59,7 +59,7 @@ export function RecoveryReview({ rows, profile, today, auth }: ReviewProps) {
   </details>;
 }
 
-export function MonthlyReview({ rows, profile, today, auth }: ReviewProps) {
+export function MonthlyReview({ rows, profile, today, auth, examples }: ReviewProps) {
   const { language, t } = useLanguage();
   const en = language === "en";
   const [expanded, setExpanded] = useState(false);
@@ -68,7 +68,7 @@ export function MonthlyReview({ rows, profile, today, auth }: ReviewProps) {
   const month = selected + "-01";
   const previous = shiftMonth(month, -1);
   const { end } = calendarPeriod(month, "month", language);
-  const { nights, status } = useHealthNights(auth, today, previous, end > today ? today : end, expanded);
+  const { nights, status } = useHealthNights(auth, today, previous, end > today ? today : end, expanded, examples);
   const report = useMemo(() => expanded ? {
     current: monthlyReview(rows, profile, nights, month, today),
     prior: monthlyReview(rows, profile, nights, previous, today),
