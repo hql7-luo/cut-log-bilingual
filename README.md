@@ -26,6 +26,8 @@ Workout energy combines the recorded duration and available measurements with [2
 
 Switch the health calendar between calories, workouts, sleep duration and weigh-ins across week, month and quarter views. On the Food page, next-meal ideas use logged intake, current targets and familiar foods. Review and edit portions before saving. Training includes a rest timer and compares matched strength sessions with available recovery data. The Progress page compares nutrition, workout, weight and sleep records across adjacent months.
 
+On the Food page, tag any saved meal as a Flexible Meal. The expandable Flexible eating panel shows recent tags, Monday–Sunday calorie balance and rolling 7- and 30-day views. Tags sync with existing records and are included in JSON backups and CSV.
+
 ## Run locally
 
 Use Node.js 22 or later.
