@@ -15,7 +15,7 @@ create table if not exists public.fitness_rows (
 -- Extend the record contract in place so existing clients can still read and edit summaries.
 alter table public.fitness_rows drop constraint if exists fitness_rows_kind_check;
 alter table public.fitness_rows add constraint fitness_rows_kind_check
-  check (kind in ('profile','food','food_day','workout','weight','activity','food_preset','workout_preset','strength_exercise','meal_combo','health_event'));
+  check (kind in ('profile','food','food_day','workout','weight','activity','food_preset','workout_preset','strength_exercise','meal_combo','health_event','flexible_meal'));
 create index if not exists fitness_rows_user_cursor on public.fitness_rows (user_id, change_id);
 alter table public.fitness_rows enable row level security;
 revoke all on table public.fitness_rows from public, anon, authenticated;
@@ -52,6 +52,50 @@ end
 $$;
 revoke all on function cut_log_private.valid_strength_definition(jsonb) from public, anon, authenticated;
 
+-- Accept partial observations while keeping invalid units and fictional values out of strength calculations.
+create or replace function cut_log_private.valid_strength_set(training_set jsonb, mode text)
+returns boolean language plpgsql immutable set search_path = '' as $$
+begin
+  if jsonb_typeof(training_set) is distinct from 'object'
+    or coalesce(jsonb_typeof(training_set->'weight') not in ('number','null'), true)
+    or coalesce(jsonb_typeof(training_set->'reps') not in ('number','null'), true)
+    or coalesce(jsonb_typeof(training_set->'unit') not in ('string','null'), true)
+    or (training_set->>'unit' is not null and training_set->>'unit' not in ('lb','kg'))
+    or (training_set->>'reps' is not null and (training_set->>'reps') !~ '^[0-9]{1,3}$')
+    or (training_set ? 'rir' and (jsonb_typeof(training_set->'rir') <> 'number' or (training_set->>'rir') !~ '^[0-4]$'))
+    or (training_set ? 'warmup' and jsonb_typeof(training_set->'warmup') <> 'boolean')
+    or (training_set ? 'note' and (jsonb_typeof(training_set->'note') <> 'string' or length(training_set->>'note') > 120))
+    or (mode = 'bodyweight' and training_set->>'weight' is not null)
+  then return false; end if;
+  return coalesce((training_set->>'reps')::integer between 1 and 300, true)
+    and coalesce((training_set->>'weight')::numeric between 0 and 2500, true);
+end
+$$;
+
+create or replace function cut_log_private.valid_strength_details(detail jsonb)
+returns boolean language plpgsql immutable set search_path = '' as $$
+declare
+  exercise jsonb;
+  training_set jsonb;
+  set_count integer := 0;
+begin
+  if jsonb_typeof(detail) is distinct from 'array' then return false; end if;
+  if jsonb_array_length(detail) > 25 then return false; end if;
+  for exercise in select value from jsonb_array_elements(detail) loop
+    if not cut_log_private.valid_strength_definition(exercise)
+      or jsonb_typeof(exercise->'sets') is distinct from 'array' then return false; end if;
+    if jsonb_array_length(exercise->'sets') > 60 then return false; end if;
+    set_count := set_count + jsonb_array_length(exercise->'sets');
+    for training_set in select value from jsonb_array_elements(exercise->'sets') loop
+      if not cut_log_private.valid_strength_set(training_set, exercise->>'mode') then return false; end if;
+    end loop;
+  end loop;
+  return set_count <= 180;
+end
+$$;
+revoke all on function cut_log_private.valid_strength_set(jsonb,text),
+  cut_log_private.valid_strength_details(jsonb) from public, anon, authenticated;
+
 -- Server revision guards writes and tombstones. Per-account serialization orders the change cursor.
 create or replace function public.write_fitness_row(
   p_kind text, p_id text, p_payload jsonb, p_expected integer, p_mutation text
@@ -62,14 +106,11 @@ declare
   owner_id uuid := auth.uid();
   found_row public.fitness_rows%rowtype;
   detail jsonb;
-  exercise jsonb;
-  training_set jsonb;
-  set_count integer := 0;
   nutrient text;
   measurement text;
 begin
   if owner_id is null then raise exception 'login required' using errcode = '42501'; end if;
-  if p_kind is null or p_kind not in ('profile','food','food_day','workout','weight','activity','food_preset','workout_preset','strength_exercise','meal_combo','health_event')
+  if p_kind is null or p_kind not in ('profile','food','food_day','workout','weight','activity','food_preset','workout_preset','strength_exercise','meal_combo','health_event','flexible_meal')
     or p_id is null or p_id !~ '^[A-Za-z0-9_-]{1,80}$'
     or p_expected is null or p_expected < 0
     or p_mutation is null or p_mutation !~ '^[A-Za-z0-9_-]{16,80}$'
@@ -117,36 +158,9 @@ begin
     if detail is null and found_row.payload ? 'strengthDetails' then
       p_payload := jsonb_set(p_payload, '{strengthDetails}', found_row.payload->'strengthDetails');
     elsif detail is not null then
-      if jsonb_typeof(detail) <> 'array' then raise exception 'invalid strength detail' using errcode = '22023'; end if;
-      if jsonb_array_length(detail) > 25
+      if not cut_log_private.valid_strength_details(detail)
         or (jsonb_array_length(detail) > 0 and (p_payload->>'kind') is distinct from 'strength')
       then raise exception 'invalid strength detail' using errcode = '22023'; end if;
-      for exercise in select value from jsonb_array_elements(detail) loop
-        if not cut_log_private.valid_strength_definition(exercise)
-          or jsonb_typeof(exercise->'sets') is distinct from 'array'
-        then raise exception 'invalid exercise' using errcode = '22023'; end if;
-        if jsonb_array_length(exercise->'sets') not between 1 and 60 then
-          raise exception 'invalid set count' using errcode = '22023';
-        end if;
-        set_count := set_count + jsonb_array_length(exercise->'sets');
-        for training_set in select value from jsonb_array_elements(exercise->'sets') loop
-          if jsonb_typeof(training_set) is distinct from 'object'
-            or coalesce(jsonb_typeof(training_set->'weight') not in ('number','null'), true)
-            or jsonb_typeof(training_set->'reps') is distinct from 'number'
-            or coalesce((training_set->>'reps') !~ '^[0-9]{1,3}$', true)
-            or coalesce((training_set->>'unit') not in ('lb','kg'), true)
-            or (training_set ? 'rir' and (jsonb_typeof(training_set->'rir') <> 'number'
-              or (training_set->>'rir') !~ '^[0-4]$'))
-            or (training_set ? 'warmup' and jsonb_typeof(training_set->'warmup') <> 'boolean')
-            or (training_set ? 'note' and (jsonb_typeof(training_set->'note') <> 'string' or length(training_set->>'note') > 120))
-            or (exercise->>'mode' = 'bodyweight' and training_set->>'weight' is not null)
-          then raise exception 'invalid set' using errcode = '22023'; end if;
-          if (training_set->>'reps')::integer not between 1 and 300
-            or (training_set->>'weight')::numeric not between 0 and 2500
-          then raise exception 'invalid set' using errcode = '22023'; end if;
-        end loop;
-      end loop;
-      if set_count > 180 then raise exception 'too many sets' using errcode = '22023'; end if;
     end if;
   end if;
   if p_kind = 'strength_exercise' and p_payload is not null and (
@@ -194,6 +208,31 @@ begin
       end loop;
     end loop;
   end if;
+  if p_kind = 'profile' and p_payload is not null then
+    if not (p_payload ? 'flexibleMealsPerWeek') and found_row.payload ? 'flexibleMealsPerWeek' then
+      p_payload := jsonb_set(p_payload, '{flexibleMealsPerWeek}', found_row.payload->'flexibleMealsPerWeek');
+    end if;
+    if p_payload->>'flexibleMealsPerWeek' is not null and (
+      jsonb_typeof(p_payload->'flexibleMealsPerWeek') is distinct from 'number'
+      or p_payload->>'flexibleMealsPerWeek' !~ '^[1-7]$'
+    ) then raise exception 'invalid flexible meal reference' using errcode = '22023'; end if;
+  end if;
+  if p_kind = 'flexible_meal' then
+    if p_id !~ '^\d{4}-\d{2}-\d{2}-(breakfast|lunch|dinner|snack)$' or
+      left(p_id, 10)::date > (now() at time zone 'America/Los_Angeles')::date
+    then raise exception 'invalid meal slot' using errcode = '22023'; end if;
+    if p_payload is not null then
+      if p_id is distinct from ((p_payload->>'day') || '-' || (p_payload->>'meal'))
+        or jsonb_typeof(p_payload->'note') is distinct from 'string' or char_length(p_payload->>'note') > 500
+        or jsonb_typeof(p_payload->'foodIds') is distinct from 'array'
+      then raise exception 'invalid meal tag' using errcode = '22023'; end if;
+      if jsonb_array_length(p_payload->'foodIds') < 1 or exists (
+        select 1 from jsonb_array_elements(p_payload->'foodIds') f(value)
+        where jsonb_typeof(f.value) <> 'string' or f.value #>> '{}' !~ '^[A-Za-z0-9_-]{1,80}$'
+      ) then raise exception 'invalid meal items' using errcode = '22023'; end if;
+    end if;
+  end if;
+
   if p_kind = 'food_day' and p_payload is not null then
     if p_id::date > (now() at time zone 'America/Los_Angeles')::date then
       raise exception 'invalid food day' using errcode = '22023';
