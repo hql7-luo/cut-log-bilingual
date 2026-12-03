@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { LOAD_MODES, MUSCLES, MUSCLE_LABELS, makeId, type Exercise, type LoadMode, type Muscle,
-  type StrengthDefinition, type StrengthFavorite, type StrengthHistoryLink, type StrengthMove, type StrengthSet, type WeightUnit,
+  isRir, type Rir, type StrengthDefinition, type StrengthFavorite, type StrengthHistoryLink, type StrengthMove, type StrengthSet, type WeightUnit,
   type Workout, type WorkoutPreset } from "../lib/model";
 import { normalize } from "../lib/nutrition";
 import { definitionKey, dualWeight, LB_IN_KG, linkedExerciseId, loadNames, setKg, strengthCatalog, strengthHistorySetup, toKg, workingSets, workoutStrength,
@@ -23,7 +23,7 @@ const common: Record<Muscle, string[]> = {
   core: ["卷腹", "悬垂举腿"],
 };
 
-type SetDraft = { key: string; weight: string; unit: WeightUnit; reps: string; warmup: boolean; note: string };
+type SetDraft = { key: string; weight: string; unit: WeightUnit; reps: string; rir?: Rir; warmup: boolean; note: string };
 type MoveSeed = StrengthDefinition & { sets?: StrengthSet[]; unit?: WeightUnit };
 export type StrengthMoveDraft = {
   key: string; source?: StrengthDefinition; name: string; muscle: Muscle; mode: LoadMode | "";
@@ -41,7 +41,7 @@ const displayWeight = (number: number) => Math.round(number * 10) / 10;
 function draftSet(unit: WeightUnit, source?: StrengthSet): SetDraft {
   return {
     key: makeId(), unit: source?.unit ?? unit, weight: source?.weight == null ? "" : String(source.weight),
-    reps: source ? String(source.reps) : "", warmup: source?.warmup ?? false, note: source?.note ?? "",
+    reps: source ? String(source.reps) : "", rir: source?.rir, warmup: source?.warmup ?? false, note: source?.note ?? "",
   };
 }
 
@@ -124,7 +124,7 @@ export function saveStrengthDraft(drafts: StrengthMoveDraft[], catalog: Strength
         return { error: copy("每组次数须为 1–300，重量须为 0–2500，备注最多 120 字。",
           "Enter 1–300 reps and a weight of 0–2500 per set. Notes can have up to 120 characters.") };
       }
-      sets.push({ weight, unit: set.unit, reps, ...(set.warmup ? { warmup: true } : {}), ...(note ? { note } : {}) });
+      sets.push({ weight, unit: set.unit, reps, ...(isRir(set.rir) ? { rir: set.rir } : {}), ...(set.warmup ? { warmup: true } : {}), ...(note ? { note } : {}) });
     }
     moves.push({ exerciseId, ...definition, sets });
     if (draft.favorite) favorites.set(exerciseId, { exerciseId, ...definition, unit: sets.at(-1)?.unit ?? draft.unit });
@@ -163,6 +163,7 @@ function SetEditor({ set, index, mode, barWeight, barUnit, removable, update, re
   const { language, t } = useLanguage();
   const copy: Copy = (zh, en) => language === "en" ? en : zh;
   const [showNote, setShowNote] = useState(Boolean(set.note));
+  const [showRir, setShowRir] = useState(isRir(set.rir));
   const showWeight = mode !== "bodyweight";
   const weight = weightValue(set.weight);
   const actualBar = weightValue(barWeight);
@@ -197,7 +198,20 @@ function SetEditor({ set, index, mode, barWeight, barUnit, removable, update, re
       </label>
       <button type="button" className="text-link" aria-expanded={showNote} aria-controls={`${id}-note`}
         onClick={() => setShowNote(!showNote)}>{copy("备注", "Note")}</button>
+      <button type="button" className="text-link" aria-expanded={showRir} aria-controls={`${id}-rir`}
+        onClick={() => setShowRir(!showRir)}>{isRir(set.rir) ? `RIR ${set.rir === 4 ? "4+" : set.rir}` : "RIR"}</button>
       <IconButton icon="trash" label={copy(`移除第 ${index + 1} 组`, `Remove set ${index + 1}`)} disabled={!removable} onClick={remove}/>
+    </div>
+    <div id={`${id}-rir`} hidden={!showRir}>
+      <Field label={copy("剩余次数 RIR（选填）", "Repetitions in reserve (optional)")}><select value={set.rir ?? ""}
+        onChange={(event) => { const value = event.target.value; update({ rir: value === "" ? undefined : Number(value) as Rir }); }}>
+        <option value="">{copy("未填写", "Unrecorded")}</option>
+        <option value={0}>{copy("0 · 力竭", "0 · Failure")}</option>
+        <option value={1}>{copy("1 · 还能做 1 次", "1 · One rep left")}</option>
+        <option value={2}>{copy("2 · 还能做 2 次", "2 · Two reps left")}</option>
+        <option value={3}>{copy("3 · 还能做 3 次", "3 · Three reps left")}</option>
+        <option value={4}>{copy("4+ · 还有较多余力", "4+ · Four or more reps left")}</option>
+      </select></Field>
     </div>
     <div id={`${id}-note`} hidden={!showNote}>
       <Field label={copy("组备注（选填）", "Set note (optional)")}>
@@ -240,6 +254,7 @@ function PreviousMove({ previous, onCopy, onHistory, canCopy, draftChanged }: {
       <span>{copy(`第 ${start + index + 1} 组`, `Set ${start + index + 1}`)}</span>
       <strong>{shownSet(move, set, copy)} × {copy(`${set.reps} 次`, `${set.reps} reps`)}</strong>
       {set.warmup && <span>{copy("热身", "Warm-up")}</span>}
+      {isRir(set.rir) && <span>RIR {set.rir === 4 ? "4+" : set.rir}</span>}
       {set.note && <span>{set.note}</span>}
     </li>)}</ul>;
   }
@@ -290,14 +305,14 @@ function MoveEditor({ move, index, history, catalog, favoriteIds, historyLinks, 
 
   function addSet(source?: SetDraft) {
     if (move.sets.length >= capacity) return;
-    const set = source ? { ...source, key: makeId() } : draftSet(lastSet?.unit ?? move.unit);
+    const set = source ? { ...source, rir: undefined, key: makeId() } : draftSet(lastSet?.unit ?? move.unit);
     change({ sets: [...move.sets, set] });
     setFocusSet(source || move.mode === "bodyweight" ? set.key : `${set.key}-weight`);
   }
 
   function copyPrevious() {
     if (!previous || previous.entry.move.sets.length > capacity) return;
-    update({ ...draftStrengthMove(previous.entry.move), key: move.key, favorite: move.favorite });
+    update({ ...draftStrengthMove({ ...previous.entry.move, sets: previous.entry.move.sets.map(({ rir, ...set }) => set) }), key: move.key, favorite: move.favorite });
   }
 
   return <article className="strength-move" aria-labelledby={`${id}-heading`}>

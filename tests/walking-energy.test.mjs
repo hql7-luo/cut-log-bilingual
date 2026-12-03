@@ -87,7 +87,15 @@ test("calibration separates only verified full step windows and never adds to a 
   }));
   for (const window of [14, 30]) {
     const legacy = calibrateTdee([...rows, ...sessions], profile, today, window);
-    const proposed = calibrateTdee([...rows, ...sessions], profile, today, window, false, steps);
+    const overlapping = calibrateTdee([...rows, ...sessions], profile, today, window, false, steps);
+    assert.equal(overlapping.completeStepDays, window);
+    assert.equal(overlapping.unseparatedStepDays, 1);
+    assert.deepEqual(overlapping.suggestion, legacy.suggestion);
+
+    // A confirmed zero can be separated even on a day with a manually logged workout.
+    const clean = new Map(steps);
+    clean.set(yesterday, snapshot(0, yesterday));
+    const proposed = calibrateTdee([...rows, ...sessions], profile, today, window, false, clean);
     assert.equal(proposed.completeStepDays, window);
     assert.ok(proposed.suggestion.walkingAdjustment > 0);
     assert.equal(proposed.suggestion.tdee, legacy.suggestion.tdee);

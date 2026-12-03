@@ -135,6 +135,8 @@ begin
             or jsonb_typeof(training_set->'reps') is distinct from 'number'
             or coalesce((training_set->>'reps') !~ '^[0-9]{1,3}$', true)
             or coalesce((training_set->>'unit') not in ('lb','kg'), true)
+            or (training_set ? 'rir' and (jsonb_typeof(training_set->'rir') <> 'number'
+              or (training_set->>'rir') !~ '^[0-4]$'))
             or (training_set ? 'warmup' and jsonb_typeof(training_set->'warmup') <> 'boolean')
             or (training_set ? 'note' and (jsonb_typeof(training_set->'note') <> 'string' or length(training_set->>'note') > 120))
             or (exercise->>'mode' = 'bodyweight' and training_set->>'weight' is not null)

@@ -1,4 +1,4 @@
-import { recordsOf, type LoadMode, type LogRow, type Row, type StrengthDefinition, type StrengthFavorite,
+import { isRir, recordsOf, type LoadMode, type LogRow, type Row, type StrengthDefinition, type StrengthFavorite,
   type StrengthMove, type StrengthHistoryLink, type StrengthSet, type WeightUnit, type Workout } from "./model.ts";
 import { normalize } from "./nutrition.ts";
 
@@ -159,7 +159,7 @@ export function topSet(move: StrengthMove): PerformanceSet | null {
 
 export type StrengthDifference = {
   direction: "up" | "down" | "steady" | "unknown";
-  metric: "reps" | "load" | null;
+  metric: "reps" | "load" | "working-reps" | "rir-reps" | null;
   delta: number | null;
 };
 const difference = (delta: number, metric: NonNullable<StrengthDifference["metric"]>): StrengthDifference => ({
@@ -213,4 +213,59 @@ export function strengthDirection(entries: StrengthEntry[]) {
 
 export function documentedStrength(rows: Row[], through: string, links?: StrengthHistoryLink[]) {
   return strengthEntries(recordsOf(rows, "workout"), through, links);
+}
+
+// Compare the same working sets before attributing a change to performance.
+export function compareWorkingPerformance(move: StrengthMove, previous: StrengthMove): StrengthDifference {
+  const setup = strengthHistorySetup(move);
+  if (!setup || setup !== strengthHistorySetup(previous)) return incomparable;
+  const comparison = compareStrength(move, previous);
+  if (comparison.direction === "unknown") return incomparable;
+  const currentSets = workingSets(move);
+  const priorSets = workingSets(previous);
+  if (!currentSets.length || currentSets.length !== priorSets.length) return incomparable;
+  const matchingLoads = currentSets.every((set, index) => {
+    if (move.mode === "bodyweight") return true;
+    const current = setKg(move, set);
+    const prior = setKg(previous, priorSets[index]);
+    return current !== null && prior !== null && sameLoad(current, prior);
+  });
+  const currentRir = topSet(move)?.set.rir;
+  const priorRir = topSet(previous)?.set.rir;
+  if (!matchingLoads) {
+    if (isRir(currentRir) && isRir(priorRir) && (Math.abs(currentRir - priorRir) > 1
+      || ((currentRir === 4 || priorRir === 4) && currentRir !== priorRir))) return incomparable;
+    return comparison;
+  }
+
+  let reps = 0;
+  let effort = 0;
+  let allEffortsKnown = true;
+  for (const [index, set] of currentSets.entries()) {
+    const before = priorSets[index];
+    reps += set.reps - before.reps;
+    if (!isRir(set.rir) || !isRir(before.rir)) {
+      allEffortsKnown = false;
+      continue;
+    }
+    if ((set.rir === 4 || before.rir === 4) && set.rir !== before.rir) return incomparable;
+    effort += set.rir - before.rir;
+  }
+  if (!allEffortsKnown && effort !== 0) return incomparable;
+  return allEffortsKnown && effort !== 0 ? difference(reps + effort, "rir-reps")
+    : difference(reps, currentSets.length === 1 ? "reps" : "working-reps");
+}
+
+// Count repeated changes on distinct dates and comparable working sets.
+export function progressionTrend(entries: StrengthEntry[]) {
+  const distinct = new Map<string, StrengthEntry>();
+  for (const entry of entries) if (!distinct.has(entry.day)) distinct.set(entry.day, entry);
+  const recent = [...distinct.values()].sort((a, b) => b.day.localeCompare(a.day)).slice(0, 4);
+  const changes = recent.slice(0, -1).map(({ move }, index) => compareWorkingPerformance(move, recent[index + 1].move).direction);
+  const up = changes.filter((change) => change === "up").length;
+  const down = changes.filter((change) => change === "down").length;
+  if (changes.length < 2 || changes.includes("unknown")) return { status: "insufficient" as const, dates: recent.length };
+  const status: "improving" | "declining" | "stalled" | "variable" = up >= 2 && !down ? "improving" : down >= 2 && !up ? "declining"
+    : changes.length >= 3 && changes.every((change) => change === "steady") ? "stalled" : "variable";
+  return { status, dates: recent.length };
 }

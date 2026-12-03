@@ -83,10 +83,14 @@ export type StrengthDefinition = {
   dumbbells?: 1 | 2;
   bar?: WeightInput | null;
 };
+export type Rir = 0 | 1 | 2 | 3 | 4;
+export const isRir = (value: unknown): value is Rir => value === 0 || value === 1 || value === 2 || value === 3 || value === 4;
+
 export type StrengthSet = {
   weight: number | null;
   unit: WeightUnit;
   reps: number;
+  rir?: Rir;
   warmup?: boolean;
   note?: string;
 };
@@ -139,7 +143,7 @@ export function workoutMuscles(workout: Workout): Muscle[] {
 }
 
 export type CalibrationWindow = 14 | 30;
-export type TdeeCalibration = { baseline: number; tdee: number; fromDay: string; days: CalibrationWindow; walkingAdjustment?: number };
+export type TdeeCalibration = { baseline: number; tdee: number; fromDay: string; days: CalibrationWindow; walkingAdjustment?: number; formula?: true };
 export const DEFAULT_DEFICIT = { min: 600, max: 750 } as const;
 
 export type StrengthHistoryLink = { setup: string; ids: string[] };

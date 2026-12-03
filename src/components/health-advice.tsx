@@ -185,9 +185,11 @@ function StrengthEvidence({ summary, en }: { summary: HealthSummary; en: boolean
     {training.legacySets && <p className="health-detail-note">{en ? "The set count includes legacy entries with unspecified equipment." : "已记组数包含器械口径未知的旧训练记录。"}</p>}
     {training.patterns.length > 0 ? <ul className="health-patterns">{training.patterns.map(({ name, mode, dates, direction, example }, i) => {
       const { delta, metric } = example.difference;
-      const isReps = metric === "reps";
+      const isReps = metric !== "load";
       const change = !isReps && mode === "assisted" && delta !== null ? -delta : delta;
-      const basis = isReps ? (mode === "bodyweight" ? (en ? "Bodyweight reps" : "自重次数") : (en ? "Reps at the same load" : "同重量次数")) :
+      const basis = metric === "rir-reps" ? (en ? "RIR-adjusted working reps" : "结合 RIR 的工作组次数")
+        : metric === "working-reps" ? (en ? "Total working reps at the same loads" : "同组数同重量的总次数")
+        : isReps ? (mode === "bodyweight" ? (en ? "Bodyweight reps" : "自重次数") : (en ? "Reps at the same load" : "同重量次数")) :
         mode === "assisted" ? (en ? "Assistance at the same reps" : "同次数的辅助重量") : (en ? "Load at the same reps" : "同次数负重");
       return <li key={`${name}:${i}`}><strong>{t(name)}</strong> · {directionNames[direction]}
         <small>{dateRange(dates[0], dates.at(-1)!)} · {en ? `${dates.length} training days` : `${dates.length} 个训练日`}</small>

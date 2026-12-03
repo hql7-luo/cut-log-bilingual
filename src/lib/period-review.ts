@@ -3,7 +3,8 @@ import { analyticsRows, mean, nutritionSummary } from "./analytics.ts";
 import { calendarPeriod, calendarStats, shiftMonth } from "./calendar.ts";
 import { dayIndex, shiftDay } from "./dates.ts";
 import { recordsOf, type Profile, type Row } from "./model.ts";
-import { definitionKey, compareStrength, strengthEntries, strengthHistorySetup } from "./strength.ts";
+import { compareWorkingPerformance, strengthEntries, strengthHistorySetup } from "./strength.ts";
+import { precedingMainStreak, trainingSessions } from "./training-load.ts";
 import { datedWeighIns } from "./trends.ts";
 import { sleepTrend, type Night } from "./sleep.ts";
 
@@ -19,8 +20,9 @@ function performanceChanges(rows: Row[], profile: Profile, from: string, end: st
   const changes = new Map<string, number[]>();
   const entries = strengthEntries(recordsOf(rows, "workout"), end, profile.strengthHistoryLinks);
   for (const entry of entries) {
-    if (entry.move.mode === "unknown") continue;
-    const key = JSON.stringify([entry.move.exerciseId, definitionKey(entry.move), strengthHistorySetup(entry.move)]);
+    const setup = strengthHistorySetup(entry.move);
+    if (!setup) continue;
+    const key = JSON.stringify([entry.move.exerciseId, setup]);
     const group = variants.get(key) ?? [];
     if (group.at(-1)?.day === entry.day) continue;
     group.push(entry);
@@ -30,7 +32,7 @@ function performanceChanges(rows: Row[], profile: Profile, from: string, end: st
     for (let i = 0; i + 1 < group.length; i++) {
       const { day, move } = group[i];
       if (day < from) break;
-      const { direction } = compareStrength(move, group[i + 1].move);
+      const { direction } = compareWorkingPerformance(move, group[i + 1].move);
       if (direction === "unknown") continue;
       const values = changes.get(day) ?? [];
       values.push(direction === "up" ? 1 : direction === "down" ? -1 : 0);
@@ -61,6 +63,7 @@ export function recoveryReview(rows: Row[], profile: Profile, nights: Night[], t
   const changes = performanceChanges(source, profile, from, today);
   const daily = new Map(calendarStats(source, profile, shiftDay(from, -7), today, today, undefined, steps).days.map((entry) => [entry.day, entry]));
   const strengthDays = new Set(workouts.filter(({ payload }) => payload.kind === "strength").map(({ payload }) => payload.day));
+  const classified = trainingSessions(workouts.map(({ payload }) => payload));
   const byDay = new Map(nights.map((night) => [night.day, night]));
   const sleepPairs: Pair[] = [], energyPairs: Pair[] = [], proteinPairs: Pair[] = [], rhrPairs: Pair[] = [], hrvPairs: Pair[] = [];
   for (const [day, values] of changes) {
@@ -79,8 +82,7 @@ export function recoveryReview(rows: Row[], profile: Profile, nights: Night[], t
     if (night.day < from || night.day > today) continue;
     const rhr = positive(night.resting_hr), hrv = positive(night.hrv_ms);
     if (rhr === null && hrv === null) continue;
-    let streak = 0;
-    while (strengthDays.has(shiftDay(night.day, -streak - 1))) streak++;
+    const streak = precedingMainStreak(classified.mainDays, night.day);
     recoveryDays++;
     if (rhr !== null) rhrPairs.push([streak, rhr]);
     if (hrv !== null) hrvPairs.push([streak, hrv]);
@@ -105,6 +107,7 @@ export function monthlyReview(rows: Row[], profile: Profile, nights: Night[], mo
   const kg = mean(weighIns.map(({ kg }) => kg));
   const nightsInMonth = nights.filter(({ day }) => day >= from && day <= end);
   const workouts = recordsOf(source, "workout").filter(({ payload }) => payload.day >= from && payload.day <= end);
+  const classified = trainingSessions(workouts.map(({ payload }) => payload));
   const activity = Object.fromEntries((["strength", "basketball", "cardio"] as const).map((key) => {
     const group = workouts.filter(({ payload }) => key === "cardio"
       ? payload.kind !== "strength" && payload.kind !== "basketball" : payload.kind === key);
@@ -119,6 +122,7 @@ export function monthlyReview(rows: Row[], profile: Profile, nights: Night[], mo
     toGoal: kg !== null && profile.goalWeight > 0 ? kg - profile.goalWeight : null,
     foodDays: recorded, comparable, estimated, deficit: average(days.map(({ estimatedBalance }) => estimatedBalance)),
     confirmedDeficit: average(days.map(({ shortfall }) => shortfall)), averages, activity,
+    trainingSessions: { logged: classified.logged, main: classified.main.length, recovery: classified.recovery.length },
     strength: { up: changes.filter((value) => value > 0).length, steady: changes.filter((value) => value === 0).length, down: changes.filter((value) => value < 0).length },
     sleepDays: nightsInMonth.filter((night) => positive(night.asleep_minutes) !== null).length,
     sleepMinutes: average(nightsInMonth.map((night) => positive(night.asleep_minutes))),

@@ -1,11 +1,12 @@
 import { analyticsRows } from "./analytics.ts";
 import { shiftDay } from "./dates.ts";
-import { linkedExerciseId, setKg, strengthDirection, strengthEntries, strengthHistorySetup, workingSets, workoutStrength } from "./strength.ts";
+import { linkedExerciseId, progressionTrend, setKg, strengthEntries, strengthHistorySetup, workingSets, workoutStrength } from "./strength.ts";
 import { recordsOf, type Profile, type Row, type StrengthFavorite, type StrengthMove } from "./model.ts";
 import type { TrainingAdvice } from "./training-cycle.ts";
 
 type PlanMove = { move: StrengthMove & { unit?: StrengthFavorite["unit"] }; previous?: StrengthMove; previousDay?: string;
-  suggestion: "maintain" | "increase-option" | "fewer-sets" | "template" | "unrecorded" };
+  trend: ReturnType<typeof progressionTrend>;
+  suggestion: "maintain" | "increase-reps" | "increase-option" | "fewer-sets" | "template" | "unrecorded" };
 
 export function trainingPlan(rows: Row[], profile: Profile, day: string, advice: TrainingAdvice) {
   const source = analyticsRows(rows);
@@ -31,15 +32,18 @@ export function trainingPlan(rows: Row[], profile: Profile, day: string, advice:
     const similar = setup ? recent.filter(({ move }) => move.exerciseId === exerciseId && strengthHistorySetup(move) === setup &&
       workingSets(move).some((set) => move.mode === "bodyweight" || setKg(move, set) !== null)) : [];
     const previous = similar[0];
-    const trend = strengthDirection(similar);
+    const trend = progressionTrend(similar);
     const planned = previous?.move ?? candidate;
     const sets = setup ? workingSets(planned).slice(0, 8) : [];
-    const lighter = reduced || trend === "down";
-    const canIncrease = !lighter && trend === "up" && !["bodyweight", "assisted", "other"].includes(planned.mode)
-      && sets.some((set) => setKg(planned, set) !== null);
+    const lighter = reduced || trend.status === "declining";
+    const remaining = sets.flatMap(({ rir }) => rir === undefined ? [] : [rir]);
+    const canIncrease = !lighter && trend.status === "improving" && !["bodyweight", "assisted", "other"].includes(planned.mode)
+      && sets.every((set) => setKg(planned, set) !== null) && !remaining.some((rir) => rir <= 1);
+    const addReps = !lighter && (trend.status === "improving" || trend.status === "stalled")
+      && remaining.length === sets.length && remaining.every((rir) => rir >= 2);
     moves.push({ move: { ...planned, exerciseId, sets: (lighter ? sets.slice(0, Math.max(1, sets.length - 1)) : sets)
-      .map((set) => ({ weight: set.weight, unit: set.unit, reps: set.reps })) }, previous: previous?.move, previousDay: previous?.day,
-      suggestion: !sets.length ? "unrecorded" : lighter ? "fewer-sets" : canIncrease ? "increase-option" : previous ? "maintain" : "template" });
+      .map((set) => ({ weight: set.weight, unit: set.unit, reps: set.reps })) }, previous: previous?.move, previousDay: previous?.day, trend,
+      suggestion: !sets.length ? "unrecorded" : lighter ? "fewer-sets" : addReps && (!canIncrease || sets.some(({ reps }) => reps < 10)) ? "increase-reps" : canIncrease ? "increase-option" : previous ? "maintain" : "template" });
     if (moves.length === 5) break;
   }
   return { day, muscles, moves, reduced, advice: advice.advice, template: template?.payload.name };

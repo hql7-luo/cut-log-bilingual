@@ -1,6 +1,6 @@
 import { isDay, todayLA } from "./dates.ts";
 import type { StepDay } from "./steps.ts";
-import { HEALTH_EVENT_KINDS, MEALS, WORKOUT_KINDS, rowKey, type Change, type Row } from "./model.ts";
+import { HEALTH_EVENT_KINDS, isRir, MEALS, WORKOUT_KINDS, rowKey, type Change, type Row } from "./model.ts";
 
 export const MAX_BACKUP_BYTES = 8 * 1024 * 1024;
 export const BACKUP_KINDS = ["profile", "food", "food_day", "workout", "weight", "activity", "food_preset", "workout_preset", "strength_exercise", "meal_combo", "health_event"] as const;
@@ -44,7 +44,7 @@ function normalizedRecord(entry: unknown, scope: BackupScope): SavedRecord {
     && (p.strengthRole === undefined || (p.kind === "strength" && ["auto", "main", "accessory"].includes(String(p.strengthRole))))
     && (p.muscles === undefined || Array.isArray(p.muscles))
     && (p.strengthDetails === undefined || (Array.isArray(p.strengthDetails) && p.strengthDetails.every((move) =>
-      object(move) && text(move.name) && Array.isArray(move.sets) && move.sets.every((set) => object(set) && finite(set.reps)))));
+      object(move) && text(move.name) && Array.isArray(move.sets) && move.sets.every((set) => object(set) && finite(set.reps) && (set.rir === undefined || isRir(set.rir))))));
   const valid = {
     profile: () => entry.id === "personal" && ["height", "weight", "goalWeight", "protein", "fat"].every((key) => finite(p[key]))
       && (p.energyCalibrations === undefined || Array.isArray(p.energyCalibrations))

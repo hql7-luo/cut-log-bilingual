@@ -157,7 +157,7 @@ test("muscle dates and hard activity affect advice without changing the rotation
   assert.ok(demanding.reasons.includes("cardio"));
 });
 
-test("recent comparable sets, performance, and distinct dates inform a lighter suggestion", () => {
+test("a sustained increase in set count prompts lighter work and limits decline inference", () => {
   const press = (back, id, reps, sets) => workout(id, back, ["chest"], { strengthDetails: [{ exerciseId: "press", name: "Bench press",
     muscle: "chest", mode: "barbell", variant: "flat", sets: Array.from({ length: sets }, () => ({ weight: 60, unit: "kg", reps })) }] });
   const rows = [press(12, "early", 10, 2), press(8, "before", 10, 2), press(4, "last", 9, 5), press(2, "latest", 8, 5)];
@@ -170,8 +170,8 @@ test("recent comparable sets, performance, and distinct dates inform a lighter s
   assert.equal(result.evidence.week, 2);
   assert.equal(result.evidence.workload.recent.sets, 10);
   assert.equal(result.evidence.workload.recent.volume, 5100);
-  assert.equal(result.evidence.workload.weaker, "Bench press");
-  assert.deepEqual(result.reasons, ["workload", "performance"]);
+  assert.equal(result.evidence.workload.weaker, null);
+  assert.deepEqual(result.reasons, ["workload"]);
 });
 
 test("only confirmed nutrition with targets can inform effort, and excess intake never increases it", () => {
