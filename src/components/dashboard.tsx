@@ -51,10 +51,11 @@ export const nutritionCopy = {
   },
 };
 
-export function FoodList({ rows, onEdit, onDelete, onCopy, mealHeading: MealHeading = "h3" }: {
+export function FoodList({ rows, onEdit, onDelete, onCopy, mealAccessory, mealHeading: MealHeading = "h3" }: {
   rows: LogRow<"food">[]; onEdit?: (entry: LogRow<"food">) => void;
   onDelete?: (entry: LogRow<"food">) => void; onCopy?: (meal: Meal, items: LogRow<"food">[]) => void;
   mealHeading?: "h3" | "h4";
+  mealAccessory?: (meal: Meal) => React.ReactNode;
 }) {
   const { language, t } = useLanguage();
   return <div className="meal-groups">{MEALS.map((meal) => {
@@ -71,6 +72,7 @@ export function FoodList({ rows, onEdit, onDelete, onCopy, mealHeading: MealHead
         </span>
         {onCopy && <IconButton icon="copy" label={t`复制${t(MEAL_LABELS[meal])}到今天`} onClick={() => onCopy(meal, items)}/>}
       </div>
+      {mealAccessory?.(meal)}
       {items.map((row) => {
         const entry = row.payload;
         const total = foodTotals(entry);
@@ -137,7 +139,8 @@ export function WorkoutList({ rows, onEdit, onDelete, showDetails = false, showS
             {move.sets.map((set, setIndex) => <li key={setIndex}>
               {set.warmup && <span className="fine">{language === "en" ? "Warm-up" : "热身"} · </span>}
               {move.mode !== "bodyweight" && set.weight !== null && `${dualWeight(set.weight, set.unit)} × `}
-              {t`${set.reps} 次`}
+              {set.reps === null ? (language === "en" ? "Reps unrecorded" : "次数未记") : t`${set.reps} 次`}
+              {set.rir != null && <small className="fine"> · RIR {set.rir === 4 ? "4+" : set.rir}</small>}
               {set.note && <small className="fine"> · {set.note}</small>}
             </li>)}
           </ul>

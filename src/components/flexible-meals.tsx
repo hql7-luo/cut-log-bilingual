@@ -1,0 +1,163 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { analyticsRows } from "../lib/analytics";
+import { dateTitle, shiftDay, weekStart } from "../lib/dates";
+import { balanceDates, flexibleAdvice, flexibleAdviceCopy, flexibleBalance, flexibleMealOverview, type BalanceRange } from "../lib/flexible-meals";
+import { MEAL_LABELS, recordsOf, type Meal, type Profile, type Row } from "../lib/model";
+import type { Night } from "../lib/sleep";
+import type { StepIndex } from "../lib/steps";
+import { AnalyticsPlot, AnalyticsSelect } from "./analytics-plot";
+import { FoodList, WorkoutList } from "./dashboard";
+import { useLanguage } from "./language";
+import { Button, Modal } from "./ui";
+
+export function FlexibleMealEditor({ day, meal, marked, note, close, save }: {
+  day: string; meal: Meal; marked: boolean; note?: string; close: () => void;
+  save: (marked: boolean, note?: string) => Promise<void>;
+}) {
+  const { language, t } = useLanguage();
+  const en = language === "en";
+  const [value, setValue] = useState(note ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  async function apply(next: boolean) {
+    setSaving(true);
+    setError("");
+    try { await save(next, next ? value : undefined); close(); }
+    catch (failure) { setError((failure as Error).message); setSaving(false); }
+  }
+  return <Modal close={close} title={en ? "Flexible Meal" : "放纵餐"} footer={<>
+    {marked && <Button disabled={saving} onClick={() => apply(false)}>{en ? "Remove tag" : "取消标记"}</Button>}
+    <Button variant="primary" disabled={saving} onClick={() => apply(true)}>{en ? "Save tag" : "保存标记"}</Button>
+  </>}>
+    <p>{dateTitle(day, language)} · {t(MEAL_LABELS[meal])}</p>
+    <label className="flexible-note">{en ? "Optional note" : "备注（选填）"}
+      <textarea maxLength={500} value={value} onChange={(event) => setValue(event.target.value)} rows={3}/>
+    </label>
+    {error && <p role="alert">{error}</p>}
+  </Modal>;
+}
+
+export function FlexibleMeals({ rows, profile, today, steps, nights, sleepCurrent, saveFrequency, selectFood }: {
+  rows: Row[]; profile: Profile; today: string; steps: StepIndex; nights: Night[]; sleepCurrent: boolean;
+  saveFrequency: (value: number | null) => Promise<void>; selectFood: (day: string) => void;
+}) {
+  const { language, t } = useLanguage();
+  const en = language === "en";
+  const [range, setRange] = useState<BalanceRange>("week");
+  const [focus, setFocus] = useState<string | null>(null);
+  const [detail, setDetail] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const { start, end } = balanceDates(range, today, focus ?? today);
+  const source = useMemo(() => analyticsRows(rows), [rows]);
+  const overview = useMemo(() => flexibleMealOverview(source, today), [source, today]);
+  const balance = useMemo(() => flexibleBalance(source, profile, start, end, today, steps), [source, profile, start, end, today, steps]);
+  const recent = useMemo(() => {
+    const { start, end } = balanceDates("7", today);
+    return flexibleBalance(source, profile, start, end, today, steps);
+  }, [source, profile, today, steps]);
+  const advice = useMemo(() => flexibleAdvice(source, profile, today, nights, sleepCurrent, steps),
+    [source, profile, today, nights, sleepCurrent, steps]);
+  const signed = new Intl.NumberFormat(language, { maximumFractionDigits: 0, signDisplay: "exceptZero" });
+  const number = new Intl.NumberFormat(language, { maximumFractionDigits: 0 });
+  const kcal = (value: number | null) => value === null ? "—" : `${signed.format(Math.round(value))} kcal`;
+  const status = {
+    live: en ? "Live estimate · day in progress" : "实时估算 · 当天未结束",
+    confirmed_log: en ? "Complete log · estimated burn" : "已记全 · 消耗为估算",
+    estimate: en ? "Estimate · incomplete logs" : "估算 · 记录未齐",
+    missing: en ? "No usable balance" : "暂无可算热量平衡",
+    future: en ? "Future date" : "未来日期",
+  };
+  const label = en ? "Calorie balance" : "热量平衡";
+  const tag = en ? "Flexible Meal" : "放纵餐";
+  const entry = balance.days.find(({ day }) => day === detail);
+  const detailMeals = entry ? overview.recent.filter(({ day }) => day === entry.day) : [];
+  const food = entry ? recordsOf(source, "food").filter(({ payload }) => payload.day === entry.day) : [];
+  const workouts = entry ? recordsOf(source, "workout").filter(({ payload }) => payload.day === entry.day) : [];
+  const latest = overview.latest ? `${dateTitle(overview.latest.day, language)} · ${en ?
+    overview.daysSince === 0 ? "today" : `${overview.daysSince} days ago` : overview.daysSince === 0 ? "今天" : `${overview.daysSince} 天前`}` : "—";
+
+  return <details className="flexible-section">
+    <summary><strong>{en ? "Flexible eating" : "灵活饮食"}</strong><span>{en ? `This week · ${overview.thisWeek} logged` : `本周已记录 ${overview.thisWeek} 次`}</span></summary>
+    <dl className="flexible-stats">
+      <div><dt>{en ? "Last flexible meal" : "上次放纵餐"}</dt><dd>{latest}</dd></div>
+      <div><dt>{en ? "Last 30 days" : "近 30 天放纵餐"}</dt><dd>{overview.last30}</dd></div>
+      <div><dt>{en ? "Last 7 days · logged balance" : "近 7 天 · 已记录热量平衡"}</dt>
+        <dd>{kcal(recent.total)} <small>{recent.estimated}/{recent.past}</small></dd></div>
+    </dl>
+    <p className="fine">{flexibleAdviceCopy[advice.code][en ? 1 : 0]}</p>
+    {advice.fluctuation && <p className="fine">{flexibleAdviceCopy.fluctuation[en ? 1 : 0]}</p>}
+    <div className="flexible-reference">
+      <AnalyticsSelect value={profile.flexibleMealsPerWeek ?? 0} label={en ? "Weekly reference · optional" : "每周参考次数 · 选填"}
+        options={[[0, en ? "Off" : "未设置"], ...Array.from({ length: 7 }, (_, index) => [index + 1, String(index + 1)] as const)]}
+        onChange={async (value) => {
+          if (saving) return;
+          setSaving(true);
+          setError("");
+          try { await saveFrequency(value || null); }
+          catch (failure) { setError((failure as Error).message); }
+          finally { setSaving(false); }
+        }}/>
+      {error && <span role="alert">{error}</span>}
+    </div>
+    {overview.recent.length > 0 && <ul className="flexible-recent">
+      {overview.recent.map((meal) => <li key={meal.id}>
+        <button type="button" className="text-link" onClick={() => selectFood(meal.day)}>{dateTitle(meal.day, language)} · {t(MEAL_LABELS[meal.meal])}</button>
+        <span>{meal.foods.map((name) => t(name)).join(" · ")}{meal.note && ` · ${meal.note}`}</span>
+        <strong>{meal.kcal === null ? "—" : `${meal.estimated ? "≈ " : ""}${number.format(meal.kcal)} kcal${meal.incomplete ? " *" : ""}`}</strong>
+      </li>)}
+    </ul>}
+    <div className="flexible-balance">
+      <h3>{label}</h3>
+      <div className="analytics-controls">
+        <AnalyticsSelect value={range} onChange={setRange} label={en ? "Period" : "范围"}
+          options={[["week", en ? "Calendar week" : "自然周"], ["7", en ? "Last 7 days" : "最近 7 天"], ["30", en ? "Last 30 days" : "最近 30 天"]]}/>
+        {range === "week" && <div className="inline-actions wrap">
+          <Button variant="quiet" aria-label={en ? "Previous week" : "上一周"} onClick={() => setFocus(shiftDay(start, -7))}>‹</Button>
+          <span>{start.slice(5)} – {end.slice(5)}</span>
+          <Button variant="quiet" aria-label={en ? "Next week" : "下一周"} disabled={start >= weekStart(today)}
+            onClick={() => setFocus(shiftDay(start, 7))}>›</Button>
+          {start !== weekStart(today) && <Button variant="quiet" onClick={() => setFocus(null)}>{en ? "This week" : "返回本周"}</Button>}
+        </div>}
+      </div>
+      <div className="flexible-chart-scroll" data-long={range === "30"}>
+        <AnalyticsPlot label={label} unit="kcal" kind="bars" barLabels zero showEmptyAxis onOpenDay={(day) => { if (day <= today) setDetail(day); }}
+          points={balance.days.map((day) => ({
+            day: day.day, values: [day.kcal !== null && day.kcal <= 0 ? day.kcal : null, day.kcal !== null && day.kcal > 0 ? day.kcal : null],
+            state: day.status === "future" || day.status === "missing" ? day.status : undefined,
+            details: status[day.status] + (day.flexible ? ` · ${tag}` : ""), marker: day.flexible,
+            partial: day.status === "estimate" || day.status === "live",
+            axisCaption: day.status === "live" ? (en ? "Live" : "实时") : undefined,
+            barLabel: day.kcal === null ? undefined : signed.format(Math.round(day.kcal)),
+          }))}
+          series={[{ label: en ? "Deficit" : "缺口", color: "var(--flexible-deficit)" },
+            { label: en ? "Surplus" : "盈余", color: "var(--flexible-surplus)" }]}/>
+      </div>
+      <dl className="flexible-stats">
+        <div><dt>{en ? "Past logged total · est." : "历史已记录累计 · 估算"}</dt><dd>{kcal(balance.total)}</dd></div>
+        <div><dt>{en ? "Daily average · logged past days" : "日均 · 有记录的历史日期"}</dt><dd>{kcal(balance.average)}</dd></div>
+        <div><dt>{en ? "Difference from goal · complete days" : "与计划差值 · 按记全日"}</dt><dd>{kcal(balance.targetDifference)}</dd></div>
+        <div><dt>{en ? "Intake coverage · elapsed days" : "饮食记录覆盖 · 已到日期"}</dt><dd>{balance.recorded}/{balance.elapsed}</dd></div>
+      </dl>
+      <p className="fine">{en ?
+        `Period goal ${kcal(balance.target.min)} to ${kcal(balance.target.max)} · ${balance.confirmedDays} complete days, ${balance.partial} partial estimates. Live totals are shown separately.` :
+        `该周期计划 ${kcal(balance.target.min)} 至 ${kcal(balance.target.max)} · 已记全 ${balance.confirmedDays} 天，部分估算 ${balance.partial} 天。今日实时估算单独展示。`}</p>
+      <p className="fine"><i className="flexible-dot"/> {tag} · {en ? "Faded bars indicate live or incomplete estimates. Burn is estimated throughout." : "浅色柱为实时或部分估算。所有消耗均为估算。"}</p>
+    </div>
+    {entry && <Modal title={dateTitle(entry.day, language)} close={() => setDetail(null)} wide>
+      <dl className="flexible-stats">
+        <div><dt>{en ? "Logged intake" : "已记摄入"}</dt><dd>{entry.intake === null ? "—" : `${number.format(entry.intake)} kcal`}</dd></div>
+        <div><dt>{en ? "Estimated full-day burn" : "预计全天消耗"}</dt><dd>{entry.burn === null ? "—" : `${number.format(entry.burn)} kcal`}</dd></div>
+        <div><dt>{label}</dt><dd>{kcal(entry.kcal)}</dd></div>
+      </dl>
+      <p className="fine">{status[entry.status]}{entry.flexible && ` · ${tag}`}</p>
+      {detailMeals.some((meal) => meal.note) && <p className="fine">{detailMeals.map((meal) => meal.note).filter(Boolean).join(" · ")}</p>}
+      <h3>{t("饮食记录")}</h3>
+      {food.length ? <FoodList rows={food} mealHeading="h4"/> : <p className="fine">{en ? "No food logged" : "暂无饮食记录"}</p>}
+      <h3>{t("训练记录")}</h3>
+      {workouts.length ? <WorkoutList rows={workouts}/> : <p className="fine">{en ? "No workouts logged" : "暂无训练记录"}</p>}
+    </Modal>}
+  </details>;
+}
