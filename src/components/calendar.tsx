@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { calendarDays, calendarPeriod, calendarStats, CALENDAR_VIEWS, shiftMonth, type CalendarDayStats, type CalendarView } from "../lib/calendar";
 import { eventLabels, eventsInRange } from "../lib/health-events";
 import { DayEvents, type SaveHealthEvent } from "./health-events";
+import { flexibleMeals } from "../lib/flexible-meals";
 import { calendarWorkoutSummary } from "../lib/calendar-training";
 import { dayIndex, dateTitle, monthTitle, shiftDay, weekStart } from "../lib/dates";
 import type { Language, Translate } from "../lib/locale";
@@ -54,7 +55,7 @@ const healthCopy = {
 };
 
 type CalendarProps = { rows: Row[]; profile: Profile; today: string; addFood: (day: string) => void };
-type CalendarCell = { day: string; label: string; value?: string; caption?: string; compactCaption?: string; partial?: boolean; event?: HealthEvent["category"]; tone?: "deficit" | "surplus" | "recorded" | "training" | "sleep" | "weight" | "steps" | "missing" };
+type CalendarCell = { day: string; label: string; value?: string; caption?: string; compactCaption?: string; partial?: boolean; flexible?: boolean; event?: HealthEvent["category"]; tone?: "deficit" | "surplus" | "recorded" | "training" | "sleep" | "weight" | "steps" | "missing" };
 
 // Period totals label the dates used for each estimate.
 function EnergyFigures({ intake, target, expenditure, shortfall }: {
@@ -121,12 +122,12 @@ function CalendarGrid({ days, selected, today, monthLabel, select }: {
     <div className="calendar-grid">
       {weekdays[language].map((weekday) => <span className="calendar-weekday" key={weekday}>{weekday}</span>)}
       {Array.from({ length: offset }, (_, index) => <span aria-hidden="true" key={`blank-${index}`}/>)}
-      {days.map(({ day, label, value, caption, compactCaption, partial, tone, event }) => {
+      {days.map(({ day, label, value, caption, compactCaption, partial, tone, event, flexible }) => {
         const future = day > today;
         return <button type="button" key={day} aria-pressed={day === selected} disabled={future}
           aria-current={day === today ? "date" : undefined}
           aria-label={future ? `${day} · ${healthCopy[language].future}` : `${day}${language === "zh" ? "，" : ", "}${label}`} className={`calendar-day ${tone ?? ""}`} data-partial={partial || undefined} onClick={() => select(day)}>
-          <strong>{Number(day.slice(8, 10))}{event && <i className="calendar-event-dot" data-category={event} aria-hidden="true"/>}</strong>
+          <strong>{Number(day.slice(8, 10))}{flexible && <i className="flexible-dot" aria-hidden="true"/>}{event && <i className="calendar-event-dot" data-category={event} aria-hidden="true"/>}</strong>
           {value && <small>{value}</small>}
           {caption && (compactCaption ? <>
             <span className="calendar-training-full">{caption}</span>
@@ -147,6 +148,7 @@ function CalendarDayDetails({ active, rows, today, night, sleepStatus, step, ste
   onFoodComplete: (complete: boolean) => void;
 }) {
   const { language, t } = useLanguage();
+  const tags = flexibleMeals(rows, today).filter(({ day }) => day === active.day);
   const foods = recordsOf(rows, "food").filter(({ payload }) => payload.day === active.day);
   const workouts = recordsOf(rows, "workout").filter(({ payload }) => payload.day === active.day)
     .sort((a, b) => b.payload.time - a.payload.time);
@@ -187,7 +189,10 @@ function CalendarDayDetails({ active, rows, today, night, sleepStatus, step, ste
       <section aria-labelledby="calendar-day-foods">
         <h3 id="calendar-day-foods">{t("饮食记录")}</h3>
         <button className="text-link" type="button" onClick={() => jump("food")}>{healthCopy[language].food}</button>
-        {foods.length ? <FoodList rows={foods} mealHeading="h4"/> : <p className="fine">{t("当天没有饮食记录。")}</p>}
+        {foods.length ? <FoodList rows={foods} mealHeading="h4" mealAccessory={(meal) => {
+          const tag = tags.find((entry) => entry.meal === meal);
+          return tag && <p className="fine flexible-tag"><i className="flexible-dot"/>{language === "en" ? "Flexible Meal" : "放纵餐"}{tag.note && ` · ${tag.note}`}</p>;
+        }}/> : <p className="fine">{t("当天没有饮食记录。")}</p>}
       </section>
     </div>
   </Modal>;
@@ -235,6 +240,7 @@ export function CalendarPage({ rows, profile, today, now, auth, examples, stepHi
   const sleep = useHealthNights(auth, today, start, end > today ? today : end, metric === "sleep" || detailOpen, examples);
   const stepsByDay = steps.byDay;
   const stepStatus = { ready: "", loading: copy.stepLoading, error: copy.stepError, signedOut: copy.stepSignedOut }[steps.status];
+  const flexibleDays = useMemo(() => new Set(flexibleMeals(rows, today).map(({ day }) => day)), [rows, today]);
   const visibleEvents = useMemo(() => eventsInRange(rows, start, end), [rows, start, end]);
   const nights = new Map(sleep.nights.map((night) => [night.day, night]));
   const weights = useMemo(() => new Map(datedWeighIns(rows).map(({ day, kg }) => [day, kg])), [rows]);
@@ -294,6 +300,10 @@ export function CalendarPage({ rows, profile, today, now, auth, examples, stepHi
 
   function withEvent(stats: CalendarDayStats): CalendarCell {
     const cell = healthCell(stats);
+    if (flexibleDays.has(stats.day)) {
+      cell.flexible = true;
+      cell.label += language === "en" ? " · Flexible Meal" : " · 放纵餐";
+    }
     const entries = visibleEvents.filter(({ payload }) => payload.start <= stats.day && payload.end >= stats.day);
     if (!entries.length) return cell;
     const categories = [...new Set(entries.map(({ payload }) => eventLabels[payload.category][language === "en" ? 1 : 0]))];

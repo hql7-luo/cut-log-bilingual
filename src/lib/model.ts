@@ -50,6 +50,9 @@ export type FoodSpec = {
   fdcId?: number;
   note?: string;
 };
+export const FOOD_WEIGHT_BASES = ["raw", "cooked", "dry", "as_served"] as const;
+export type FoodWeightBasis = typeof FOOD_WEIGHT_BASES[number];
+
 export type FoodDraft = {
   name: string;
   spec: FoodSpec | null;
@@ -57,12 +60,14 @@ export type FoodDraft = {
   unit: string;
   grams: number | null;
   estimatedPortion: boolean;
+  weightBasis?: FoodWeightBasis;
   photoRange?: { low: number; high: number };
   reportedNutrition?: Partial<Nutrition>;
   note: string;
   lookup: string;
 };
 export type FoodLog = FoodDraft & { day: string; meal: Meal; time: number };
+export type FlexibleMeal = { day: string; meal: Meal; foodIds: string[]; note: string };
 export const HEALTH_EVENT_KINDS = ["illness", "stress", "travel", "alcohol", "schedule", "other"] as const;
 export type HealthEvent = { category: typeof HEALTH_EVENT_KINDS[number]; start: string; end: string; title: string; note: string };
 export type MealCombination = { name: string; meal: Meal; items: FoodDraft[] };
@@ -88,8 +93,8 @@ export const isRir = (value: unknown): value is Rir => value === 0 || value === 
 
 export type StrengthSet = {
   weight: number | null;
-  unit: WeightUnit;
-  reps: number;
+  unit: WeightUnit | null;
+  reps: number | null;
   rir?: Rir;
   warmup?: boolean;
   note?: string;
@@ -167,6 +172,7 @@ export type Profile = {
   paceMin: number;
   paceMax: number;
   sleepGoalMinutes?: number;
+  flexibleMealsPerWeek?: number | null;
   handledReview?: string;
   deficitLower?: number;
   deficitUpper?: number;
@@ -213,6 +219,7 @@ export function energyEstimate(profile: Profile) {
 export type Records = {
   profile: Profile;
   food: FoodLog;
+  flexible_meal: FlexibleMeal;
   food_day: { day: string; target?: Nutrition | null; complete?: boolean };
   workout: Workout;
   weight: { day: string; kg: number };

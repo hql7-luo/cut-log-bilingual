@@ -1,0 +1,138 @@
+import { analyticsRows } from "./analytics.ts";
+import { calendarStats } from "./calendar.ts";
+import { dayIndex, shiftDay, weekStart } from "./dates.ts";
+import { deficitGoal } from "./energy.ts";
+import { recordsOf, type Change, type Meal, type Profile, type Row } from "./model.ts";
+import { foodTotals } from "./nutrition.ts";
+import type { Night } from "./sleep.ts";
+import type { StepIndex } from "./steps.ts";
+import { datedWeighIns } from "./trends.ts";
+import { analyzeWeight } from "./weight-analysis.ts";
+
+export const flexibleMealId = (day: string, meal: Meal) => day + "-" + meal;
+
+// Food records stay the source of truth even when a tagged meal is edited or moved.
+export function flexibleMeals(rows: Row[], through: string) {
+  const groups = new Map<string, ReturnType<typeof recordsOf<"food">>>();
+  for (const food of recordsOf(rows, "food")) {
+    const id = flexibleMealId(food.payload.day, food.payload.meal);
+    const group = groups.get(id) ?? [];
+    group.push(food);
+    groups.set(id, group);
+  }
+  return recordsOf(rows, "flexible_meal").flatMap((tag) => {
+    const { day, meal, foodIds } = tag.payload;
+    const foods = groups.get(tag.id);
+    if (day > through || tag.id !== flexibleMealId(day, meal) || !foods?.some(({ id }) => foodIds.includes(id))) return [];
+    const totals = foods.map(({ payload }) => foodTotals(payload));
+    const known = totals.filter((total) => total !== null);
+    return [{
+      ...tag.payload, id: tag.id, revision: tag.revision,
+      foods: foods.map(({ payload }) => payload.name).filter(Boolean),
+      kcal: known.length ? known.reduce((total, item) => total + item.total.kcal, 0) : null,
+      estimated: foods.some(({ payload }, index) => payload.estimatedPortion || !!payload.photoRange ||
+        payload.spec?.source === "estimate" || !!totals[index]?.bounds),
+      incomplete: known.length !== foods.length,
+    }];
+  }).sort((a, b) => b.day.localeCompare(a.day) || b.id.localeCompare(a.id));
+}
+
+// A tag can be saved only against an existing date and meal slot.
+export function flexibleMealChange(rows: Row[], day: string, meal: Meal, marked: boolean, note?: string): Change<"flexible_meal">[] {
+  const id = flexibleMealId(day, meal);
+  const previous = recordsOf(rows, "flexible_meal").find((row) => row.id === id);
+  if (!marked) return previous ? [{ kind: "flexible_meal", id, payload: null, sample: previous.sample }] : [];
+  const foods = recordsOf(rows, "food").filter(({ payload }) => payload.day === day && payload.meal === meal);
+  if (!foods.length) return [];
+  const foodIds = foods.map((food) => food.id).sort();
+  const nextNote = note?.trim().slice(0, 500) ?? previous?.payload.note ?? "";
+  if (previous && previous.payload.note === nextNote && JSON.stringify(previous.payload.foodIds) === JSON.stringify(foodIds)) return [];
+  return [{ kind: "flexible_meal", id, payload: { day, meal, foodIds, note: nextNote }, sample: foods.every(({ sample }) => sample) }];
+}
+
+export function flexibleMealOverview(rows: Row[], today: string) {
+  const meals = flexibleMeals(rows, today);
+  const latest = meals[0] ?? null;
+  return { latest, daysSince: latest ? dayIndex(today) - dayIndex(latest.day) : null, recent: meals.slice(0, 5),
+    tagDays: [...new Set(meals.map(({ day }) => day))].map((day) => ({ day })),
+    thisWeek: meals.filter(({ day }) => day >= weekStart(today)).length,
+    last30: meals.filter(({ day }) => day >= shiftDay(today, -29)).length };
+}
+
+export type BalanceRange = "week" | "7" | "30";
+export function balanceDates(range: BalanceRange, today: string, focus = today) {
+  if (range !== "week") return { start: shiftDay(today, 1 - Number(range)), end: today };
+  const start = weekStart(focus);
+  return { start, end: shiftDay(start, 6) };
+}
+
+function signed(value: number | null) {
+  return value === null ? null : value === 0 ? 0 : -value;
+}
+
+// One sign convention for the chart and Connector. Today is visible without entering historical totals.
+export function flexibleBalance(rows: Row[], profile: Profile, start: string, end: string, today: string, steps?: StepIndex,
+  tags: readonly { day: string }[] = flexibleMeals(rows, today)) {
+  const stats = calendarStats(rows, profile, start, end, today, undefined, steps);
+  const tagDays = new Set(tags.map(({ day }) => day));
+  const days = stats.days.map((day) => {
+    const kcal = signed(day.shortfall ?? day.estimatedBalance ?? day.projectedBalance);
+    const status = day.day > today ? "future" : day.day === today ? "live" :
+      day.shortfall !== null ? "confirmed_log" : kcal === null ? "missing" : "estimate";
+    return { day: day.day, status, kcal, intake: day.kcal, burn: day.expenditure,
+      flexible: tagDays.has(day.day), foodComplete: day.foodComplete, workoutGaps: day.energy?.unestimatedWorkouts ?? 0 } as const;
+  });
+  const total = signed(stats.estimatedShortfall);
+  const confirmed = signed(stats.shortfall);
+  const goal = deficitGoal(profile);
+  const target = (count: number) => ({ min: -goal.max * count, max: -goal.min * count });
+  const comparableTarget = target(stats.comparable);
+  // Positive distance means less deficit than planned. A negative value means more deficit.
+  const targetDifference = confirmed === null ? null : confirmed > comparableTarget.max ? confirmed - comparableTarget.max :
+    confirmed < comparableTarget.min ? confirmed - comparableTarget.min : 0;
+  return { start, end, days, total, average: total === null ? null : total / stats.estimated,
+    confirmed, targetDifference, target: target(days.length), comparableTarget: stats.comparable ? comparableTarget : null,
+    recorded: stats.recorded, elapsed: stats.elapsed, past: stats.historicalElapsed, estimated: stats.estimated,
+    confirmedDays: stats.comparable, partial: stats.estimated - stats.comparable };
+}
+
+export const flexibleAdviceCopy = {
+  insufficient: ["饮食或消耗记录还不足，暂时无法判断整体热量平衡。下一餐按平常安排即可。",
+    "There is too little food or burn data to assess the overall balance. Keep your next meal on your usual routine."],
+  maintain: ["已有足够记录的最近 7 天整体仍为热量缺口。下一餐恢复平常饮食即可。",
+    "The recorded past week still shows a calorie deficit. Return to your usual routine at the next meal."],
+  reset_routine: ["近期热量盈余偏多，体重下降也慢于计划。检查份量和记录，恢复平常饮食即可。",
+    "Recent surpluses and a slower weight trend suggest reviewing portions and logs, then returning to your usual routine."],
+  recovery: ["近期缺口大于你设定的范围，训练表现或睡眠也提示恢复不足。优先保证营养和休息。",
+    "The recent deficit exceeds your target range and training or sleep suggests limited recovery. Prioritize food and rest."],
+  fluctuation: ["放纵餐后的短期体重变化可能与水分、糖原、钠摄入和胃肠内容物有关。继续观察体重趋势。",
+    "A short-term change after a flexible meal can reflect water, glycogen, sodium or digestive contents. Follow the weight trend."],
+  usual: ["接下来按平常的饮食和训练安排，继续看多周趋势。",
+    "Keep your usual eating and training routine and follow the trend over several weeks."],
+} as const;
+
+// Advice is read-only and requires adequately covered completed days.
+export function flexibleAdvice(rows: Row[], profile: Profile, today: string, nights: Night[], sleepCurrent: boolean, steps?: StepIndex,
+  lastTaggedMeal?: { day: string } | null) {
+  const source = analyticsRows(rows);
+  const end = shiftDay(today, -1);
+  const recent = flexibleBalance(source, profile, shiftDay(end, -6), end, today, steps, []);
+  const longer = flexibleBalance(source, profile, shiftDay(end, -29), end, today, steps, []);
+  const latest = lastTaggedMeal === undefined ? flexibleMealOverview(source, today).latest : lastTaggedMeal;
+  const weights = datedWeighIns(source).filter(({ day }) => day <= today);
+  const after = weights.at(-1);
+  const before = latest && weights.findLast(({ day }) => day < latest.day && day >= shiftDay(latest.day, -7));
+  const fluctuation = Boolean(latest && latest.day >= shiftDay(today, -3) && before && after && after.day > latest.day && after.kg > before.kg);
+  const evidence = { confirmed_7_days: recent.confirmedDays, confirmed_30_days: longer.confirmedDays };
+  const result = (code: keyof typeof flexibleAdviceCopy) => ({ code, fluctuation, evidence });
+  if (recent.confirmedDays < 5 || recent.confirmed === null) return result("insufficient");
+  const trend = analyzeWeight(source, profile, today, nights, false, sleepCurrent, steps);
+  const goal = deficitGoal(profile);
+  const largerDeficit = recent.confirmed / recent.confirmedDays < -goal.max ||
+    (longer.confirmedDays >= 20 && longer.confirmed !== null && longer.confirmed / longer.confirmedDays < -goal.max);
+  if (largerDeficit && (trend.evidence.weaker || trend.evidence.poorSleep)) return result("recovery");
+  const consistentSurplus = recent.confirmed > 0 && recent.days.filter(({ kcal, status }) => status === "confirmed_log" && (kcal ?? 0) > 0).length >= 2;
+  if (consistentSurplus && longer.confirmedDays >= 20 && (trend.status === "slow" || trend.status === "plateau")) return result("reset_routine");
+  if (latest && latest.day >= shiftDay(today, -7) && recent.confirmed < 0) return result("maintain");
+  return result("usual");
+}

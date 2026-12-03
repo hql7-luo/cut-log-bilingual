@@ -1,7 +1,7 @@
 "use client";
 
 import type { StepIndex } from "../lib/steps";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { nutritionSummary, nutritionTrend } from "../lib/analytics";
 import type { Nutrition, Profile, Row } from "../lib/model";
 import { number } from "../lib/nutrition";
@@ -9,7 +9,7 @@ import { AnalyticsPlot, AnalyticsSelect } from "./analytics-plot";
 import { useLanguage } from "./language";
 import { CardHead } from "./ui";
 
-export function NutritionAnalytics({ records, profile, day, today, steps }: { records: Row[]; profile: Profile; day: string; today: string; steps: StepIndex }) {
+export function NutritionAnalytics({ records, profile, day, today, steps, flexible }: { flexible?: ReactNode; records: Row[]; profile: Profile; day: string; today: string; steps: StepIndex }) {
   const { language, t } = useLanguage();
   const en = language === "en";
   const [range, setRange] = useState<7 | 30 | 90>(30);
@@ -32,6 +32,7 @@ export function NutritionAnalytics({ records, profile, day, today, steps }: { re
   const metricLabel = t({ kcal: "热量", protein: "蛋白质", carbs: "碳水", fat: "脂肪" }[metric]);
   return <section className="card padded analytics-card">
     <CardHead title={en ? "Nutrition trends" : "营养趋势"} icon="chart"/>
+    {flexible}
     <div className="analytics-controls">
       <AnalyticsSelect value={range} onChange={setRange} label={en ? "Period" : "范围"} options={[[7, en ? "7 days" : "7 天"], [30, en ? "30 days" : "30 天"], [90, en ? "90 days" : "90 天"]]}/>
       <AnalyticsSelect value={metric} onChange={setMetric} label={en ? "Nutrient" : "指标"} options={[[ "kcal", t("热量")], ["protein", t("蛋白质")], ["carbs", t("碳水")], ["fat", t("脂肪")]]}/>

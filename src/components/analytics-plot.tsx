@@ -7,6 +7,7 @@ import { useLanguage } from "./language";
 
 export type PlotPoint = {
   day: string; values: (number | null)[]; details?: string; label?: string;
+  marker?: boolean;
   axisCaption?: string; barLabel?: string; partial?: boolean; state?: "missing" | "future";
 };
 export type PlotKey = { label: string; color: string; dashed?: boolean };
@@ -15,10 +16,10 @@ const width = 720;
 const height = 160;
 
 // All points get the same time slot. Unrecorded values interrupt lines and leave bars empty.
-export function AnalyticsPlot({ points, series, unit, kind = "line", reference, label, zero = false, showLegend = true, calendar = false, connect = false, selectedDay, onSelectDay, duration, barLabels = false }: {
+export function AnalyticsPlot({ points, series, unit, kind = "line", reference, label, zero = false, showLegend = true, calendar = false, connect = false, selectedDay, onSelectDay, duration, barLabels = false, onOpenDay, showEmptyAxis = false }: {
   points: PlotPoint[]; series: PlotKey[]; unit: string; kind?: "line" | "stack" | "bars";
   reference?: number | null; label: string; zero?: boolean; showLegend?: boolean; calendar?: boolean; connect?: boolean; selectedDay?: string; onSelectDay?: (day: string) => void;
-  duration?: DurationDisplay; barLabels?: boolean;
+  duration?: DurationDisplay; barLabels?: boolean; onOpenDay?: (day: string) => void; showEmptyAxis?: boolean;
 }) {
   const { language } = useLanguage();
   const en = language === "en";
@@ -31,6 +32,7 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
   const values = points.flatMap((point) => kind === "stack" ? point.values.some((value) => value !== null) ? [point.values.reduce<number>((sum, value) => sum + (value ?? 0), 0)] : []
     : point.values.filter((value): value is number => value !== null));
   if (reference != null) values.push(reference);
+  if (showEmptyAxis && !values.length) values.push(0);
   if (!selected || (!values.length && !duration)) return <p className="analytics-empty">{en ? "No recorded data for this view." : "这段时间暂无可用记录。"}</p>;
   const lo = Math.min(...values, ...(zero || kind !== "line" ? [0] : []));
   const hi = Math.max(...values, ...(zero || kind !== "line" || duration ? [0] : []));
@@ -109,14 +111,18 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
               const box = event.currentTarget.getBoundingClientRect();
               const i = indexAt((event.clientX - box.left) / box.width);
               setHover(i);
-              onSelectDay?.(points[i].day);
+              if (!onOpenDay) onSelectDay?.(points[i].day);
             }
           }} onPointerLeave={() => setHover(null)} onClick={(event) => {
-            if (!event.detail) return;
+            if (!event.detail) {
+              onOpenDay?.(selected.day);
+              return;
+            }
             const box = event.currentTarget.getBoundingClientRect();
             const i = indexAt((event.clientX - box.left) / box.width);
             setActive(points[i].day);
             onSelectDay?.(points[i].day);
+            onOpenDay?.(points[i].day);
           }} onKeyDown={(event) => {
             if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
             event.preventDefault();
@@ -128,7 +134,7 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
           }}/>
         {(duration || barLabels) ? <div className="analytics-slot-labels" aria-hidden="true">{points.map((point, i) =>
           <span key={point.day} data-state={point.state} style={{ left: `${x(i) / width * 100}%` }}>
-            {compactDay(point.day)}{point.axisCaption && <small>{point.axisCaption}</small>}
+            {compactDay(point.day)}{point.marker && <i className="flexible-dot"/>}{point.axisCaption && <small>{point.axisCaption}</small>}
           </span>)}</div> : <div className="analytics-x" aria-hidden="true">{dateTicks.map((i) =>
           <span key={i} data-edge={i === dateTicks[0] || i === dateTicks.at(-1)} style={{ left: `${x(i) / width * 100}%` }}>{compactDay(points[i].day)}</span>)}</div>}
       </div>

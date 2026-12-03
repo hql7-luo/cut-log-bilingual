@@ -3,7 +3,7 @@ import type { StepDay } from "./steps.ts";
 import { HEALTH_EVENT_KINDS, isRir, MEALS, WORKOUT_KINDS, rowKey, type Change, type Row } from "./model.ts";
 
 export const MAX_BACKUP_BYTES = 8 * 1024 * 1024;
-export const BACKUP_KINDS = ["profile", "food", "food_day", "workout", "weight", "activity", "food_preset", "workout_preset", "strength_exercise", "meal_combo", "health_event"] as const;
+export const BACKUP_KINDS = ["profile", "food", "food_day", "workout", "weight", "activity", "food_preset", "workout_preset", "strength_exercise", "meal_combo", "health_event", "flexible_meal"] as const;
 
 type ObjectValue = Record<string, unknown>;
 type SavedRecord = Omit<Change, "payload"> & { payload: NonNullable<Change["payload"]> };
@@ -44,15 +44,20 @@ function normalizedRecord(entry: unknown, scope: BackupScope): SavedRecord {
     && (p.strengthRole === undefined || (p.kind === "strength" && ["auto", "main", "accessory"].includes(String(p.strengthRole))))
     && (p.muscles === undefined || Array.isArray(p.muscles))
     && (p.strengthDetails === undefined || (Array.isArray(p.strengthDetails) && p.strengthDetails.every((move) =>
-      object(move) && text(move.name) && Array.isArray(move.sets) && move.sets.every((set) => object(set) && finite(set.reps) && (set.rir === undefined || isRir(set.rir))))));
+      object(move) && text(move.name) && Array.isArray(move.sets) && move.sets.every((set) => object(set) && (set.reps === null || finite(set.reps)) && (set.rir === undefined || isRir(set.rir))))));
   const valid = {
     profile: () => entry.id === "personal" && ["height", "weight", "goalWeight", "protein", "fat"].every((key) => finite(p[key]))
       && (p.energyCalibrations === undefined || Array.isArray(p.energyCalibrations))
       && (p.bodyMeasurements === undefined || Array.isArray(p.bodyMeasurements))
       && (p.strengthHistoryLinks === undefined || Array.isArray(p.strengthHistoryLinks))
+      && (p.flexibleMealsPerWeek == null || (typeof p.flexibleMealsPerWeek === "number" &&
+        Number.isInteger(p.flexibleMealsPerWeek) && p.flexibleMealsPerWeek >= 1 && p.flexibleMealsPerWeek <= 7))
       && (p.trainingCycle === undefined || object(p.trainingCycle)),
     food: () => day(p.day) && text(p.name) && finite(p.amount) && text(p.unit) && MEALS.some((meal) => meal === p.meal)
       && (p.spec == null || foodSpec(p.spec)),
+    flexible_meal: () => day(p.day) && MEALS.some((meal) => meal === p.meal)
+      && entry.id === [p.day, p.meal].join("-") && typeof p.note === "string" && p.note.length <= 500
+      && Array.isArray(p.foodIds) && p.foodIds.length > 0 && p.foodIds.every((id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(id)),
     food_day: () => day(p.day) && p.day === entry.id && (p.target == null || nutrition(p.target)),
     workout: () => day(p.day) && workout(),
     weight: () => day(p.day) && p.day === entry.id && finite(p.kg) && p.kg > 0,
