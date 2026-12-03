@@ -1,6 +1,6 @@
 import { isDay, todayLA } from "./dates.ts";
 import type { StepDay } from "./steps.ts";
-import { HEALTH_EVENT_KINDS, isRir, MEALS, WORKOUT_KINDS, rowKey, type Change, type Row } from "./model.ts";
+import { FLEXIBLE_MEAL_SCENES, HEALTH_EVENT_KINDS, isRir, MEALS, WORKOUT_KINDS, rowKey, type Change, type Row } from "./model.ts";
 
 export const MAX_BACKUP_BYTES = 8 * 1024 * 1024;
 export const BACKUP_KINDS = ["profile", "food", "food_day", "workout", "weight", "activity", "food_preset", "workout_preset", "strength_exercise", "meal_combo", "health_event", "flexible_meal"] as const;
@@ -52,13 +52,17 @@ function normalizedRecord(entry: unknown, scope: BackupScope): SavedRecord {
       && (p.strengthHistoryLinks === undefined || Array.isArray(p.strengthHistoryLinks))
       && (p.flexibleMealsPerWeek == null || (typeof p.flexibleMealsPerWeek === "number" &&
         Number.isInteger(p.flexibleMealsPerWeek) && p.flexibleMealsPerWeek >= 1 && p.flexibleMealsPerWeek <= 7))
+      && (p.smartFlexibleMeals === undefined || typeof p.smartFlexibleMeals === "boolean")
+      && (p.smartFoodCompletion === undefined || typeof p.smartFoodCompletion === "boolean")
       && (p.trainingCycle === undefined || object(p.trainingCycle)),
     food: () => day(p.day) && text(p.name) && finite(p.amount) && text(p.unit) && MEALS.some((meal) => meal === p.meal)
       && (p.spec == null || foodSpec(p.spec)),
     flexible_meal: () => day(p.day) && MEALS.some((meal) => meal === p.meal)
       && entry.id === [p.day, p.meal].join("-") && typeof p.note === "string" && p.note.length <= 500
+      && (p.scene === undefined || FLEXIBLE_MEAL_SCENES.some((scene) => scene === p.scene))
+      && (p.marked === undefined || (p.marked === false && p.scene !== undefined))
       && Array.isArray(p.foodIds) && p.foodIds.length > 0 && p.foodIds.every((id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(id)),
-    food_day: () => day(p.day) && p.day === entry.id && (p.target == null || nutrition(p.target)),
+    food_day: () => day(p.day) && p.day === entry.id && (p.complete === undefined || typeof p.complete === "boolean") && (p.target == null || nutrition(p.target)),
     workout: () => day(p.day) && workout(),
     weight: () => day(p.day) && p.day === entry.id && finite(p.kg) && p.kg > 0,
     activity: () => day(p.day) && p.day === entry.id && ["rest", "strength", "basketball", "both"].includes(String(p.activity)),

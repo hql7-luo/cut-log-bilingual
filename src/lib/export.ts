@@ -64,6 +64,7 @@ export function recordsCsv(rows: Row[], language: Language = "zh", sleep?: Sleep
       null, payload.note, JSON.stringify(payload), id], index === 0 ? payload : undefined);
   }
   for (const { id, payload } of recordsOf(clean, "flexible_meal")) {
+    if (payload.marked === false) continue;
     data.push([language === "en" ? "Flexible Meal" : "放纵餐", payload.day,
       t(MEAL_LABELS[payload.meal]), null, ...Array(15).fill(null), payload.note, JSON.stringify(payload), id]);
   }
