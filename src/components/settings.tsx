@@ -137,6 +137,15 @@ function ProfileForm({ profile, latest, records, today, save, steps }: {
     </section>
     <section className="card padded form-stack">
       <CardHead title={t("营养与减脂目标")} icon="bolt"/>
+      <details className="energy-breakdown">
+        <summary>{en ? "Smart food logging" : "智能饮食记录"}</summary>
+        <label className="inline-actions"><input type="checkbox" checked={draft.smartFlexibleMeals !== false}
+          onChange={(event) => update({ smartFlexibleMeals: event.target.checked })}/>{en ? "Recognize Flexible Meal intent" : "识别放纵餐意图"}</label>
+        <label className="inline-actions"><input type="checkbox" checked={draft.smartFoodCompletion !== false}
+          onChange={(event) => update({ smartFoodCompletion: event.target.checked })}/>{en ? "Infer completeness for past days" : "智能确认饮食记全"}</label>
+        <p className="fine">{en ? "Smart completion is inferred after the day ends. Burn calibration uses manually confirmed days." :
+          "智能确认在当天结束后推断完整性。消耗校准使用手动确认的日期。"}</p>
+      </details>
       <div className="goal-fields" role="group" aria-labelledby="deficit-goal-heading">
         <h3 id="deficit-goal-heading">{en ? "Daily deficit goal" : "每日热量缺口目标"}</h3>
         <p className="fine">{en ? "The suggested intake uses this range and your estimated burn for the day." :

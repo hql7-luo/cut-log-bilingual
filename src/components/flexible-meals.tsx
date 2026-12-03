@@ -127,7 +127,7 @@ export function FlexibleMeals({ rows, profile, today, steps, nights, sleepCurren
           points={balance.days.map((day) => ({
             day: day.day, values: [day.kcal !== null && day.kcal <= 0 ? day.kcal : null, day.kcal !== null && day.kcal > 0 ? day.kcal : null],
             state: day.status === "future" || day.status === "missing" ? day.status : undefined,
-            details: status[day.status] + (day.flexible ? ` · ${tag}` : ""), marker: day.flexible,
+            details: (day.foodCompletion === "smart" ? (en ? "Smart confirmation · estimated burn" : "智能确认记全 · 消耗为估算") : status[day.status]) + (day.flexible ? ` · ${tag}` : ""), marker: day.flexible,
             partial: day.status === "estimate" || day.status === "live",
             axisCaption: day.status === "live" ? (en ? "Live" : "实时") : undefined,
             barLabel: day.kcal === null ? undefined : signed.format(Math.round(day.kcal)),
@@ -142,8 +142,8 @@ export function FlexibleMeals({ rows, profile, today, steps, nights, sleepCurren
         <div><dt>{en ? "Intake coverage · elapsed days" : "饮食记录覆盖 · 已到日期"}</dt><dd>{balance.recorded}/{balance.elapsed}</dd></div>
       </dl>
       <p className="fine">{en ?
-        `Period goal ${kcal(balance.target.min)} to ${kcal(balance.target.max)} · ${balance.confirmedDays} complete days, ${balance.partial} partial estimates. Live totals are shown separately.` :
-        `该周期计划 ${kcal(balance.target.min)} 至 ${kcal(balance.target.max)} · 已记全 ${balance.confirmedDays} 天，部分估算 ${balance.partial} 天。今日实时估算单独展示。`}</p>
+        `Period goal ${kcal(balance.target.min)} to ${kcal(balance.target.max)} · ${balance.manualDays} manual and ${balance.smartDays} smart confirmations, ${balance.partial} partial estimates. Live totals are shown separately.` :
+        `该周期计划 ${kcal(balance.target.min)} 至 ${kcal(balance.target.max)} · 手动确认 ${balance.manualDays} 天，智能确认 ${balance.smartDays} 天，部分估算 ${balance.partial} 天。今日实时估算单独展示。`}</p>
       <p className="fine"><i className="flexible-dot"/> {tag} · {en ? "Faded bars indicate live or incomplete estimates. Burn is estimated throughout." : "浅色柱为实时或部分估算。所有消耗均为估算。"}</p>
     </div>
     {entry && <Modal title={dateTitle(entry.day, language)} close={() => setDetail(null)} wide>

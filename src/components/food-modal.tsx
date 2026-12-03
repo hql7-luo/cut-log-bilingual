@@ -2,9 +2,10 @@
 
 import { useLanguage } from "./language";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { classifyMeal, foodTextWithoutIntent, mealIntent } from "../lib/meal-intent";
 import { CATALOG, searchCatalog } from "../lib/catalog";
 import { dateTitle, isDay } from "../lib/dates";
-import { type FoodDraft, type FoodPreset, type FoodSpec, type LogRow, type Meal, MEALS, MEAL_LABELS, makeId } from "../lib/model";
+import { type FoodDraft, type FoodPreset, type FoodSpec, type LogRow, type Meal, type Row, type FlexibleMealScene, MEALS, MEAL_LABELS, makeId } from "../lib/model";
 import { fdcLink, foodTotals, fromSpec, normalize, number, portionText, sourceLabel, sum, whole } from "../lib/nutrition";
 import { applyFoodChoice, inferDay, inferMeal, parseLocal, resolveFood, type ParsedFood } from "../lib/parse-food";
 import { Button, ErrorText, Field, Icon, IconButton, Modal } from "./ui";
@@ -43,11 +44,12 @@ async function photoData(file: File) {
 }
 
 // This dialog keeps every text or photo result as a draft until the user saves.
-export function FoodModal({ today, date, keepDay = false, allowReplace = false, initialMeal, initial, entryId, favorites, history, providers, getToken, save, setFavorite, close }: {
+export function FoodModal({ today, date, mealRows, smartFlexible, keepDay = false, allowReplace = false, initialMeal, initial, entryId, favorites, history, providers, getToken, save, setFavorite, close }: {
   today: string; date: string; keepDay?: boolean; allowReplace?: boolean; initialMeal?: Meal; initial?: FoodDraft[]; entryId?: string;
   favorites: LogRow<"food_preset">[]; history: LogRow<"food">[]; providers: Providers;
+  mealRows: Row[]; smartFlexible: boolean;
   getToken: () => Promise<string>;
-  save: (foods: FoodDraft[], day: string, meal: Meal) => Promise<void>;
+  save: (foods: FoodDraft[], day: string, meal: Meal, mark?: boolean, scene?: FlexibleMealScene) => Promise<void>;
   setFavorite: (entry: FoodDraft) => Promise<void>;
   close: () => void;
 }) {
@@ -61,6 +63,8 @@ export function FoodModal({ today, date, keepDay = false, allowReplace = false, 
   const [pickedDay, setPickedDay] = useState(keepDay);
   const [pickedMeal, setPickedMeal] = useState(Boolean(initialMeal));
   const [textSuggestion, setTextSuggestion] = useState<{ day?: string; meal?: Meal }>({});
+  const [mealCues, setMealCues] = useState<ReturnType<typeof mealIntent>>({});
+  const [tagChoice, setTagChoice] = useState<boolean>();
   const [items, setItems] = useState<DraftItem[]>(() => (initial ?? []).map((food) => ({ key: makeId(), food, origin: "manual" })));
   const [editor, setEditor] = useState<Editor | null>(() => entryId && items[0] ? { item: items[0], label: false } : null);
   const [replace, setReplace] = useState("");
@@ -109,6 +113,9 @@ export function FoodModal({ today, date, keepDay = false, allowReplace = false, 
     }
     return [...counts.values()].sort((a, b) => b.count - a.count).slice(0, 6);
   }, [history]);
+  const en = language === "en";
+  const decision = !entryId ? classifyMeal(mealRows, items.map(({ food }) => food), day, meal, mealCues, smartFlexible) : "none";
+  const tagValue = tagChoice ?? (decision === "explicit");
   const unresolved = items.some(({ food }) => !foodTotals(food));
   const total = sum(items.flatMap(({ food }) => foodTotals(food)?.total ?? []));
 
@@ -144,10 +151,13 @@ export function FoodModal({ today, date, keepDay = false, allowReplace = false, 
     });
     if (!pickedDay) setDay(inferredDay);
     if (!pickedMeal) setMeal(inferredMeal);
-    const local = parseLocal(text, known, savedFoods);
+    const foodText = foodTextWithoutIntent(text);
+    setMealCues(mealIntent(text));
+    setTagChoice(undefined);
+    const local = parseLocal(foodText, known, savedFoods);
     try {
       if (preferAi && providers.ai && !local.some((food) => food.reportedNutrition)) {
-        const result = await callProvider("/api/foods/parse", { text, language });
+        const result = await callProvider("/api/foods/parse", { text: foodText, language });
         preview((result.items as ParsedFood[]).map((item) => resolveFood(item, known, savedFoods)));
       } else preview(local);
     } catch { setMessage("在线解析暂不可用，已使用本地解析。"); preview(local); }
@@ -160,6 +170,8 @@ export function FoodModal({ today, date, keepDay = false, allowReplace = false, 
     setError("");
     setMessage("");
     setTextSuggestion({});
+    setMealCues(mealIntent(photoNote));
+    setTagChoice(undefined);
     try {
       const result = await callProvider("/api/foods/photo", { image: photo, note: photoNote.trim(), language });
       preview((result.items as ParsedFood[]).map((item) => {
@@ -221,7 +233,8 @@ export function FoodModal({ today, date, keepDay = false, allowReplace = false, 
     saving.current = true;
     setLoading(true);
     setError("");
-    try { await save(items.map(({ food: { reportedNutrition, ...food } }) => food), day, meal); }
+    try { await save(items.map(({ food: { reportedNutrition, ...food } }) => food), day, meal,
+      tagValue ? true : tagChoice === false || (smartFlexible && mealCues.intent === "regular") ? false : undefined, mealCues.scene); }
     catch (failure) { setError((failure as Error).message); }
     finally { saving.current = false; setLoading(false); }
   }
@@ -248,6 +261,10 @@ export function FoodModal({ today, date, keepDay = false, allowReplace = false, 
 
   return <Modal title={entryId ? t("编辑饮食") : initial?.length ? t("确认餐食") : t("记录饮食")} close={close} wide
     footer={!editor && items.length > 0 && <>
+      {(decision !== "none" || tagChoice !== undefined) && <label className="fine inline-actions">
+        <input type="checkbox" checked={tagValue} onChange={(event) => setTagChoice(event.target.checked)}/>
+        {en ? "Mark as Flexible Meal" : "标记为放纵餐"}
+      </label>}
       <div className="footer-total"><strong>{whole.format(total.kcal)} kcal</strong><span>{t("蛋白质")} {number.format(total.protein)} g</span></div>
       <Button variant="primary" icon="check" disabled={!items.length || unresolved || loading || !day || day > today} onClick={saveAll}>
         {loading ? t("处理中…") : entryId ? t("保存修改") : day === today ? t("保存到今天") : t`保存到${" " + day.slice(5)}`}

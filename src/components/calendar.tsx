@@ -89,12 +89,13 @@ function PeriodHeading({ label, canAdvance, move, insideDialog = false }: {
 }
 
 // Date pickers show the amount logged and its completeness.
-function intakeCell({ day, kcal, foodComplete, uncomputedFood }: CalendarDayStats, language: Language, t: Translate): CalendarCell {
+function intakeCell(stats: CalendarDayStats, language: Language, t: Translate): CalendarCell {
+  const { day, kcal, uncomputedFood } = stats;
   const copy = calendarCopy[language];
   if (kcal === null) return uncomputedFood ? { day, label: nutritionCopy[language].foodNeedsReview, caption: copy.review, tone: "recorded" } :
     { day, label: t("未记饮食") };
   const value = whole.format(kcal);
-  const caption = uncomputedFood ? copy.review : foodComplete ? copy.complete : copy.partial;
+  const caption = uncomputedFood ? copy.review : intakeStatus(stats, language);
   return { day, label: `${t`${t("已记摄入")}，${value} 千卡`} · ${caption}`, value, caption, tone: "recorded" };
 }
 
