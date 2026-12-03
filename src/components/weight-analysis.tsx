@@ -26,7 +26,7 @@ const suggestions: Record<string, [string, string]> = {
   protein: ["近期蛋白质低于目标，先在下一餐安排一份常吃的蛋白质食物。", "Protein has fallen below target recently. Include a familiar protein food in your next meal."],
   sleep: ["为接下来几晚留足睡眠时间，再对照恢复和训练表现。", "Leave time for sleep over the next few nights, then compare recovery and training performance."],
   "review-pace": ["先检查完整饮食日、估算缺口和近期恢复，再决定是否调整目标。", "Review complete food days, estimated deficits and recent recovery before deciding on a target change."],
-  "review-recovery": ["均重下降偏快且可比训练回落，先复核当前缺口和恢复情况。", "Weight fell faster than planned and comparable working sets declined. Review the current deficit and recovery."],
+  "review-recovery": ["近期可比力量表现持续回落或恢复压力较高，先复核实际摄入、缺口和恢复。", "Comparable lifts declined repeatedly or recovery is under strain. Review intake, the current deficit and recovery."],
 };
 
 export function WeightAnalysis({ rows, profile, today, sleep, steps }: { rows: Row[]; profile: Profile; today: string; sleep: SleepView; steps: StepIndex }) {

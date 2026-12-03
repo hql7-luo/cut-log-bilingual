@@ -145,7 +145,8 @@ export function WorkoutModal({ today, date, initial, plan, presets, draftKey, hi
       setError(strengthLimitText(copy));
       return;
     }
-    const copied = workoutDraft(priorWorkout);
+    const copied = workoutDraft({ ...priorWorkout, strengthDetails: priorWorkout.strengthDetails?.map((move) =>
+      ({ ...move, sets: move.sets.map(({ rir, ...set }) => set) })) });
     setStrength({ ...copied, edited: priorWorkout.fromHistory });
     setMuscles((before) => [...new Set([...before, ...(priorWorkout.muscles ?? [])])]);
     setCopiedDay(priorWorkout.day);
@@ -209,7 +210,8 @@ export function WorkoutModal({ today, date, initial, plan, presets, draftKey, hi
     };
     const workout = { ...details, ...measurementResult.session, ...(kind === "strength" ? { strengthRole } : {}),
       day, time: existing?.time ?? Date.now() };
-    const preset = template ? { ...details, name: templateName.trim() } : undefined;
+    const preset = template ? { ...details, strengthDetails: strengthDetails?.map((move) =>
+      ({ ...move, sets: move.sets.map(({ rir, ...set }) => set) })), name: templateName.trim() } : undefined;
     if (strengthDetails?.length && ((strength.edited || !initial) && !fitsStrengthRecord(workout)
       || (preset && !fitsStrengthRecord(preset)))) {
       setError(copy("逐组记录超过了单次容量。请缩短组备注或减少组数。", "This workout is too large. Shorten the set notes or remove some sets."));

@@ -51,10 +51,11 @@ function rateText(rate: number | null, t: Translate) {
   return t`${t(rate > 0 ? "下降" : "上升")} ${number.format(Math.abs(rate))} kg/周`;
 }
 
-export function ProgressPage({ today, rows, records, profile, sleep, add, edit, remove, confirm, confirmCalibration, steps }: {
+export function ProgressPage({ today, rows, records, profile, sleep, add, edit, remove, confirm, confirmCalibration, restoreCalibration, steps }: {
   today: string; rows: LogRow<"weight">[]; records: Row[]; profile: Profile; sleep: SleepView; add: () => void; edit: (row: LogRow<"weight">) => void;
   remove: (row: LogRow<"weight">) => void; confirm: (day: string) => Promise<void>;
   steps: StepIndex; confirmCalibration: (proposal: CalibrationResult) => Promise<void>;
+  restoreCalibration: (index: number, entry?: NonNullable<Profile["energyCalibrations"]>[number]) => Promise<void>;
 }) {
   const { t, language } = useLanguage();
   const [days, setDays] = useState(30);
@@ -96,7 +97,7 @@ export function ProgressPage({ today, rows, records, profile, sleep, add, edit, 
     </section>
     <div className="subpage-grid">
       <div className="dashboard-column">
-        <TdeeCalibration records={records} profile={profile} today={today} steps={steps} confirm={confirmCalibration}/>
+        <TdeeCalibration records={records} profile={profile} today={today} steps={steps} confirm={confirmCalibration} restore={restoreCalibration}/>
         <section className="card padded">
           <CardHead title={language === "en" ? "Weight loss analysis" : "智能减脂分析"} icon="pulse">
             {exampleReview && <span className="fine">{language === "en" ? "Fictional example" : "模拟示例"}</span>}

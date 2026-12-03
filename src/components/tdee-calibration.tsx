@@ -2,7 +2,7 @@
 
 import type { StepIndex } from "../lib/steps";
 import { useMemo, useState } from "react";
-import { calibrateTdee, type CalibrationResult } from "../lib/calibration";
+import { reviewTdeeCalibrations, type CalibrationResult } from "../lib/calibration";
 import { calendarStats } from "../lib/calendar";
 import { activeCalibration, suggestedIntake } from "../lib/energy";
 import type { CalibrationWindow, Profile, Row } from "../lib/model";
@@ -50,21 +50,28 @@ function range(value: ReturnType<typeof suggestedIntake>) {
   return value.min === value.max ? kcal(value.min) : `${whole.format(value.min)}–${whole.format(value.max)} kcal`;
 }
 
-export function TdeeCalibration({ records, profile, today, confirm, steps }: {
+export function TdeeCalibration({ records, profile, today, confirm, restore, steps }: {
   records: Row[]; profile: Profile; today: string; steps: StepIndex; confirm: (proposal: CalibrationResult) => Promise<void>;
+  restore: (index: number, entry?: NonNullable<Profile["energyCalibrations"]>[number]) => Promise<void>;
 }) {
   const { language, t } = useLanguage();
   const en = language === "en";
   const copy = copyByLanguage[language];
   const [days, setDays] = useState<CalibrationWindow>(14);
   const [pending, setPending] = useState<CalibrationResult | null>(null);
+  const [restoreIndex, setRestoreIndex] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const example = DEMO_EDITION && records.some(({ sample }) => sample)
     && !records.some(({ sample, kind, payload }) => !sample && payload !== null && ["food", "weight", "workout"].includes(kind));
   const exampleRows = useMemo(() => example ? sampleCalibrationRows(today) : null, [example, today]);
-  const result = useMemo(() => calibrateTdee(exampleRows ?? records, profile, today, days, example, steps),
-    [exampleRows, records, profile, today, days, example, steps]);
+  const reviewed = useMemo(() => reviewTdeeCalibrations(exampleRows ?? records, profile, today, example, steps),
+    [exampleRows, records, profile, today, example, steps]);
+  const result = reviewed.find((entry) => entry.days === days)!;
+  const review = result.review!;
+  const history = profile.energyCalibrations ?? [];
+  const restoreEntry = restoreIndex === null ? undefined : history[restoreIndex];
+  const historyTitle = en ? "Calibration history" : "消耗校准历史";
   const active = activeCalibration(profile, today);
   const alreadyApplied = active?.fromDay === today && active.days === days &&
     active.tdee === result.suggestion?.tdee && active.baseline === result.suggestion?.baseline &&
@@ -95,6 +102,12 @@ export function TdeeCalibration({ records, profile, today, confirm, steps }: {
     "workout-coverage": en ? `${result.missingTrainingDays} days have missing workout data. ${copy.workouts}` :
       `有 ${result.missingTrainingDays} 天训练资料未齐。${copy.workouts}`,
     "invalid-estimate": copy.invalid,
+    "cross-check": en ? "The other window needs more comparable data before applying a calibration." : "另一个窗口的可比数据暂时不足，先保留现有基准。",
+    "window-disagreement": en ? "The windows disagree after accounting for recorded training. Check intake, weigh-ins and recent routine changes." : "计入已记录训练后，两窗口仍有明显差异。可核对饮食、称重及近期作息变化。",
+    "food-representativeness": en ? "Complete food days are concentrated in part of the window or underrepresent weekends." : "完整饮食日集中在部分时段，或周末覆盖不足。",
+    "weight-variation": en ? "Several weigh-ins or the latest weigh-in depart from the trend. Wait for more comparable measurements." : "近期或多次称重偏离趋势，待多几次相近条件下的称重再判断。",
+    "health-context": en ? "Travel, illness or schedule disruptions cover several days in the comparison." : "对照窗口中有多天旅行、生病或作息异常。",
+    "activity-shift": en ? "Recorded training or daily steps changed substantially across the two periods." : "前后两个时段的训练或步数发生较大变化。",
   };
 
   async function apply() {
@@ -102,6 +115,15 @@ export function TdeeCalibration({ records, profile, today, confirm, steps }: {
     setBusy(true);
     setError("");
     try { await confirm(pending); setPending(null); }
+    catch (failure) { setError((failure as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function applyRestore() {
+    if (restoreIndex === null || busy) return;
+    setBusy(true);
+    setError("");
+    try { await restore(restoreIndex, restoreEntry); setRestoreIndex(null); }
     catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }
   }
@@ -117,12 +139,22 @@ export function TdeeCalibration({ records, profile, today, confirm, steps }: {
     <dl className="calibration-evidence">
       {evidence.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
     </dl>
+    <p className="fine">{en ? "Confidence" : "可信程度"} · {review.confidence === "supported" ? (en ? "Supported" : "依据较充分")
+      : review.confidence === "moderate" ? (en ? "Moderate" : "中等") : (en ? "Low" : "较低")}
+      {review.gap !== null && ` · 14/30 ${en ? "day difference" : "天估算差"} ${kcal(review.gap)}`}</p>
     <details className="analytics-food-sources">
       <summary>{en ? "How calibration works" : "校准计算口径"}</summary>
       <p className="fine">{copy.method}</p>
+      <p className="fine">{en ? "14 days / 30 days" : "14 天 / 30 天"} · {reviewed.map(({ estimatedTdee }) => kcal(estimatedTdee)).join(" / ")}</p>
+      <p className="fine">{en ? "Recent vs. prior daily activity" : "近期较前期日均活动变化"} · {signedWeight.format(review.trainingChange)} kcal
+        {review.stepChange !== null && ` · ${signedWeight.format(review.stepChange)} ${en ? "steps" : "步"}`}</p>
+      {review.events.days > 0 && <p className="fine">{en ? `Travel, illness or schedule disruption on ${review.events.days} days.` : `窗口内有 ${review.events.days} 天记录了旅行、生病或作息异常。`}</p>}
+      {review.historyCheck && <p className="fine">{en ? "Prior calibration, modeled / observed weight change" : "上次校准后估算 / 实际体重趋势"} · {review.historyCheck.from} · {[review.historyCheck.predicted, review.historyCheck.observed]
+        .map((value) => signedWeight.format(value)).join(" / ")} {en ? "kg/week" : "kg/周"} · {en ? "error" : "误差"} {signedWeight.format(review.historyCheck.error)}</p>}
+      {review.limited && <p className="fine">{en ? "The proposed baseline change is capped for this confirmation." : "本次建议的基准调整已限制幅度。"} </p>}
       <p className="fine">{en ? `Full step records: ${result.completeStepDays}/${days} days. ` : `全天步数覆盖 ${result.completeStepDays}/${days} 天。`}
         {result.walkingAdjustment === undefined
-          ? (en ? "With incomplete step coverage, walking stays in the measured baseline." : "步数覆盖不足时，步行保留在校准的基础消耗中。")
+          ? (en ? "Walking stays in the measured baseline when either window has a missing or overlapping estimate." : "任一窗口步数覆盖不足或无法排除运动重叠时，步行保留在校准基准中。")
           : (en ? `The baseline excludes ${kcal(result.walkingAdjustment)} per day of separately estimated walking.`
             : `基础消耗扣除可单独估算的日均步行消耗 ${kcal(result.walkingAdjustment)}。`)}</p>
     </details>
@@ -132,6 +164,23 @@ export function TdeeCalibration({ records, profile, today, confirm, steps }: {
       {` · ${copy.baseline} ${kcal(active.baseline)}`}</p>}
     {result.suggestion && <div><Button icon="check" disabled={alreadyApplied}
       onClick={() => { setError(""); setPending(result); }}>{alreadyApplied ? copy.applied : copy.review}</Button></div>}
+    {!example && history.length > 0 && <details className="analytics-food-sources">
+      <summary>{historyTitle}</summary>
+      <ul className="feature-entry-list">{history.map((entry, index) => <li key={index}>
+        {entry.fromDay} · {entry.formula ? (en ? "Formula baseline" : "公式基准") : kcal(entry.baseline)}
+        <Button onClick={() => { setError(""); setRestoreIndex(index); }}>{en ? "Restore" : "恢复"}</Button>
+      </li>).reverse()}</ul>
+      {active && <Button onClick={() => { setError(""); setRestoreIndex(-1); }}>{en ? "Restore formula baseline" : "恢复公式基准"}</Button>}
+    </details>}
+    {restoreIndex !== null && <Modal title={historyTitle} close={() => { if (!busy) setRestoreIndex(null); }} footer={
+      <><Button disabled={busy} onClick={() => setRestoreIndex(null)}>{t("取消")}</Button>
+        <Button variant="primary" disabled={busy} onClick={applyRestore}>{en ? "Confirm restore" : "确认恢复"}</Button></>
+    }>
+      <p>{restoreEntry && !restoreEntry.formula ? restoreEntry.fromDay + " · " + kcal(restoreEntry.baseline)
+        : (en ? "Formula baseline" : "公式基准")}</p>
+      <p className="fine">{copy.effective}</p>
+      <ErrorText>{error}</ErrorText>
+    </Modal>}
     {pending && candidate && <Modal title={copy.review} close={() => { if (!busy) setPending(null); }} footer={
       <><Button disabled={busy} onClick={() => setPending(null)}>{t(example ? "关闭" : "取消")}</Button>
         {!example && <Button variant="primary" disabled={busy} onClick={apply}>{busy ? t("正在保存…") : copy.confirm}</Button>}</>

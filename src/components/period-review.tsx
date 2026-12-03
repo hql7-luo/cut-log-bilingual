@@ -43,8 +43,8 @@ export function RecoveryReview({ rows, profile, today, auth, examples, steps }: 
           [en ? "Previous night’s sleep and strength" : "前一晚睡眠与力量表现", report.sleep],
           [en ? "Prior 7-day deficit and strength" : "此前 7 天缺口与力量表现", report.deficit],
           [en ? "Prior 7-day protein and strength" : "此前 7 天蛋白质与力量表现", report.protein],
-          [en ? "Training streak and resting heart rate" : "连续力量训练与静息心率", report.rhr],
-          [en ? "Training streak and HRV" : "连续力量训练与 HRV", report.hrv],
+          [en ? "Main strength streak and resting heart rate" : "连续主要力量训练与静息心率", report.rhr],
+          [en ? "Main strength streak and HRV" : "连续主要力量训练与 HRV", report.hrv],
         ] as const).map(([label, value]) => <div key={label}><dt>{label}</dt>
           <dd>{value.coefficient === null ? (en ? "No reliable estimate" : "暂不估计")
             : `r ${new Intl.NumberFormat(language, { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" }).format(value.coefficient)}`}
@@ -56,8 +56,8 @@ export function RecoveryReview({ rows, profile, today, auth, examples, steps }: 
       </dl>
       <EventContext rows={rows} from={report.from} through={today}/>
       <details className="fine"><summary>{en ? "How comparisons work" : "比较依据"}</summary>
-        <p>{en ? "Strength changes compare the preceding session of the same exercise, equipment and load convention. Deficit and protein need at least three confirmed days in the preceding week. Streaks use consecutive days with strength logs. Estimates need at least eight paired days and variation. Associations are descriptive and cannot establish cause."
-          : "力量变化对照上一次相同动作、器械及计重口径的训练。缺口和蛋白质使用此前一周至少 3 天已确认记录。连续训练按确实记有力量训练的连续日期计算。相关估计至少需要 8 个配对日且指标有变化。结果仅描述关联，无法据此判断因果。"}</p>
+        <p>{en ? "Strength changes compare the preceding session of the same exercise, equipment and load convention. Deficit and protein need at least three confirmed days in the preceding week. Streaks count consecutive main strength days. Light accessory work stays in the workout totals. Estimates need at least eight paired days and variation. Associations are descriptive and cannot establish cause."
+          : "力量变化对照上一次相同动作、器械及计重口径的训练。缺口和蛋白质使用此前一周至少 3 天已确认记录。连续训练按主要力量训练日期计算。轻量辅助仍计入实际训练。相关估计至少需要 8 个配对日且指标有变化。结果仅描述关联，无法据此判断因果。"}</p>
       </details>
     </div>}
   </details>;
@@ -126,6 +126,8 @@ export function MonthlyReview({ rows, profile, today, auth, examples, stepHistor
               {[current, prior].map((entry) => { const { count, timed, minutes: duration } = entry.activity[key]; return <td key={entry.from}>
                 {duration === null ? "—" : formatWorkoutDuration(duration, language)}<small>
                   {en ? `${count} logs` : `${count} 项记录`}{timed < count && ` · ${timed}/${count}`}</small></td>; })}</tr>)}
+            <tr><th scope="row">{en ? "Logged / main strength / recovery load" : "实际 / 主要力量 / 有明显恢复负担"}</th>
+              {[current, prior].map(({ from, trainingSessions: count }) => <td key={from}>{count.logged} / {count.main} / {count.recovery}</td>)}</tr>
             <tr><th scope="row">{en ? "Strength up / steady / down" : "可比较力量表现升 / 稳 / 降"}</th>{[current, prior].map((entry) => <td key={entry.from}>
               {entry.strength.up + entry.strength.steady + entry.strength.down ? `${entry.strength.up} / ${entry.strength.steady} / ${entry.strength.down}` : "—"}</td>)}</tr>
             <tr><th scope="row">{en ? "Average daily steps" : "平均每日步数"}<small>{en ? "Full days only" : "仅计算全天记录"}</small></th>

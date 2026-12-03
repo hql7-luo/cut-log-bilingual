@@ -3,7 +3,7 @@
 import { LanguageProvider, useLanguage } from "./language";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { calendarStats, type CalendarDayStats } from "../lib/calendar";
-import { calibrateTdee, type CalibrationResult } from "../lib/calibration";
+import { reviewTdeeCalibrations, type CalibrationResult } from "../lib/calibration";
 import { compactDay, dateTitle, isDay, shiftDay, todayLA } from "../lib/dates";
 import { downloadCsv } from "../lib/export";
 import { DEFAULT_PROFILE, makeId, recordsOf, type Change,
@@ -346,23 +346,42 @@ function Tracker() {
     const changed = language === "en" ? "The calibration evidence changed. Review the updated estimate." : "校准依据已更新，请重新查看估算。";
     if (!selected) throw new Error(changed);
     const calibrationSteps = session && !DEMO_EDITION
-      ? new Map((await pullSteps(await auth.token(), proposal.start, proposal.end)).map((row) => [row.day, row]))
+      ? new Map((await pullSteps(await auth.token(), shiftDay(today, -30), proposal.end)).map((row) => [row.day, row]))
       : steps;
     let applied = false;
     await store.save((rows) => {
       applied = false;
       if (todayLA() !== today) return [];
       const current = recordsOf(rows, "profile")[0]?.payload ?? profile;
-      const { suggestion } = calibrateTdee(rows, current, today, proposal.days, false, calibrationSteps);
+      const { suggestion } = reviewTdeeCalibrations(rows, current, today, false, calibrationSteps).find(({ days }) => days === proposal.days)!;
       if (!suggestion || suggestion.tdee !== selected.tdee || suggestion.baseline !== selected.baseline
         || suggestion.walkingAdjustment !== selected.walkingAdjustment) return [];
-      const history = (current.energyCalibrations ?? []).filter(({ fromDay }) => fromDay !== today);
+      const history = current.energyCalibrations ?? [];
       applied = true;
       return [{ kind: "profile", id: "personal", payload: { ...current,
         energyCalibrations: [...history, { ...suggestion, days: proposal.days, fromDay: today }] } }];
     });
     if (!applied) throw new Error(changed);
     notify(language === "en" ? "Burn calibration saved." : "已保存消耗校准。");
+  }
+
+  async function restoreCalibration(index: number, expected?: NonNullable<Profile["energyCalibrations"]>[number]) {
+    let restored = false;
+    await store.save((rows) => {
+      restored = false;
+      if (todayLA() !== today) return [];
+      const current = recordsOf(rows, "profile")[0]?.payload ?? profile;
+      const history = current.energyCalibrations ?? [];
+      const previous = history[index];
+      if (index >= 0 && (!previous || JSON.stringify(previous) !== JSON.stringify(expected))) return [];
+      if (index < 0 && !history.length) return [];
+      const original = previous ?? { baseline: 0, tdee: 0, days: 14 as const, formula: true as const };
+      restored = true;
+      return [{ kind: "profile", id: "personal", payload: { ...current,
+        energyCalibrations: [...history, { ...original, fromDay: today }] } }];
+    });
+    if (!restored) throw new Error(language === "en" ? "Calibration history changed. Please review it again." : "校准历史已更新，请重新查看。");
+    notify(language === "en" ? "Previous baseline restored." : "已恢复先前消耗基准。");
   }
 
   async function exportRecords() {
@@ -474,7 +493,7 @@ function Tracker() {
           <RecoveryReview steps={steps} rows={store.rows} profile={profile} today={today} auth={auth} examples={useExampleHistory}/>
         </div>}
         {page === "progress" && <div className="dashboard-column"><ProgressPage steps={steps} today={today} rows={weights} records={store.rows} profile={profile} sleep={sleep} add={addWeight}
-          edit={editWeight} remove={remove} confirm={acknowledgeReview} confirmCalibration={saveCalibration}/>
+          edit={editWeight} remove={remove} confirm={acknowledgeReview} confirmCalibration={saveCalibration} restoreCalibration={restoreCalibration}/>
           <ProgressAnalytics steps={steps} rows={store.rows} profile={profile} today={today}/>
           <MonthlyReview rows={store.rows} profile={profile} today={today} auth={auth} examples={useExampleHistory} stepHistory={stepHistory}/>
           <BodyMetrics items={profile.bodyMeasurements} today={today} demo={DEMO_EDITION && hasSamples} save={saveBodyMeasurement}/>
