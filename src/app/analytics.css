@@ -205,3 +205,23 @@ html[data-theme="dark"] .calendar-page {
 .rest-timer-controls label { display: flex; gap: 10px; align-items: center; }
 .rest-timer-controls input[type="number"] { width: 7ch; }
 .rest-timer-controls > [role="status"]:empty { display: none; }
+
+/* Use the same quiet treatments as the nutrition and calendar panels. */
+.flexible-section { --flexible-deficit: #3d946b; --flexible-surplus: #d99970; margin-bottom: 20px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+:root[data-theme="dark"] .flexible-section { --flexible-deficit: #73bc96; --flexible-surplus: #e5a680; }
+.flexible-section > summary { cursor: pointer; padding: 4px 0; }
+.flexible-section > summary span { color: var(--muted); font-size: .85rem; margin-inline-start: 12px; }
+.flexible-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 12px; margin: 14px 0; }
+.flexible-stats dt { color: var(--muted); font-size: .8rem; }
+.flexible-stats dd { margin: 4px 0 0; font-weight: 650; }
+.flexible-recent { list-style: none; margin: 14px 0; padding: 0; }
+.flexible-recent li { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; padding: 6px 0; }
+.flexible-recent li span { flex: 1 1 140px; overflow-wrap: anywhere; }
+.flexible-note { display: grid; gap: 8px; }
+.flexible-dot { display: inline-block; vertical-align: .12em; width: .43rem; height: .43rem; border-radius: 50%; background: var(--accent); margin-inline: .24rem; }
+.flexible-tag { margin: 3px 0 5px; }
+.flexible-balance h3 { margin-block: 18px 6px; }
+.flexible-chart-scroll { overflow-x: auto; }
+.flexible-chart-scroll > .analytics-chart { min-width: 360px; }
+.flexible-chart-scroll[data-long="true"] > .analytics-chart { min-width: 1260px; }
+.flexible-chart-scroll .analytics-mark-bar[data-partial="true"] { fill-opacity: .55; }
