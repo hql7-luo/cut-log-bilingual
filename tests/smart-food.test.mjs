@@ -34,6 +34,9 @@ test("literal intent outranks food type, while ambiguous recovery meals stay reg
   assert.equal(classifyMeal([...comfort, row("workout", "ball", { day: today, kind: "basketball" })],
     items, today, "dinner", mealIntent("和朋友吃晚餐"), true), "none");
   assert.equal(foodTextWithoutIntent("这顿记为放纵餐：牛肉拉面一碗"), "牛肉拉面一碗");
+  assert.equal(foodTextWithoutIntent("这算不算放纵餐？鸡蛋两个"), "鸡蛋两个");
+  assert.equal(foodTextWithoutIntent("Could this be a Flexible Meal? 2 eggs"), "2 eggs");
+  assert.equal(foodTextWithoutIntent("After playing basketball, 2 eggs"), "2 eggs");
 });
 
 test("a canceled scene suppresses later suggestions while explicit wishes stay available", () => {
