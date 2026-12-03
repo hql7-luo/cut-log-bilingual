@@ -59,7 +59,10 @@ declare
 begin
   if jsonb_typeof(item) is distinct from 'object' or name is null or length(name) not between 1 and 140
     or unit is null or length(unit) not between 1 and 16 or src not in ('estimate','label','manual')
-    or jsonb_typeof(item->'amount') is distinct from 'number' then return null; end if;
+    or jsonb_typeof(item->'amount') is distinct from 'number'
+    or (item->>'weight_basis' is not null and item->>'weight_basis' not in ('raw','cooked','dry','as_served'))
+    or (item->>'estimated_portion' is not null and jsonb_typeof(item->'estimated_portion') <> 'boolean')
+  then return null; end if;
   amount := (item->>'amount')::numeric;
   if amount <= 0 or amount > 10000 then return null; end if;
   if item->>'grams' is not null then
@@ -92,7 +95,7 @@ begin
     ) into bounds_json from jsonb_each(item->'range') as v(side, val) where side in ('low','high');
   end if;
   return jsonb_build_object(
-    'name', name, 'amount', amount, 'unit', unit, 'grams', grams, 'estimatedPortion', src = 'estimate',
+    'name', name, 'amount', amount, 'unit', unit, 'grams', grams, 'estimatedPortion', coalesce((item->>'estimated_portion')::boolean, src = 'estimate'),
     'note', left(coalesce(item->>'note',''), 350), 'lookup', '', 'day', food_day, 'meal', food_meal, 'time', food_time,
     'spec', jsonb_strip_nulls(jsonb_build_object(
       'name', name, 'aliases', '[]'::jsonb, 'category', '其他', 'source', src, 'base', values_json,
@@ -100,7 +103,7 @@ begin
       'portions', case when grams is null then '{}'::jsonb else jsonb_build_object(unit, grams / amount) end,
       'bounds', bounds_json, 'note', '通过已授权的饮食 API 导入。'
     )) || jsonb_build_object('basisGrams', grams)
-  );
+  ) || jsonb_strip_nulls(jsonb_build_object('weightBasis', item->'weight_basis'));
 end
 $$;
 
@@ -167,6 +170,43 @@ $$;
 revoke all on function cut_log_private.agent_workout_label(jsonb),
   cut_log_private.agent_workout_measurements(jsonb) from public, anon, authenticated;
 
+-- Normalize the connector's detailed moves, assigning a stable ID when no exact existing ID is provided.
+create or replace function cut_log_private.agent_strength_details(details jsonb)
+returns jsonb language plpgsql immutable set search_path = '' as $$
+declare
+  move jsonb;
+  normalized jsonb := '[]'::jsonb;
+  sets jsonb;
+  identity text;
+  mode text;
+begin
+  if jsonb_typeof(details) is distinct from 'array' then return null; end if;
+  if jsonb_array_length(details) > 25 then return null; end if;
+  for move in select value from jsonb_array_elements(details) loop
+    if jsonb_typeof(move) is distinct from 'object' or (move - array[
+      'exerciseId','name','muscle','mode','variant','dumbbells','bar','sets']) <> '{}'::jsonb then return null; end if;
+    mode := coalesce(move->>'mode','unknown');
+    sets := coalesce(nullif(move->'sets','null'::jsonb),'[]'::jsonb);
+    if jsonb_typeof(sets) is distinct from 'array' or (move->>'bar' is not null and mode <> 'plates') then return null; end if;
+    if jsonb_array_length(sets) > 60 then return null; end if;
+    if exists (select 1 from jsonb_array_elements(sets) as step(value)
+      where jsonb_typeof(value) is distinct from 'object'
+        or (value - array['weight','unit','reps','rir','warmup','note']) <> '{}'::jsonb) then return null; end if;
+    select coalesce(jsonb_agg('{"weight":null,"unit":null,"reps":null}'::jsonb ||
+      jsonb_strip_nulls(value) order by position), '[]'::jsonb) into sets
+      from jsonb_array_elements(sets) with ordinality as step(value,position);
+    identity := coalesce(move->>'exerciseId', 'muse_' || encode(sha256(convert_to(jsonb_build_array(
+      lower(btrim(move->>'name')), move->>'muscle', mode, lower(btrim(coalesce(move->>'variant',''))),
+      case when mode = 'dumbbell' then coalesce(move->>'dumbbells','2') end, move->'bar')::text,'UTF8')),'hex'));
+    normalized := normalized || jsonb_build_array((move - 'sets') || jsonb_build_object('exerciseId',identity,
+      'mode',mode,'variant',coalesce(move->>'variant',''),'sets',sets));
+  end loop;
+  if not cut_log_private.valid_strength_details(normalized) then return null; end if;
+  return normalized;
+end
+$$;
+revoke all on function cut_log_private.agent_strength_details(jsonb) from public, anon, authenticated;
+
 -- Build the native workout payload from the reported session.
 create or replace function cut_log_private.agent_workout(
   document jsonb, workout_day text, workout_time bigint
@@ -177,6 +217,8 @@ declare
   muscle_groups jsonb := coalesce(nullif(document->'muscles', 'null'::jsonb), '[]'::jsonb);
   exercises jsonb := coalesce(nullif(document->'exercises', 'null'::jsonb), '[]'::jsonb);
   checked_exercises jsonb := '[]'::jsonb;
+  detail jsonb;
+  role text := document->>'strength_role';
   exercise jsonb;
   exercise_name text;
   weight numeric;
@@ -193,8 +235,11 @@ begin
 
   measurements := cut_log_private.agent_workout_measurements(document);
   if measurements is null then return null; end if;
-  if jsonb_array_length(muscle_groups) > 6 or jsonb_array_length(exercises) > 30
-    or ((workout_kind = 'strength') is distinct from (muscle_groups <> '[]'::jsonb or exercises <> '[]'::jsonb))
+  detail := cut_log_private.agent_strength_details(coalesce(nullif(document->'strength_details','null'::jsonb),'[]'::jsonb));
+  if detail is null or (detail <> '[]'::jsonb and exercises <> '[]'::jsonb)
+    or (role is not null and (workout_kind <> 'strength' or role not in ('auto','main','accessory')))
+    or jsonb_array_length(muscle_groups) > 6 or jsonb_array_length(exercises) > 30
+    or ((workout_kind = 'strength') is distinct from (muscle_groups <> '[]'::jsonb or exercises <> '[]'::jsonb or detail <> '[]'::jsonb))
     or exists (
       select 1 from jsonb_array_elements(muscle_groups) as group_entry(value)
       where jsonb_typeof(value) <> 'string' or value #>> '{}' not in ('chest','back','shoulders','legs','arms','core')
@@ -229,12 +274,42 @@ begin
   end loop;
   return jsonb_build_object('day', workout_day, 'time', workout_time, 'kind', workout_kind,
     'muscles', muscle_groups, 'exercises', checked_exercises, 'minutes', minutes, 'note', workout_note)
-    || jsonb_strip_nulls(measurements);
+    || jsonb_strip_nulls(measurements)
+    || case when detail <> '[]'::jsonb then jsonb_build_object('strengthDetails',detail) else '{}'::jsonb end
+    || jsonb_strip_nulls(jsonb_build_object('strengthRole',role));
 end
 $$;
 revoke all on function cut_log_private.agent_workout(jsonb,text,bigint) from public, anon, authenticated;
 
 -- This is the only anonymous RPC for agent records. The caller needs a 256-bit token.
+-- Only the private preview transaction reads a bounded sample of this meal slot.
+create or replace function cut_log_private.agent_meal_context(p_owner uuid, p_day date, p_meal text, p_scene text, p_enabled boolean)
+returns jsonb language sql stable set search_path = '' as $$
+  select jsonb_build_object('enabled', p_enabled, 'rows', coalesce(jsonb_agg(
+    jsonb_build_object('kind', f.kind, 'id', f.id, 'revision', f.revision, 'cursor', f.change_id,
+      'payload', case f.kind
+        when 'food' then jsonb_build_object('day',f.payload->'day','meal',f.payload->'meal','spec',f.payload->'spec',
+          'amount',f.payload->'amount','unit',f.payload->'unit','grams',f.payload->'grams')
+        when 'workout' then jsonb_build_object('day',f.payload->'day','kind',f.payload->'kind')
+        else jsonb_build_object('day',f.payload->'day','meal',f.payload->'meal','scene',f.payload->'scene',
+          'marked',f.payload->'marked')
+      end)), '[]'::jsonb))
+  from (
+    (select * from public.fitness_rows r where p_enabled and p_scene is not null and r.user_id = p_owner
+      and r.kind = 'food' and r.payload->>'meal' = p_meal and r.payload->>'day' between (p_day - 28)::text and p_day::text
+      order by r.change_id desc limit 1200)
+    union all
+    (select * from public.fitness_rows r where p_enabled and p_scene is not null and r.user_id = p_owner
+      and r.kind = 'workout' and r.payload->>'day' = p_day::text and r.payload->>'kind' in ('strength','basketball')
+      limit 1)
+    union all
+    (select * from public.fitness_rows r where p_enabled and p_scene is not null and r.user_id = p_owner
+      and r.kind = 'flexible_meal' and r.payload->>'scene' = p_scene and r.payload->>'day' <= p_day::text
+      order by r.change_id desc limit 1)
+  ) f
+$$;
+revoke all on function cut_log_private.agent_meal_context(uuid,date,text,text,boolean) from public, anon, authenticated;
+
 create or replace function public.fitness_agent_request(
   p_token text, p_action text, p_document jsonb, p_key text default null
 ) returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -261,6 +336,15 @@ declare
   page_limit integer;
   after_id text;
   source_type text;
+  meal_intent text := p_document->>'meal_intent';
+  meal_scene text := p_document->>'meal_scene';
+  flexible_enabled boolean;
+  preview_fingerprint text;
+  tag_row public.fitness_rows%rowtype;
+  tag_payload jsonb;
+  tag_id text;
+  tag_anchors jsonb;
+  selected_marker boolean;
 begin
   if p_token is null or p_token !~ '^cut_[A-Za-z0-9_-]{43}$' then
     return jsonb_build_object('status',401,'error','invalid_token');
@@ -328,12 +412,20 @@ begin
 
   if p_action in ('preview','create') then
     source_type := coalesce(p_document->>'input_type','text');
-    if food_meal is null or source_type not in ('text','photo') or jsonb_typeof(p_document->'items') is distinct from 'array' then
+    if food_meal is null or source_type not in ('text','voice','photo') or jsonb_typeof(p_document->'items') is distinct from 'array' then
       return jsonb_build_object('status',400,'error','invalid_meal_or_items');
     end if;
     if jsonb_array_length(p_document->'items') not between 1 and 24 then
       return jsonb_build_object('status',400,'error','invalid_item_count');
     end if;
+    if (p_document ? 'meal_intent' and not coalesce(meal_intent in ('flexible','regular','uncertain'), false))
+      or (p_document ? 'meal_scene' and not coalesce(meal_scene in ('occasion','social_meal','planned_treat','post_strength','post_basketball'), false))
+      or (p_document ? 'flexible_mark' and jsonb_typeof(p_document->'flexible_mark') is distinct from 'boolean')
+      or (meal_intent = 'regular' and p_document->'flexible_mark' = 'true'::jsonb)
+    then return jsonb_build_object('status',400,'error','invalid_meal_intent'); end if;
+    select coalesce((select r.payload->'smartFlexibleMeals' from public.fitness_rows r
+      where r.user_id = owner_id and r.kind = 'profile' and r.id = 'personal') <> 'false'::jsonb, true)
+      into flexible_enabled;
     for item in select value from jsonb_array_elements(p_document->'items') loop
       payload := cut_log_private.agent_food(item, food_day, food_meal, pace + jsonb_array_length(built));
       if payload is null or (source_type = 'photo' and payload->'spec'->>'source' <> 'estimate') then
@@ -353,6 +445,12 @@ begin
     ((p_document - 'confirmed' - 'preview' - 'allow_duplicate') ||
       case when p_action in ('preview','create','create_workout') then jsonb_build_object('date', food_day) else '{}'::jsonb end)::text,
     'UTF8')), 'hex');
+  -- The confirmation choice may change on an unchanged photo preview.
+  if p_action in ('preview','create') then
+    preview_fingerprint := encode(sha256(convert_to('create' ||
+      ((p_document - 'confirmed' - 'preview' - 'allow_duplicate' - 'flexible_mark')
+        || jsonb_build_object('date', food_day))::text, 'UTF8')), 'hex');
+  end if;
   select * into existing from cut_log_private.agent_requests as r where r.user_id = owner_id and r.idem_key = p_key;
   if existing.idem_key is not null then
     if existing.fingerprint <> fingerprint then return jsonb_build_object('status',409,'error','idempotency_key_reused'); end if;
@@ -362,10 +460,11 @@ begin
   if p_action = 'preview' then
     delete from cut_log_private.agent_previews where token_hash = digest and expires_at <= now();
     insert into cut_log_private.agent_previews(user_id, token_hash, idem_key, fingerprint, expires_at)
-      values(owner_id,digest,p_key,fingerprint,now() + interval '20 minutes')
+      values(owner_id,digest,p_key,preview_fingerprint,now() + interval '20 minutes')
     on conflict (token_hash,idem_key) do update set fingerprint = excluded.fingerprint, expires_at = excluded.expires_at;
     return jsonb_build_object('status',200,'preview',true,'rows',(select jsonb_agg(jsonb_build_object('payload', b))
-      from jsonb_array_elements(built) as x(b)));
+      from jsonb_array_elements(built) as x(b)),
+      'meal_context', cut_log_private.agent_meal_context(owner_id,food_day::date,food_meal,meal_scene,flexible_enabled));
   end if;
 
   if p_action = 'create_workout' then
@@ -376,18 +475,20 @@ begin
       'revision',current_row.revision) || jsonb_strip_nulls(jsonb_build_object(
       'minutes',payload->'minutes','intensity',payload->'intensity','speed_kph',payload->'speedKph',
       'grade_percent',payload->'gradePercent','distance_km',payload->'distanceKm','device_calories',payload->'deviceCalories',
-      'active_calories_override',payload->'activeCaloriesOverride','activity_name',payload->'activityName'));
+      'active_calories_override',payload->'activeCaloriesOverride','activity_name',payload->'activityName'))
+      || case when payload->>'kind' = 'strength' then jsonb_build_object('strength_role',coalesce(payload->>'strengthRole','auto'),
+        'strength_details',coalesce(payload->'strengthDetails','[]'::jsonb)) else '{}'::jsonb end;
   elsif p_action = 'create' then
     if source_type = 'photo' and (
       (p_document->'confirmed') is distinct from 'true'::jsonb or not exists (
         select 1 from cut_log_private.agent_previews where token_hash = digest and idem_key = p_key
-          and request_state.fingerprint = agent_previews.fingerprint and expires_at > now()
+          and request_state.preview_fingerprint = agent_previews.fingerprint and expires_at > now()
       )) then return jsonb_build_object('status',409,'error','photo_confirmation_required'); end if;
 
     -- A second key cannot silently record an identical meal a few seconds later.
     select encode(sha256(convert_to(food_day || food_meal || jsonb_agg(signature order by signature::text)::text,'UTF8')), 'hex')
     into meal_fingerprint
-    from (select jsonb_build_array(lower(b->>'name'),b->'amount',b->'unit',b->'grams',b->'spec'->'base') as signature
+    from (select jsonb_build_array(lower(b->>'name'),b->'amount',b->'unit',b->'grams',b->'spec'->'base') || case when b ? 'weightBasis' then jsonb_build_array(b->'weightBasis') else '[]'::jsonb end as signature
       from jsonb_array_elements(built) as x(b)) as normalized;
     if (p_document->'allow_duplicate') is distinct from 'true'::jsonb and exists (
       select 1 from cut_log_private.agent_requests as r where r.user_id = owner_id
@@ -401,6 +502,33 @@ begin
       items := items || jsonb_build_array(to_jsonb(current_row));
     end loop;
     result := jsonb_build_object('status',201,'rows',items);
+    selected_marker := case
+      when p_document ? 'flexible_mark' then (p_document->>'flexible_mark')::boolean
+      when flexible_enabled and meal_intent = 'flexible' then true
+      when flexible_enabled and meal_intent = 'regular' and meal_scene is not null then false
+    end;
+    if selected_marker is not null and (selected_marker or meal_scene is not null) then
+      tag_id := food_day || '-' || food_meal;
+      select * into tag_row from public.fitness_rows r where r.user_id = owner_id and r.kind = 'flexible_meal' and r.id = tag_id;
+      if selected_marker or tag_row.payload is null or tag_row.payload->'marked' = 'false'::jsonb then
+        select jsonb_agg(r.id order by r.id) into tag_anchors from public.fitness_rows r
+          where r.user_id = owner_id and r.kind = 'food' and r.payload->>'day' = food_day and r.payload->>'meal' = food_meal;
+        tag_payload := jsonb_build_object('day',food_day,'meal',food_meal,'foodIds',tag_anchors,
+          'note',coalesce(tag_row.payload->>'note',''))
+          || jsonb_strip_nulls(jsonb_build_object('scene',coalesce(meal_scene,tag_row.payload->>'scene')))
+          || case when selected_marker then '{}'::jsonb else jsonb_build_object('marked',false) end;
+        if tag_row.payload is distinct from tag_payload then
+          insert into public.fitness_rows(user_id,kind,id,payload,revision,change_id,last_mutation)
+          values(owner_id,'flexible_meal',tag_id,tag_payload,coalesce(tag_row.revision,0)+1,
+            nextval('public.fitness_change_seq'::regclass),p_key)
+          on conflict (user_id,kind,id) do update set payload=excluded.payload, revision=excluded.revision,
+            change_id=excluded.change_id, last_mutation=excluded.last_mutation
+          returning * into tag_row;
+        end if;
+        if selected_marker then result := result || jsonb_build_object('flexible_meal',
+          jsonb_build_object('marked',true,'id',tag_id,'revision',tag_row.revision)); end if;
+      end if;
+    end if;
     delete from cut_log_private.agent_previews where token_hash = digest and idem_key = p_key;
   else
     select * into current_row from public.fitness_rows

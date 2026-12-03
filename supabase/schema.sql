@@ -209,6 +209,13 @@ begin
     end loop;
   end if;
   if p_kind = 'profile' and p_payload is not null then
+    foreach measurement in array array['smartFlexibleMeals','smartFoodCompletion'] loop
+      if p_payload ? measurement and jsonb_typeof(p_payload->measurement) is distinct from 'boolean' then
+        raise exception 'invalid food setting' using errcode = '22023';
+      elsif not (p_payload ? measurement) and found_row.payload ? measurement then
+        p_payload := jsonb_set(p_payload, array[measurement], found_row.payload->measurement);
+      end if;
+    end loop;
     if not (p_payload ? 'flexibleMealsPerWeek') and found_row.payload ? 'flexibleMealsPerWeek' then
       p_payload := jsonb_set(p_payload, '{flexibleMealsPerWeek}', found_row.payload->'flexibleMealsPerWeek');
     end if;
@@ -225,6 +232,8 @@ begin
       if p_id is distinct from ((p_payload->>'day') || '-' || (p_payload->>'meal'))
         or jsonb_typeof(p_payload->'note') is distinct from 'string' or char_length(p_payload->>'note') > 500
         or jsonb_typeof(p_payload->'foodIds') is distinct from 'array'
+        or (p_payload ? 'scene' and not coalesce(p_payload->>'scene' in ('occasion','social_meal','planned_treat','post_strength','post_basketball'), false))
+        or (p_payload ? 'marked' and (p_payload->'marked' is distinct from 'false'::jsonb or not (p_payload ? 'scene')))
       then raise exception 'invalid meal tag' using errcode = '22023'; end if;
       if jsonb_array_length(p_payload->'foodIds') < 1 or exists (
         select 1 from jsonb_array_elements(p_payload->'foodIds') f(value)
@@ -234,6 +243,9 @@ begin
   end if;
 
   if p_kind = 'food_day' and p_payload is not null then
+    if p_payload ? 'complete' and jsonb_typeof(p_payload->'complete') is distinct from 'boolean' then
+      raise exception 'invalid completeness selection' using errcode = '22023';
+    end if;
     if p_id::date > (now() at time zone 'America/Los_Angeles')::date then
       raise exception 'invalid food day' using errcode = '22023';
     end if;
