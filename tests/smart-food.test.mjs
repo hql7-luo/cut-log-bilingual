@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { calibrateTdee } from "../src/lib/calibration.ts";
+import { calendarStats } from "../src/lib/calendar.ts";
+import { shiftDay } from "../src/lib/dates.ts";
+import { flexibleMealChange, flexibleMeals } from "../src/lib/flexible-meals.ts";
+import { classifyMeal, mealIntent, foodTextWithoutIntent } from "../src/lib/meal-intent.ts";
+import { DEFAULT_PROFILE } from "../src/lib/model.ts";
+import { nutrition, withNutritionTotals } from "../src/lib/nutrition.ts";
+
+const today = "2026-12-03";
+const yesterday = shiftDay(today, -1);
+const profile = { ...DEFAULT_PROFILE, age: 27, deficitUpper: 920 };
+const row = (kind, id, payload, cursor = 1) => ({ kind, id, payload, revision: 1, cursor });
+const meal = (day, slot, kcal, id = day + "-" + slot) => row("food", id, {
+  ...withNutritionTotals({ name: "Test food", spec: null, amount: 1, unit: "serving", grams: null, note: "", lookup: "" },
+    nutrition(kcal, 45, 50, 15)),
+  day, meal: slot, time: 0,
+});
+const comfort = Array.from({ length: 7 }, (_, i) => {
+  const day = shiftDay(yesterday, -i - 1);
+  return [meal(day, "lunch", 900), meal(day, "dinner", 950), row("food_day", day, { day })];
+}).flat();
+const stats = (rows, day = yesterday, settings = profile) => calendarStats(rows, settings, day, day, today).days[0];
+
+test("literal intent outranks food type, while ambiguous recovery meals stay regular", () => {
+  const items = [meal(today, "dinner", 1550).payload];
+  assert.equal(classifyMeal(comfort, items, today, "dinner", mealIntent("今天庆祝一下，这顿算放纵餐"), true), "explicit");
+  assert.equal(classifyMeal(comfort, items, today, "dinner", mealIntent("不是放纵餐，正常补给"), true), "none");
+  assert.equal(classifyMeal(comfort, items, today, "dinner", mealIntent("这算不算放纵餐"), true), "choice");
+  assert.equal(classifyMeal(comfort, items, today, "dinner", mealIntent("两份披萨"), true), "none");
+  assert.equal(classifyMeal(comfort, items, today, "dinner", mealIntent("打球后两份披萨"), true), "none");
+  assert.equal(classifyMeal(comfort, items, today, "dinner", mealIntent("这是放纵餐"), false), "none");
+  assert.equal(classifyMeal([...comfort, row("workout", "ball", { day: today, kind: "basketball" })],
+    items, today, "dinner", mealIntent("和朋友吃晚餐"), true), "none");
+  assert.equal(foodTextWithoutIntent("这顿记为放纵餐：牛肉拉面一碗"), "牛肉拉面一碗");
+});
+
+test("a canceled scene suppresses later suggestions while explicit wishes stay available", () => {
+  const sig = mealIntent("和朋友吃晚餐");
+  const items = [meal(today, "dinner", 1500).payload];
+  const logged = [...comfort, meal(yesterday, "dinner", 1400)];
+  assert.equal(classifyMeal(logged, items, today, "dinner", sig, true), "choice");
+  const [tag] = flexibleMealChange(logged, yesterday, "dinner", true, "", sig.scene);
+  const [correction] = flexibleMealChange([...logged, row(tag.kind, tag.id, tag.payload)], yesterday, "dinner", false);
+  const rows = [...logged, row(correction.kind, correction.id, correction.payload, 5)];
+  assert.equal(flexibleMeals(rows, today).length, 0);
+  assert.equal(classifyMeal(rows, items, today, "dinner", sig, true), "none");
+  assert.equal(classifyMeal(rows, items, today, "dinner", { ...sig, intent: "flexible" }, true), "explicit");
+});
+
+test("late entries and deletions reclassify a previous two-meal day without changing today's status", () => {
+  const lunch = meal(yesterday, "lunch", 850);
+  const dinner = meal(yesterday, "dinner", 1040);
+  assert.equal(stats(comfort).foodCompletion, "unrecorded");
+  assert.equal(stats([...comfort, lunch]).foodAssessment.reason, "missing-meal");
+  assert.equal(stats([...comfort, lunch, dinner]).foodCompletion, "smart");
+  assert.equal(stats([...comfort, lunch, { ...dinner, payload: { ...dinner.payload, day: today } }]).foodCompletion, "review");
+  assert.equal(stats([...comfort, meal(today, "lunch", 1900)], today).foodCompletion, "review");
+  assert.equal(stats([...comfort, lunch, dinner], yesterday, { ...profile, smartFoodCompletion: false }).foodCompletion, "review");
+  assert.equal(stats([...comfort, lunch, dinner, row("food_day", yesterday, { day: yesterday, complete: false })]).foodCompletion, "review");
+  assert.equal(stats([...comfort, lunch, dinner, row("food_day", yesterday, { day: yesterday, complete: true })]).foodCompletion, "manual");
+  const missingMacro = { ...dinner, payload: { ...dinner.payload, spec: null } };
+  assert.equal(stats([...comfort, lunch, missingMacro]).foodAssessment.reason, "missing-nutrition");
+});
+
+test("surplus and a flexible tag leave completeness intact and large deficits stay pending", () => {
+  const extra = meal(yesterday, "dinner", 3200);
+  const [tag] = flexibleMealChange([extra], yesterday, "dinner", true, "", "occasion");
+  assert.equal(stats([...comfort, extra, row(tag.kind, tag.id, tag.payload)]).foodCompletion, "smart");
+  assert.equal(stats([meal(yesterday, "lunch", 500)]).foodAssessment.reason, "large-deficit");
+  assert.equal(stats([meal(yesterday, "lunch", 1000), row("workout", "unknown", { day: yesterday, kind: "cycling", minutes: null })]).foodCompletion, "review");
+  const before = calibrateTdee([...comfort, extra], profile, today, 14);
+  assert.equal(before.completeFoodDays, 7);
+  assert.equal(before.smartFoodDays, 1);
+  assert.equal(before.reason, "food-coverage");
+});
