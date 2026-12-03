@@ -164,6 +164,9 @@ export function DailyBalanceStatus({ day, onFoodComplete, showBurnStatus = true,
   const controls = <>
     <p className="fine">{copy.optional}</p>
     <Button variant="quiet" onClick={() => onFoodComplete?.(!day.foodMarked)}>{day.foodMarked ? copy.reopen : copy.mark}</Button>
+    {day.foodCompletion === "smart" && <Button variant="quiet" onClick={() => onFoodComplete?.(false)}>
+      {language === "en" ? "Reopen smart confirmation" : "取消智能确认"}
+    </Button>}
   </>;
   return <>
     <p className="fine">{status}{needsDuration && ` · ${energyCopy[language].trainingPartial}`}</p>

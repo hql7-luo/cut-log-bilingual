@@ -1,6 +1,7 @@
 import { isDay, todayLA } from "./dates.ts";
-import { MEALS, MUSCLES, WORKOUT_KINDS, WORKOUT_MEASUREMENT_LIMITS, type Exercise, type FoodLog, type Meal,
-  type Muscle, type Nutrition, type WorkoutMeasurements } from "./model.ts";
+import { FLEXIBLE_MEAL_SCENES, FOOD_WEIGHT_BASES, LOAD_MODES, isRir, MEALS, MUSCLES, WORKOUT_KINDS, WORKOUT_MEASUREMENT_LIMITS, type Exercise, type FoodLog, type Meal,
+  type FlexibleMealScene, type FoodWeightBasis, type Muscle, type Nutrition, type StrengthSet, type WorkoutMeasurements } from "./model.ts";
+import type { MealIntent } from "./meal-intent.ts";
 import { foodTotals, round } from "./nutrition.ts";
 
 export const AGENT_TOKEN = /^cut_[A-Za-z0-9_-]{43}$/;
@@ -11,6 +12,7 @@ export const MAX_AGENT_BODY = 36_000;
 type ExternalNutrition = { kcal: number; protein_g: number; carbs_g: number; fat_g: number };
 export type AgentFood = ExternalNutrition & {
   name: string; amount: number; unit: string; grams: number | null; source: "estimate" | "label" | "manual"; note: string;
+  weight_basis?: FoodWeightBasis; estimated_portion?: boolean;
   range?: { low: ExternalNutrition; high: ExternalNutrition };
 };
 
@@ -55,6 +57,15 @@ export function normalizeAgentFood(value: unknown): AgentFood {
   if (source !== "estimate" && source !== "label" && source !== "manual") throw new AgentInputError("invalid_source", "Use estimate, label or manual.");
   const result: AgentFood = { name, amount, unit, grams, ...externalValues(body), source,
     note: body.note == null ? "" : text(body.note, "note", 350, true) };
+  if (body.weight_basis != null) {
+    const basis = FOOD_WEIGHT_BASES.find((choice) => choice === body.weight_basis);
+    if (!basis) throw new AgentInputError("invalid_weight_basis", "Use raw, cooked, dry or as_served.");
+    result.weight_basis = basis;
+  }
+  if (body.estimated_portion != null) {
+    if (typeof body.estimated_portion !== "boolean") throw new AgentInputError("invalid_field", "Use a boolean for estimated_portion.");
+    result.estimated_portion = body.estimated_portion;
+  }
   if (body.range != null) {
     if (source !== "estimate") throw new AgentInputError("invalid_range", "A nutrition range requires source estimate.");
     const range = object(body.range);
@@ -86,13 +97,24 @@ export function normalizeAgentBatch(value: unknown, today = todayLA()) {
     throw new AgentInputError("invalid_items", "Submit 1–24 food items.");
   }
   const kind = body.input_type ?? "text";
-  if (kind !== "photo" && kind !== "text") throw new AgentInputError("invalid_input_type", "Use text or photo.");
+  if (kind !== "photo" && kind !== "text" && kind !== "voice") throw new AgentInputError("invalid_input_type", "Use text, voice or photo.");
   const items = body.items.map(normalizeAgentFood);
+  const intent = body.meal_intent;
+  const scene = body.meal_scene;
+  const mark = body.flexible_mark;
+  if ((intent !== undefined && intent !== "flexible" && intent !== "regular" && intent !== "uncertain") ||
+    (scene !== undefined && !FLEXIBLE_MEAL_SCENES.some((value) => value === scene)) ||
+    (mark !== undefined && typeof mark !== "boolean") || (mark === true && intent === "regular")) {
+    throw new AgentInputError("invalid_meal_intent", "Use supported meal intent and scene fields.");
+  }
   if (kind === "photo" && items.some((item) => item.source !== "estimate")) {
     throw new AgentInputError("photo_requires_estimates", "Use source estimate for photo results.");
   }
   return {
     date: agentDate(body.date ?? today, today), meal: agentMeal(body.meal), items, input_type: kind,
+    ...(intent === undefined ? {} : { meal_intent: intent as MealIntent }),
+    ...(scene === undefined ? {} : { meal_scene: scene as FlexibleMealScene }),
+    ...(mark === undefined ? {} : { flexible_mark: mark }),
     preview: body.preview === true, confirmed: body.confirmed === true, allow_duplicate: body.allow_duplicate === true,
   };
 }
@@ -185,6 +207,51 @@ export function normalizeWorkoutMeasurements(body: Record<string, unknown>) {
   return result;
 }
 
+export function normalizeStrengthRole(value: unknown) {
+  if (value === "auto" || value === "main" || value === "accessory") return value;
+  throw new AgentInputError("invalid_strength_role", "Use auto, main or accessory.");
+}
+
+export function normalizeAgentSet(value: unknown): StrengthSet {
+  const set = object(value);
+  if (Object.keys(set).some((key) => !["weight", "unit", "reps", "rir", "warmup", "note"].includes(key))) {
+    throw new AgentInputError("invalid_set", "Use weight, unit, reps, RIR, warm-up or note.");
+  }
+  const unit = set.unit ?? null;
+  if (unit !== null && unit !== "lb" && unit !== "kg") throw new AgentInputError("invalid_unit", "Use lb, kg or null.");
+  const { rir, warmup } = set;
+  if (rir != null && !isRir(rir)) throw new AgentInputError("invalid_rir", "Use 0–4, where 4 means 4+.");
+  if (warmup != null && typeof warmup !== "boolean") throw new AgentInputError("invalid_set", "Use a boolean for warmup.");
+  return { weight: set.weight == null ? null : valueIn(set.weight, 0, 2500, "weight"), unit,
+    reps: set.reps == null ? null : workoutInteger(set.reps, 300, "reps"),
+    ...(isRir(rir) ? { rir } : {}), ...(typeof warmup === "boolean" ? { warmup } : {}),
+    ...(set.note == null ? {} : { note: text(set.note, "note", 120, true) }) };
+}
+
+export function normalizeAgentMove(value: unknown) {
+  const move = object(value);
+  const mode = LOAD_MODES.find((choice) => choice === (move.mode ?? "unknown"));
+  const exerciseId = move.exerciseId;
+  if (!mode || (exerciseId != null && (typeof exerciseId !== "string" || !FOOD_ID.test(exerciseId)))
+    || (move.dumbbells != null && move.dumbbells !== 1 && move.dumbbells !== 2)
+    || Object.keys(move).some((key) => !["exerciseId", "name", "muscle", "mode", "variant", "dumbbells", "bar", "sets"].includes(key))) {
+    throw new AgentInputError("invalid_exercise", "Check the exercise and equipment setup.");
+  }
+  const bar = move.bar == null ? undefined : object(move.bar);
+  if (bar && (mode !== "plates" || (bar.unit !== "lb" && bar.unit !== "kg"))) {
+    throw new AgentInputError("invalid_bar", "The optional bar weight needs lb or kg for plates-only loads.");
+  }
+  const sets = workoutArray(move.sets, 60, "sets").map(normalizeAgentSet);
+  if (mode === "bodyweight" && sets.some(({ weight }) => weight !== null)) {
+    throw new AgentInputError("invalid_set", "Use a loaded mode when external weight is recorded.");
+  }
+  return { ...(exerciseId ? { exerciseId } : {}), name: text(move.name, "name", 70), muscle: workoutMuscle(move.muscle),
+    mode, variant: move.variant == null ? "" : text(move.variant, "variant", 70, true), sets,
+    ...(move.dumbbells != null ? { dumbbells: move.dumbbells } : {}),
+    ...(bar ? { bar: { weight: valueIn(bar.weight, 0, 2500, "bar.weight"), unit: bar.unit } } : {}) };
+}
+
+// A workout can record a movement before the user supplies any sets.
 export function normalizeAgentWorkout(value: unknown, today = todayLA()) {
   const body = object(value);
   const kind = agentWorkoutKind(body.kind);
@@ -196,11 +263,17 @@ export function normalizeAgentWorkout(value: unknown, today = todayLA()) {
       weight: valueIn(move.weight, 0, 2500, "weight"), unit: move.unit,
       sets: workoutInteger(move.sets, 100, "sets"), reps: workoutInteger(move.reps, 300, "reps") };
   });
-  const hasStrengthDetails = muscles.length > 0 || exercises.length > 0;
-  if ((kind === "strength") !== hasStrengthDetails) {
+  const details = workoutArray(body.strength_details, 25, "strength_details").map(normalizeAgentMove);
+  if ((details.length && exercises.length) || details.reduce((count, move) => count + move.sets.length, 0) > 180) {
+    throw new AgentInputError("invalid_workout_details", "Use detailed or grouped exercises and no more than 180 detailed sets.");
+  }
+  const role = body.strength_role == null ? undefined : normalizeStrengthRole(body.strength_role);
+  const hasStrengthDetails = muscles.length > 0 || exercises.length > 0 || details.length > 0;
+  if ((kind === "strength") !== hasStrengthDetails || (kind !== "strength" && role)) {
     throw new AgentInputError("invalid_workout_details", "Strength requires at least one muscle group or exercise. Use those fields only for strength.");
   }
   return { date: agentDate(body.date ?? today, today), kind, muscles, exercises,
+    ...(details.length ? { strength_details: details } : {}), ...(role ? { strength_role: role } : {}),
     minutes: body.minutes == null ? null : workoutInteger(body.minutes, 600, "minutes"),
     note: body.note == null ? "" : text(body.note, "note", 500, true), ...normalizeWorkoutMeasurements(body) };
 }
@@ -224,7 +297,7 @@ export function apiFoodRow({ id, revision, payload }: { id?: string; revision?: 
     amount: payload.amount, unit: payload.unit, grams: payload.grams,
     ...(macros ? convert(macros.total) : {}),
     source: payload.spec?.source, ...(payload.spec?.fdcId ? { fdc_id: payload.spec.fdcId } : {}),
-    estimated_portion: payload.estimatedPortion,
+    estimated_portion: payload.estimatedPortion, ...(payload.weightBasis ? { weight_basis: payload.weightBasis } : {}),
     ...(macros?.bounds ? { range: { low: convert(macros.bounds.low), high: convert(macros.bounds.high) } } : {}),
     note: payload.note,
   };

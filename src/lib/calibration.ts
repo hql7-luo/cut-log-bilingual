@@ -47,7 +47,9 @@ export function calibrateTdee(rows: Row[], profile: Profile, today: string, days
   const start = shiftDay(today, -days);
   const selected = rows.filter((row) => Boolean(row.sample) === sample);
   const calendar = calendarStats(selected, profile, start, end, today, undefined, steps);
-  const complete = calendar.days.filter(({ foodComplete }) => foodComplete);
+  // Preserve the calibration evidence standard. Smart days are available for review only.
+  const complete = calendar.days.filter(({ foodCompletion }) => foodCompletion === "manual");
+  const smartFoodDays = calendar.days.filter(({ foodCompletion }) => foodCompletion === "smart").length;
   const weights = datedWeighIns(selected).filter(({ day }) => day >= start && day <= end);
   const requiredFoodDays = Math.ceil(days * 0.8);
   const requiredWeightDays = days === 14 ? 6 : 10;
@@ -55,10 +57,10 @@ export function calibrateTdee(rows: Row[], profile: Profile, today: string, days
   const slope = measuredWeightSlope(weights, start, days);
   const foodRepresentative = [0, 1].every((half) => {
     const slice = calendar.days.slice(half * days / 2, (half + 1) * days / 2);
-    return slice.filter(({ foodComplete }) => foodComplete).length >= Math.ceil(slice.length * .7);
+    return slice.filter(({ foodCompletion }) => foodCompletion === "manual").length >= Math.ceil(slice.length * .7);
   });
   const weekend = calendar.days.filter(({ day }) => [0, 6].includes(new Date(day + "T00:00:00Z").getUTCDay()));
-  const hasWeekendCoverage = weekend.filter(({ foodComplete }) => foodComplete).length >= Math.ceil(weekend.length * .65);
+  const hasWeekendCoverage = weekend.filter(({ foodCompletion }) => foodCompletion === "manual").length >= Math.ceil(weekend.length * .65);
   const anomaly = slope === null ? null : weightVariation(weights, slope);
   const weightChangeKgPerWeek = slope === null ? null : slope * 7;
   const missingTrainingDays = calendar.days.filter(({ energy }) => (energy?.unestimatedWorkouts ?? 0) > 0).length;
@@ -73,7 +75,7 @@ export function calibrateTdee(rows: Row[], profile: Profile, today: string, days
   const walkingAdjustment = completeStepDays === days && unseparatedStepDays === 0 ? Math.round(average(
     calendar.days.map(({ energy }) => energy!.walkingEstimate.kcal!))) : undefined;
 
-  const result = { days, start, end, completeFoodDays: complete.length, requiredFoodDays, averageIntake,
+  const result = { days, start, end, completeFoodDays: complete.length, smartFoodDays, requiredFoodDays, averageIntake,
     weightDays: weights.length, requiredWeightDays, weightChangeKgPerWeek, averageTraining, missingTrainingDays, completeStepDays, unseparatedStepDays, walkingAdjustment,
     foodRepresentative: foodRepresentative && hasWeekendCoverage, anomaly,
     estimatedTdee: null as number | null, suggestion: null as { tdee: number; baseline: number; walkingAdjustment?: number } | null,

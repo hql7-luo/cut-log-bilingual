@@ -5,7 +5,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { calendarStats, type CalendarDayStats } from "../lib/calendar";
 import { reviewTdeeCalibrations, type CalibrationResult } from "../lib/calibration";
 import { compactDay, dateTitle, isDay, shiftDay, todayLA } from "../lib/dates";
-import { flexibleMealChange, flexibleMeals } from "../lib/flexible-meals";
+import { recordMealPreference } from "../lib/meal-intent";
+import { flexibleMealChange, flexibleMealId, flexibleMeals } from "../lib/flexible-meals";
 import { FlexibleMealEditor, FlexibleMeals } from "./flexible-meals";
 import { downloadCsv } from "../lib/export";
 import { DEFAULT_PROFILE, makeId, recordsOf, type Change,
@@ -17,6 +18,7 @@ import { readLocalDraft } from "../lib/local-draft";
 import { validStepCount, type StepDay } from "../lib/steps";
 import { pullSleepExport, pullSteps, updateStepOverride } from "../lib/supabase";
 import { useCloudAuth, useTracker, useTrackerClock } from "../lib/use-tracker";
+import { intakeStatus } from "./energy-balance";
 import { Dashboard, FoodList } from "./dashboard";
 import { CalendarPage, MonthDatePicker } from "./calendar";
 import { StepsPanel } from "./steps";
@@ -96,14 +98,15 @@ function FoodHistory({ today, day, stats, onFoodComplete, rows, presets, open, e
         <div className="history-totals"><strong>{whole.format(total.kcal)} kcal</strong>
           <span>{t("蛋白质")} {whole.format(total.protein)} {t("g · 碳水")} {whole.format(total.carbs)} {t("g · 脂肪")} {whole.format(total.fat)} g</span></div>
         <div className="inline-actions wrap food-day-review">
-          <span className="fine">{stats.foodComplete
-            ? language === "en" ? "Day marked complete" : "全天饮食已记全"
-            : language === "en" ? "Logged intake so far" : "仅统计已记录摄入"}</span>
+          <span className="fine">{intakeStatus(stats, language)}</span>
           {(stats.foodMarked || (stats.kcal !== null && stats.uncomputedFood === 0)) &&
             <button type="button" className="text-link" onClick={() => onFoodComplete(!stats.foodMarked)}>
               {stats.foodMarked ? language === "en" ? "Reopen day" : "取消记全"
                 : language === "en" ? "Mark day complete" : "确认全天记全"}
             </button>}
+          {stats.foodCompletion === "smart" && <button type="button" className="text-link" onClick={() => onFoodComplete(false)}>
+            {language === "en" ? "Reopen smart confirmation" : "取消智能确认"}
+          </button>}
         </div>
         <FoodList rows={entries} onEdit={edit} onDelete={remove} onCopy={day === today ? undefined : copy} mealAccessory={(meal) => {
           const tag = tags.find((entry) => entry.meal === meal);
@@ -341,7 +344,7 @@ function Tracker() {
     const dayFoods = foods.filter(({ payload }) => payload.day === day);
     const target = stats.nutritionTarget && Object.values(stats.nutritionTarget).every((value) => value <= 8000)
       ? stats.nutritionTarget : null;
-    const payload = complete ? { day, target } : null;
+    const payload = complete ? { day, target, complete: true } : { day, target: previous?.payload.target ?? null, complete: false };
     try {
       await store.save([{ kind: "food_day", id: day, payload,
         sample: !session && dayFoods.length > 0 && dayFoods.every(({ sample }) => sample) }]);
@@ -560,7 +563,7 @@ function Tracker() {
           return flexibleMealChange(rows, dialog.day, dialog.meal, marked, note);
         });
       }}/>}
-    {dialog?.kind === "food" && <FoodModal today={today} date={dialog.day} keepDay={dialog.keepDay} allowReplace={dialog.shortcut} initialMeal={dialog.meal} initial={dialog.items}
+    {dialog?.kind === "food" && <FoodModal mealRows={analyticsRows(store.rows)} smartFlexible={profile.smartFlexibleMeals !== false} today={today} date={dialog.day} keepDay={dialog.keepDay} allowReplace={dialog.shortcut} initialMeal={dialog.meal} initial={dialog.items}
       entryId={dialog.row?.id} favorites={presets} history={foods.slice(0, 90)} providers={providers} getToken={auth.token} close={close}
       setFavorite={async (food) => {
         if (!food.spec) return;
@@ -569,16 +572,25 @@ function Tracker() {
           payload: { spec: { ...food.spec, name: food.name }, amount: food.amount, unit: food.unit, grams: food.grams } }]);
         notify("已保存常吃食物。");
       }}
-      save={async (entries, day, meal) => {
+      save={async (entries, day, meal, mark, scene) => {
         if (!isDay(day) || day > today || !entries.length || entries.some((entry) => !foodTotals(entry))) throw new Error("请检查日期和营养信息。");
         const old = dialog.row;
         const changes = entries.map((entry, index): Change<"food"> => ({ kind: "food", id: old?.id ?? makeId(),
           payload: { ...entry, day, meal, time: old?.payload.time ?? Date.now() + index }, sample: old?.sample }));
-        await store.save(changes);
+        const undo: Change[] = old ? [old] : changes.map(({ kind, id }) => ({ kind, id, payload: null }));
+        await store.save((rows) => {
+          if (old || mark === undefined) return changes;
+          const combined = [...rows, ...changes.map((change) => ({ ...change, revision: 0, cursor: 0 }))];
+          const tags = mark ? flexibleMealChange(combined, day, meal, true, undefined, scene)
+            : scene ? recordMealPreference(combined, day, meal, scene) : [];
+          if (tags.length) {
+            const id = flexibleMealId(day, meal);
+            undo.push(recordsOf(rows, "flexible_meal").find((row) => row.id === id) ?? { kind: "flexible_meal", id, payload: null });
+          }
+          return [...changes, ...tags];
+        });
         close();
-        notify(old ? "已更新饮食记录。" : t`已记录 ${entries.length} 项食物。`, old
-          ? [old]
-          : changes.map(({ kind, id }) => ({ kind, id, payload: null })));
+        notify(old ? "已更新饮食记录。" : t`已记录 ${entries.length} 项食物。`, undo);
       }}/>}
     {dialog?.kind === "training" && <WorkoutModal key={workoutDraftKey} today={today} date={dialog.day} initial={dialog.row} plan={dialog.plan} presets={workoutPresets} close={close}
       draftKey={workoutDraftKey} history={workoutHistory} workouts={workouts} favorites={linkedFavorites} historyLinks={historyLinks}

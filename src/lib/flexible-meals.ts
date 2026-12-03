@@ -2,7 +2,7 @@ import { analyticsRows } from "./analytics.ts";
 import { calendarStats } from "./calendar.ts";
 import { dayIndex, shiftDay, weekStart } from "./dates.ts";
 import { deficitGoal } from "./energy.ts";
-import { recordsOf, type Change, type Meal, type Profile, type Row } from "./model.ts";
+import { recordsOf, type Change, type FlexibleMealScene, type Meal, type Profile, type Row } from "./model.ts";
 import { foodTotals } from "./nutrition.ts";
 import type { Night } from "./sleep.ts";
 import type { StepIndex } from "./steps.ts";
@@ -21,9 +21,9 @@ export function flexibleMeals(rows: Row[], through: string) {
     groups.set(id, group);
   }
   return recordsOf(rows, "flexible_meal").flatMap((tag) => {
-    const { day, meal, foodIds } = tag.payload;
+    const { day, meal, foodIds, marked } = tag.payload;
     const foods = groups.get(tag.id);
-    if (day > through || tag.id !== flexibleMealId(day, meal) || !foods?.some(({ id }) => foodIds.includes(id))) return [];
+    if (marked === false || day > through || tag.id !== flexibleMealId(day, meal) || !foods?.some(({ id }) => foodIds.includes(id))) return [];
     const totals = foods.map(({ payload }) => foodTotals(payload));
     const known = totals.filter((total) => total !== null);
     return [{
@@ -38,16 +38,22 @@ export function flexibleMeals(rows: Row[], through: string) {
 }
 
 // A tag can be saved only against an existing date and meal slot.
-export function flexibleMealChange(rows: Row[], day: string, meal: Meal, marked: boolean, note?: string): Change<"flexible_meal">[] {
+export function flexibleMealChange(rows: Row[], day: string, meal: Meal, marked: boolean, note?: string, scene?: FlexibleMealScene): Change<"flexible_meal">[] {
   const id = flexibleMealId(day, meal);
   const previous = recordsOf(rows, "flexible_meal").find((row) => row.id === id);
-  if (!marked) return previous ? [{ kind: "flexible_meal", id, payload: null, sample: previous.sample }] : [];
+  if (!marked) {
+    if (!previous || previous.payload.marked === false) return [];
+    return [{ kind: "flexible_meal", id, sample: previous.sample, payload: previous.payload.scene ?
+      { ...previous.payload, marked: false, note: "" } : null }];
+  }
   const foods = recordsOf(rows, "food").filter(({ payload }) => payload.day === day && payload.meal === meal);
   if (!foods.length) return [];
   const foodIds = foods.map((food) => food.id).sort();
-  const nextNote = note?.trim().slice(0, 500) ?? previous?.payload.note ?? "";
-  if (previous && previous.payload.note === nextNote && JSON.stringify(previous.payload.foodIds) === JSON.stringify(foodIds)) return [];
-  return [{ kind: "flexible_meal", id, payload: { day, meal, foodIds, note: nextNote }, sample: foods.every(({ sample }) => sample) }];
+  const active = previous?.payload.marked === false ? undefined : previous?.payload;
+  const nextNote = note?.trim().slice(0, 500) ?? active?.note ?? "";
+  const savedScene = scene ?? previous?.payload.scene;
+  if (active && active.note === nextNote && active.scene === savedScene && JSON.stringify(active.foodIds) === JSON.stringify(foodIds)) return [];
+  return [{ kind: "flexible_meal", id, payload: { day, meal, foodIds, note: nextNote, ...(savedScene ? { scene: savedScene } : {}) }, sample: foods.every(({ sample }) => sample) }];
 }
 
 export function flexibleMealOverview(rows: Row[], today: string) {
@@ -80,7 +86,7 @@ export function flexibleBalance(rows: Row[], profile: Profile, start: string, en
     const status = day.day > today ? "future" : day.day === today ? "live" :
       day.shortfall !== null ? "confirmed_log" : kcal === null ? "missing" : "estimate";
     return { day: day.day, status, kcal, intake: day.kcal, burn: day.expenditure,
-      flexible: tagDays.has(day.day), foodComplete: day.foodComplete, workoutGaps: day.energy?.unestimatedWorkouts ?? 0 } as const;
+      flexible: tagDays.has(day.day), foodComplete: day.foodComplete, foodCompletion: day.foodCompletion, workoutGaps: day.energy?.unestimatedWorkouts ?? 0 } as const;
   });
   const total = signed(stats.estimatedShortfall);
   const confirmed = signed(stats.shortfall);
@@ -93,7 +99,10 @@ export function flexibleBalance(rows: Row[], profile: Profile, start: string, en
   return { start, end, days, total, average: total === null ? null : total / stats.estimated,
     confirmed, targetDifference, target: target(days.length), comparableTarget: stats.comparable ? comparableTarget : null,
     recorded: stats.recorded, elapsed: stats.elapsed, past: stats.historicalElapsed, estimated: stats.estimated,
-    confirmedDays: stats.comparable, partial: stats.estimated - stats.comparable };
+    confirmedDays: stats.comparable,
+    manualDays: stats.days.filter(({ shortfall, foodCompletion }) => shortfall !== null && foodCompletion === "manual").length,
+    smartDays: stats.days.filter(({ shortfall, foodCompletion }) => shortfall !== null && foodCompletion === "smart").length,
+    partial: stats.estimated - stats.comparable };
 }
 
 export const flexibleAdviceCopy = {

@@ -41,7 +41,7 @@ test("separates complete, partial, missing, live and future days and compares li
   const rows = [food(day, "complete", 2600), row("food_day", day, { day, complete: true }),
     food(shiftDay(day, 1), "partial", 1500), food(shiftDay(day, 2), "unusable", null), food(today, "live", 850)];
   const { start, end } = balanceDates("week", today);
-  const balance = flexibleBalance(rows, profile, start, end, today);
+  const balance = flexibleBalance(rows, { ...profile, smartFoodCompletion: false }, start, end, today);
   assert.equal(start, "2026-11-30");
   assert.equal(end, "2026-12-06");
   assert.deepEqual(balance.days.map(({ status }) => status), ["confirmed_log", "estimate", "missing", "live", "future", "future", "future"]);

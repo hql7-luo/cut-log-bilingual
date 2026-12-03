@@ -67,7 +67,9 @@ export type FoodDraft = {
   lookup: string;
 };
 export type FoodLog = FoodDraft & { day: string; meal: Meal; time: number };
-export type FlexibleMeal = { day: string; meal: Meal; foodIds: string[]; note: string };
+export const FLEXIBLE_MEAL_SCENES = ["occasion", "social_meal", "planned_treat", "post_strength", "post_basketball"] as const;
+export type FlexibleMealScene = typeof FLEXIBLE_MEAL_SCENES[number];
+export type FlexibleMeal = { day: string; meal: Meal; foodIds: string[]; note: string; scene?: FlexibleMealScene; marked?: false };
 export const HEALTH_EVENT_KINDS = ["illness", "stress", "travel", "alcohol", "schedule", "other"] as const;
 export type HealthEvent = { category: typeof HEALTH_EVENT_KINDS[number]; start: string; end: string; title: string; note: string };
 export type MealCombination = { name: string; meal: Meal; items: FoodDraft[] };
@@ -173,6 +175,8 @@ export type Profile = {
   paceMax: number;
   sleepGoalMinutes?: number;
   flexibleMealsPerWeek?: number | null;
+  smartFlexibleMeals?: boolean;
+  smartFoodCompletion?: boolean;
   handledReview?: string;
   deficitLower?: number;
   deficitUpper?: number;

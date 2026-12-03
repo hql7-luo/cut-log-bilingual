@@ -1,4 +1,6 @@
-import { AGENT_TOKEN, IDEMPOTENCY_KEY, MAX_AGENT_BODY, AgentInputError, apiFoodRow } from "../lib/agent-contract.ts";
+import { classifyMeal } from "../lib/meal-intent.ts";
+import type { Row, FoodLog } from "../lib/model.ts";
+import { AGENT_TOKEN, IDEMPOTENCY_KEY, MAX_AGENT_BODY, AgentInputError, apiFoodRow, type normalizeAgentBatch } from "../lib/agent-contract.ts";
 import { CLOUD_ENABLED, SUPABASE_KEY, SUPABASE_URL } from "../lib/public-config.ts";
 import { json } from "./providers.ts";
 
@@ -39,9 +41,15 @@ export async function runAgent(token: string, action: AgentAction, document: unk
     const data = await response.json();
     const status = Number(data?.status);
     if (!Number.isInteger(status) || status < 200 || status > 599) throw new Error("invalid_db_response");
-    const { status: _status, rows, ...rest } = data;
+    const { status: _status, rows, meal_context: context, ...rest } = data;
     const items = Array.isArray(rows) ? rows.map(apiFoodRow) : undefined;
-    return { status, data: { ...rest, ...(items ? { items } : {}) } };
+    const batch = document as ReturnType<typeof normalizeAgentBatch>;
+    const recommendation = action === "preview" && status === 200 && context && Array.isArray(rows)
+      ? classifyMeal(context.rows as Row[], rows.map(({ payload }: { payload: FoodLog }) => payload), batch.date, batch.meal,
+        { intent: batch.meal_intent, scene: batch.meal_scene }, context.enabled) : undefined;
+    return { status, data: { ...rest, ...(items ? { items } : {}),
+      ...(recommendation ? { flexible_recommendation: recommendation } : {}) } };
+
   } catch { return { status: 503, data: { error: "agent_service_unavailable" } }; }
 }
 

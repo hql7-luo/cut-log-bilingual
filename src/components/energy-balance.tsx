@@ -49,7 +49,9 @@ export function intakeStatus(day: CalendarDayStats, language: Language) {
   const copy = energyCopy[language];
   if (day.uncomputedFood) return copy.uncomputed;
   if (day.kcal === null) return copy.empty;
-  return day.foodComplete ? copy.complete : copy.partial;
+  if (day.foodCompletion === "manual") return language === "en" ? "Manually confirmed" : "手动确认记全";
+  if (day.foodCompletion === "smart") return language === "en" ? "Smart confirmation · inferred" : "智能确认记全 · 推断";
+  return language === "en" ? "Review needed" : "待核对";
 }
 
 export function historyBalance(day: CalendarDayStats) {

@@ -1,5 +1,6 @@
 import { compactDay, dayIndex, monthTitle, shiftDay, weekStart } from "./dates.ts";
 import { accumulatedEnergy, deficitGoal, estimateDayEnergy, suggestedIntake } from "./energy.ts";
+import { assessFoodDay, foodHistory, FOOD_HISTORY_DAYS } from "./food-completeness.ts";
 import type { Language } from "./locale.ts";
 import { recordsOf, targetFromCalories, type Nutrition, type Profile, type Row, type Workout } from "./model.ts";
 import { foodTotals, NUTRIENTS, sum } from "./nutrition.ts";
@@ -59,6 +60,8 @@ export function calendarStats(rows: Row[], profile: Profile, start: string, end:
   }
   const foodDays = new Map(recordsOf(rows, "food_day").filter(({ payload }) => payload.day <= today)
     .map(({ payload }) => [payload.day, payload]));
+  const history = foodHistory(rows, shiftDay(start, -FOOD_HISTORY_DAYS), end < today ? end : today);
+  const foodMarks = new Map([...foodDays].map(([day, { complete }]) => [day, complete !== false]));
   const workouts = new Map<string, Workout[]>();
   for (const { payload } of recordsOf(rows, "workout")) {
     if (payload.day < start || payload.day > end) continue;
@@ -85,9 +88,9 @@ export function calendarStats(rows: Row[], profile: Profile, start: string, end:
     const nutritionIntake = food?.nutrition ?? null;
     const kcal = nutritionIntake?.kcal ?? null;
     const uncomputedFood = food?.uncomputed ?? 0;
-    const foodMarked = Boolean(foodDay && foodDay.complete !== false);
+    const foodMarked = foodMarks.get(day) === true;
+    const foodManualReview = foodMarks.get(day) === false;
     const hasIntake = kcal !== null;
-    const foodComplete = foodMarked && hasIntake && uncomputedFood === 0;
     // Use recorded sessions and the last known weight at this date. Legacy activity selections are retained as data.
     const energy = day <= today ? estimateDayEnergy({ ...profile, weight }, dayWorkouts, day, steps?.get(day), today) : null;
     const expenditure = energy?.total ?? null;
@@ -100,8 +103,15 @@ export function calendarStats(rows: Row[], profile: Profile, start: string, end:
     const loggedBalance = hasIntake && expenditure !== null ? expenditure - kcal : null;
     const projectedBalance = day === today ? loggedBalance : null;
     const estimatedBalance = day < today ? loggedBalance : null;
+    // Use known burn for the shared inference even if the Connector lacks a step grant.
+    const foodAssessmentDeficit = day < today && loggedBalance !== null && energy?.unestimatedWorkouts === 0
+      ? loggedBalance - (energy.walking.kcal ?? 0) : null;
+    const foodAssessment = assessFoodDay(day, history, foodMarks, foodAssessmentDeficit, goal.max,
+      profile.smartFoodCompletion !== false, day < today);
+    const foodCompletion = foodAssessment.status;
+    const foodComplete = (foodCompletion === "manual" || foodCompletion === "smart") && hasIntake && uncomputedFood === 0;
     const shortfall = day < today && foodComplete && energy?.unestimatedWorkouts === 0 ? loggedBalance : null;
-    return { day, weight, weightDay, kcal, target, nutritionIntake, nutritionTarget, targetSaved, foodMarked, foodComplete, uncomputedFood,
+    return { day, weight, weightDay, kcal, target, nutritionIntake, nutritionTarget, targetSaved, foodMarked, foodManualReview, foodComplete, foodCompletion, foodAssessment, foodAssessmentDeficit, uncomputedFood,
       deficitGoal: goal, intakeRange, energy, expenditure, accumulatedBurn, accumulatedBalance, projectedBalance, estimatedBalance,
       shortfall, overTarget: hasIntake && target !== null && Math.round(kcal) > target };
   });

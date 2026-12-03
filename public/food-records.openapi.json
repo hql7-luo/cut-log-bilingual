@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Cut Log · Food and Workouts",
-    "version": "1.1.0",
+    "version": "1.3.0",
     "description": "Read and write nutrition totals and append authorized workouts. Store the bearer token in secure connector credentials."
   },
   "servers": [
@@ -105,7 +105,7 @@
       "post": {
         "operationId": "saveFoodBatch",
         "summary": "Preview or save a meal with 1–24 foods",
-        "description": "For a photo first submit preview=true. Show the user, then send confirmed=true with the same items, date, meal and key. Retain the same idempotency key on retries.",
+        "description": "For a photo first submit preview=true. Show the user, then send confirmed=true with the same items, date, meal and key. Retain the same idempotency key on retries. For new explicit Flexible Meals set meal_intent=flexible. The tag is saved with the food when recognition is on. Intent that is unclear is preview-only unless the user chooses the tag during their existing confirmation. Never set intent from calories or meal type alone.",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -511,7 +511,7 @@
       "post": {
         "operationId": "createWorkout",
         "summary": "Log one completed workout",
-        "description": "Requires workout creation permission. Log only a completed workout the user asks to record. A strength session can state only muscle groups. Omit unknown values, ask about ambiguous units and report the saved measurements. Record device readings as provided. Set active_calories_override only after the user explicitly requests that value as the session's active calories. Reuse the same key if the request is retried.",
+        "description": "Requires workout creation permission. Log only a completed workout the user asks to record. For a new strength session, send muscle groups and optionally detailed movements with one item per set. Use patch on an existing workout for follow-up sets. Omit unknown time, weight, unit, reps and RIR. Report the saved ID, revision and observed values. Record device readings as provided. Set active_calories_override only after the user explicitly requests that value as the session's active calories. Reuse the same key if the request is retried.",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -538,6 +538,19 @@
                       "chest"
                     ]
                   }
+                },
+                "detailedDumbbellBench": {
+                  "value": {
+                    "kind": "strength",
+                    "strength_role": "main",
+                    "strength_details": [{
+                      "name": "哑铃卧推", "muscle": "chest", "mode": "dumbbell",
+                      "sets": [{"weight":60,"unit":"lb","reps":8},{"weight":60,"unit":"lb","reps":7},{"weight":60,"unit":"lb","reps":6}]
+                    }]
+                  }
+                },
+                "lightCore": {
+                  "value": {"kind":"strength","muscles":["core"],"minutes":15,"intensity":"light","strength_role":"accessory"}
                 },
                 "benchPress": {
                   "value": {
@@ -633,6 +646,8 @@
       }
     },
     "schemas": {
+      "DetailedStrengthSet": {"type": "object", "additionalProperties": false, "description": "One observed set. Unknown measurements stay null or are omitted.", "properties": {"weight": {"type": ["number", "null"], "minimum": 0, "maximum": 2500}, "unit": {"enum": ["lb", "kg", null]}, "reps": {"type": ["integer", "null"], "minimum": 1, "maximum": 300}, "rir": {"type": ["integer", "null"], "minimum": 0, "maximum": 4, "description": "Reps in reserve. 4 means 4 or more. Omit when not given."}, "warmup": {"type": "boolean"}, "note": {"type": "string", "maxLength": 120}}},
+      "DetailedStrengthMove": {"type": "object", "additionalProperties": false, "required": ["name", "muscle"], "properties": {"exerciseId": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,80}$", "description": "Reuse only an ID returned for the same exercise and equipment. Omit to create a stable identity."}, "name": {"type": "string", "minLength": 1, "maxLength": 70}, "muscle": {"enum": ["chest", "back", "shoulders", "legs", "arms", "core"]}, "mode": {"enum": ["dumbbell", "barbell", "plates", "machine", "bodyweight", "assisted", "other", "unknown"], "description": "Dumbbell weights are per dumbbell. Barbell weight includes the bar. Plates mode records combined plate weight; bar is optional. Use unknown when equipment or loading convention is unclear."}, "variant": {"type": "string", "maxLength": 70}, "dumbbells": {"enum": [1, 2]}, "bar": {"type": "object", "additionalProperties": false, "required": ["weight", "unit"], "properties": {"weight": {"type": "number", "minimum": 0, "maximum": 2500}, "unit": {"enum": ["lb", "kg"]}}}, "sets": {"type": "array", "maxItems": 60, "items": {"$ref": "#/components/schemas/DetailedStrengthSet"}}}},
       "Nutrients": {
         "type": "object",
         "required": [
@@ -676,6 +691,8 @@
           "fat_g"
         ],
         "properties": {
+          "weight_basis": {"type": "string", "enum": ["raw", "cooked", "dry", "as_served"], "description": "Preparation state of the stated portion. Omit if unknown. Use nutrition for the same preparation state."},
+          "estimated_portion": {"type": "boolean", "description": "Whether the portion was estimated, independent of the nutrition source."},
           "name": {
             "type": "string",
             "minLength": 1,
@@ -782,6 +799,7 @@
             "type": "string",
             "enum": [
               "text",
+              "voice",
               "photo"
             ],
             "default": "text"
@@ -794,6 +812,9 @@
             "type": "boolean",
             "description": "Set only after the user explicitly confirmed the exact photo preview."
           },
+          "meal_intent": { "enum": ["flexible", "regular", "uncertain"], "description": "Optional user intent. Flexible is explicit. Uncertain requests only a preview choice. Omit when the user gave no intent." },
+          "meal_scene": { "enum": ["occasion", "social_meal", "planned_treat", "post_strength", "post_basketball"], "description": "Optional scene when supported by the user's words. Used with personal portions and correction preferences." },
+          "flexible_mark": { "type": "boolean", "description": "Set only when the user explicitly chooses or clears the optional tag in the existing preview. Omit for ambiguous or untouched choices. This field may change between the same photo preview and save." },
           "allow_duplicate": {
             "type": "boolean",
             "description": "Set only when the user confirms another identical meal."
@@ -828,6 +849,7 @@
       "FoodRecord": {
         "type": "object",
         "properties": {
+          "weight_basis": {"type": "string", "enum": ["raw", "cooked", "dry", "as_served"], "description": "Preparation state of the stated portion. Omit if unknown. Use nutrition for the same preparation state."},
           "name": {
             "type": "string",
             "minLength": 1,
@@ -924,6 +946,8 @@
       "Result": {
         "type": "object",
         "properties": {
+          "flexible_recommendation": { "enum": ["explicit", "choice", "none"], "description": "Server preview decision. Choice is optional." },
+          "flexible_meal": { "type": "object", "description": "Present when the saved food was tagged.", "properties": { "id": { "type": "string" }, "marked": { "type": "boolean" }, "revision": { "type": "integer" } } },
           "items": {
             "type": "array",
             "items": {
@@ -970,6 +994,8 @@
           "kind"
         ],
         "properties": {
+          "strength_role": {"type": "string", "enum": ["auto", "main", "accessory"], "description": "Strength only. Use accessory for an explicitly light accessory session. Auto treats core-only workouts as accessory."},
+          "strength_details": {"type": "array", "maxItems": 25, "items": {"$ref": "#/components/schemas/DetailedStrengthMove"}},
           "date": {
             "type": "string",
             "format": "date",
@@ -1104,6 +1130,8 @@
           "date"
         ],
         "properties": {
+          "strength_role": {"type": "string", "enum": ["auto", "main", "accessory"], "description": "Strength only. Use accessory for an explicitly light accessory session. Auto treats core-only workouts as accessory."},
+          "strength_details": {"type": "array", "maxItems": 25, "items": {"$ref": "#/components/schemas/DetailedStrengthMove"}},
           "id": {
             "type": "string"
           },

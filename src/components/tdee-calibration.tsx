@@ -86,7 +86,9 @@ export function TdeeCalibration({ records, profile, today, confirm, restore, ste
   const newIntake = candidateProfile
     ? calendarStats(records, candidateProfile, today, today, today, undefined, steps).days[0].intakeRange : null;
   const evidence = [
-    { label: copy.complete, value: `${result.completeFoodDays}/${days}` },
+    { label: en ? "Manually confirmed" : "手动确认记全", value: `${result.completeFoodDays}/${days}` },
+    ...(result.smartFoodDays ? [{ label: en ? "Smart confirmations excluded" : "智能确认 · 未纳入校准",
+      value: String(result.smartFoodDays) }] : []),
     { label: copy.weighIns, value: `${result.weightDays}/${days}` },
     { label: copy.intake, value: kcal(result.averageIntake) },
     { label: copy.trend, value: result.weightChangeKgPerWeek === null ? "—" :
