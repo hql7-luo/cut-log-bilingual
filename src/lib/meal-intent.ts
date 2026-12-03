@@ -22,9 +22,12 @@ export function mealIntent(text: string): MealIntentDecision {
 }
 
 export function foodTextWithoutIntent(text: string) {
-  return text.replace(/(?:把|就)?(?:这顿饭|这顿|这一餐|这餐)?(?:算作|算|记作|记为|标记为|标记成|是|不算|不是)?(?:放[纵縱]餐|作弊餐)(?:吧|哈)?\s*[:：]?/gi, " ")
-    .replace(/(?:(?:this (?:is|was)|mark (?:this|it) as|not) (?:a |my )?)?(?:flexible meal|cheat meal)\s*[:：]?/gi, " ")
-    .replace(/^[\s,，。;；]+|[\s,，。;；]+$/g, "");
+  // Strip intent phrases, including questions, so the parser sees only actual foods.
+  const chinese = /(?:把|就)?(?:这顿饭|这顿|这一餐|这餐|这)?(?:算不算|是不是|要不要算|能不能算|算作|算|记作|记为|标记为|标记成|是|不算|不是)?(?:放[纵縱]餐|作弊餐)(?:吧|哈|吗)?\s*[:：?？。]?/gi;
+  const english = /\b(?:(?:this (?:is|was)|(?:mark|log) (?:this|it) as|(?:could|can|would) this (?:be|count as)|is this|not)\s+(?:a |my )?)?(?:flexible meal|cheat meal)\s*[:?.!]?/gi;
+  return text.replace(chinese, " ").replace(english, " ")
+    .replace(/(?:^|[，,。;；])\s*(?:打球后|篮球后|练后|训练后|练完(?:胸|背|腿|肩)|after (?:playing )?basketball|after (?:my )?(?:strength |weight )?(?:training|workout))\s*(?:[：:,，。;；]|$)/gi, " ")
+    .replace(/^[\s,，。;；?？]+|[\s,，。;；?？]+$/g, "");
 }
 
 export function classifyMeal(rows: Row[], foods: FoodDraft[], day: string, meal: Meal, cues: MealIntentDecision, enabled: boolean) {
