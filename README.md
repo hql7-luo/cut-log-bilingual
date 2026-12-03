@@ -28,6 +28,8 @@ Switch the health calendar between calories, workouts, sleep duration and weigh-
 
 On the Food page, tag any saved meal as a Flexible Meal. The expandable Flexible eating panel shows recent tags, Monday–Sunday calorie balance and rolling 7- and 30-day views. Tags sync with existing records and are included in JSON backups and CSV.
 
+Smart food logging uses your notes, familiar portions, and training context to offer a Flexible Meal tag. Completed past days can be inferred from the saved food log. A manual override is available in Food, and both smart features can be turned off in Settings.
+
 ## Run locally
 
 Use Node.js 22 or later.
