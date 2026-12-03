@@ -18,6 +18,7 @@ export function estimateExtraWalking(row: StepDay | undefined, workouts: Workout
   weight: number | null): WalkingEstimate {
   if (!row || row.day !== day || day > today || !validStepCount(effectiveSteps(row))) return { kcal: null, reason: "missing" };
   if (!row.is_final && day < today) return { kcal: null, reason: "partial" };
+  if (effectiveSteps(row) === 0) return { kcal: 0, reason: "reserve" };
   const sessions = workouts.filter((workout) => workout.day === day);
   let reservedSteps = BASELINE_STEPS;
   for (const session of sessions) {

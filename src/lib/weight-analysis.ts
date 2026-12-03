@@ -1,12 +1,15 @@
 import type { StepIndex } from "./steps.ts";
 import { analyticsRows, mean } from "./analytics.ts";
 import { historicalEnergyStats } from "./calendar.ts";
-import { measuredWeightSlope } from "./calibration.ts";
+import { measuredWeightSlope, weightVariation } from "./calibration.ts";
 import { dayIndex, isDay, shiftDay } from "./dates.ts";
+import { eventsInRange } from "./health-events.ts";
 import { deficitGoal, weeklyLossGoal } from "./energy.ts";
 import { healthSummary } from "./health.ts";
 import { recordsOf, type Profile, type Row } from "./model.ts";
 import type { Night } from "./sleep.ts";
+import { progressionTrend, strengthEntries, strengthHistorySetup, type StrengthEntry } from "./strength.ts";
+import { trainingSessions } from "./training-load.ts";
 import { datedWeighIns, trend } from "./trends.ts";
 
 type WeightStatus = "goal" | "insufficient" | "plateau" | "slow" | "fast" | "on-track" | "mixed";
@@ -22,27 +25,48 @@ export function analyzeWeight(rows: Row[], profile: Profile, today: string, nigh
     const start = shiftDay(today, 1 - days);
     const samples = weights.filter(({ day }) => day >= start);
     const slope = measuredWeightSlope(samples, start, days);
-    return { days, count: samples.length, loss: slope === null ? null : -slope * 7 };
+    return { days, count: samples.length, loss: slope === null ? null : -slope * 7,
+      noisy: slope !== null && weightVariation(samples, slope).elevated };
   });
   const [short, medium, long] = windows;
   const enough = fresh && recent !== null && short.loss !== null && medium.loss !== null;
-  const loss = enough ? (short.loss! + medium.loss!) / 2 : null;
+  const loss = enough ? (short.loss! + medium.loss! * 2) / 3 : null;
   const goal = weeklyLossGoal(deficitGoal(profile));
   const energy = historicalEnergyStats(source, profile, today, today, 30, steps);
   const recentHealth = healthSummary({ rows: source, profile, nights, day: today, today, window: 7,
     demoSleep: sampleSleep, sleepCurrent, steps });
-  const sessions = recordsOf(source, "workout").filter(({ payload }) => payload.day > shiftDay(today, -14) && payload.day <= today);
-  const minutes = (current: boolean) => sessions.filter(({ payload }) => (payload.day > shiftDay(today, -7)) === current)
-    .reduce((total, { payload }) => total + (Number.isFinite(payload.minutes) ? Math.max(0, payload.minutes!) : 0), 0);
+  const workouts = recordsOf(source, "workout");
+  const sessions = workouts.map(({ payload }) => payload).filter(({ day }) => day > shiftDay(today, -14) && day <= today);
+  const load = trainingSessions(sessions).recovery;
+  const minutes = (current: boolean) => load.filter(({ day }) => (day > shiftDay(today, -7)) === current)
+    .reduce((total, { minutes }) => total + (Number.isFinite(minutes) ? Math.max(0, minutes!) : 0), 0);
+  const setups = new Map<string, StrengthEntry[]>();
+  for (const entry of strengthEntries(workouts, today, profile.strengthHistoryLinks)) {
+    if (entry.day < shiftDay(today, -89)) break;
+    const setup = strengthHistorySetup(entry.move);
+    if (!setup) continue;
+    const key = JSON.stringify([entry.move.exerciseId, setup]);
+    const group = setups.get(key) ?? [];
+    group.push(entry);
+    setups.set(key, group);
+  }
+  const weaker = [...setups.values()].some((group) => group[0].day > shiftDay(today, -14)
+    && progressionTrend(group).status === "declining");
+  const events = eventsInRange(source, shiftDay(today, -13), today)
+    .some(({ payload }) => ["illness", "travel", "schedule"].includes(payload.category));
+  const poorSleep = sleepCurrent && recentHealth.sleep.covered &&
+    (recentHealth.sleep.belowGoal || (recentHealth.sleep.duration.comparison.delta ?? 0) <= -45);
   const recentTraining = minutes(true);
   const priorTraining = minutes(false);
   const loadShift = Math.abs(recentTraining - priorTraining) >= 60 && Math.abs(recentTraining - priorTraining) >= Math.max(recentTraining, priorTraining) * .35;
-  const noisy = Boolean(recent !== null && latest && Math.abs(latest.kg - recent) >= Math.max(.8, recent * .01));
-  const wellLogged = energy.confirmedDays >= 20 && energy.confirmedAverage !== null && energy.confirmedAverage >= 150;
+  const noisy = short.noisy || medium.noisy || Boolean(recent !== null && latest && Math.abs(latest.kg - recent) >= Math.max(.8, recent * .01));
+  const wellLogged = energy.confirmedDays >= 23 && energy.confirmedAverage !== null && energy.confirmedAverage >= 150;
   const flat = enough && Math.abs(short.loss!) < .15 && Math.abs(medium.loss!) < .15;
-  const plateau = flat && wellLogged && !loadShift && !noisy;
+  const plateau = flat && wellLogged && !loadShift && !noisy && !events;
   const slower = loss !== null && short.loss! < goal.min - .1 && medium.loss! < goal.min - .1;
-  const faster = loss !== null && short.loss! > goal.max + .1 && medium.loss! > goal.max + .1;
+  const paceThreshold = recent === null ? goal.max + .1 : Math.min(goal.max + .1, recent * .01);
+  const faster = loss !== null && short.loss! > paceThreshold && medium.loss! > paceThreshold;
+  const recoveryConcern = weaker || (poorSleep && (faster || (energy.confirmedAverage ?? 0) > deficitGoal(profile).max + 200));
   const remaining = recent === null ? null : Math.max(0, recent - profile.goalWeight);
   const status: WeightStatus = remaining === 0 && fresh ? "goal" : loss === null ? "insufficient" : plateau ? "plateau"
     : slower ? "slow" : faster ? "fast" : loss >= goal.min - .1 && loss <= goal.max + .1 ? "on-track" : "mixed";
@@ -54,7 +78,8 @@ export function analyzeWeight(rows: Row[], profile: Profile, today: string, nigh
   const high = Math.max(...speeds);
   const latestWeeks = remaining !== null && low >= .12 ? Math.ceil(remaining / (low * .8)) : Infinity;
   const earliestWeeks = remaining !== null && high > 0 ? Math.max(1, Math.floor(remaining / (high * 1.2))) : Infinity;
-  const forecast = enough && remaining !== null && remaining > 0 && high <= low * 2 && latestWeeks <= 52 ? {
+  const forecast = enough && remaining !== null && remaining > 0 && !noisy && !events && !faster && !recoveryConcern
+    && high <= low * 2 && latestWeeks <= 52 ? {
     from: shiftDay(today, earliestWeeks * 7), to: shiftDay(today, Math.max(earliestWeeks + 1, latestWeeks) * 7),
   } : null;
   const deadline = forecast && isDay(profile.goalDay) ? {
@@ -67,12 +92,13 @@ export function analyzeWeight(rows: Row[], profile: Profile, today: string, nigh
   const progress = firstAverage !== null && recent !== null && firstAverage > profile.goalWeight && fresh
     ? Math.min(100, Math.max(0, (firstAverage - recent) / (firstAverage - profile.goalWeight) * 100)) : null;
   const advice: string[] = [];
-  if (faster) advice.push(recentHealth.training.patterns.some(({ direction }) => direction === "down") ? "review-recovery" : "review-pace");
-  else if (flat || slower) advice.push(plateau ? "check-plateau" : loadShift || noisy ? "observe" : "record-intake");
+  if (recoveryConcern) advice.push("review-recovery");
+  else if (faster) advice.push("review-pace");
+  else if (flat || slower) advice.push(plateau ? "check-plateau" : loadShift || noisy || events ? "observe" : "record-intake");
   else if (!enough) advice.push("weigh");
   else if (status === "on-track") advice.push("maintain");
   if (recentHealth.food.proteinPattern) advice.push("protein");
-  if (sleepCurrent && recentHealth.sleep.covered && (recentHealth.sleep.belowGoal || (recentHealth.sleep.duration.comparison.delta ?? 0) <= -45)) advice.push("sleep");
+  if (poorSleep) advice.push("sleep");
   if (!advice.length) advice.push("observe");
-  return { windows, status, goal, loss, recent, remaining, progress, forecast, deadline, energy, advice: advice.slice(0, 3) };
+  return { windows, status, goal, loss, recent, remaining, progress, forecast, deadline, energy, evidence: { noisy, events, loadShift, weaker, poorSleep, confirmedDays: energy.confirmedDays }, advice: advice.slice(0, 3) };
 }

@@ -1,10 +1,11 @@
 import type { StepIndex } from "./steps.ts";
 import { calendarStats } from "./calendar.ts";
 import { dayIndex, isDay, shiftDay } from "./dates.ts";
+import { deficitGoal } from "./energy.ts";
 import { MUSCLES, recordsOf, workoutMuscles, type LogRow, type Muscle, type Profile, type Row, type Workout } from "./model.ts";
 import type { Night } from "./sleep.ts";
-import { definitionKey, sessionVolume, strengthDirection, strengthEntries, workingSets, type StrengthEntry } from "./strength.ts";
-import { strengthRecoveryLoad, trainingRole } from "./training-load.ts";
+import { progressionTrend, sessionVolume, strengthEntries, strengthHistorySetup, workingSets, type StrengthEntry } from "./strength.ts";
+import { hasRecoveryLoad, precedingMainStreak, trainingRole, trainingSessions } from "./training-load.ts";
 
 export const TRAINING_CYCLE_ORDER = ["chest", "back", "shoulders", "legs", "extra"] as const;
 export const DEFAULT_EXTRA_MUSCLES: Muscle[] = ["arms", "core"];
@@ -166,10 +167,10 @@ export function trainingCycle(rows: Row[], day: string, settings?: TrainingCycle
 }
 
 // Compare only the same exercise and setup, using separate training dates.
-function strengthEvidence(workouts: LogRow<"workout">[], day: string, target: Muscle[]) {
+function strengthEvidence(workouts: LogRow<"workout">[], day: string, target: Muscle[], links: Profile["strengthHistoryLinks"]) {
   const weekStart = shiftDay(day, -6);
   const previousStart = shiftDay(day, -13);
-  const entries = strengthEntries(workouts, day).filter(({ day: date }) => date >= shiftDay(day, -29));
+  const entries = strengthEntries(workouts, day, links).filter(({ day: date }) => date >= shiftDay(day, -29));
   const workload = (selected: StrengthEntry[]) => {
     const detailed = selected.filter(({ move }) => workingSets(move).length > 0);
     const loaded = detailed.flatMap(({ move }) => {
@@ -185,13 +186,15 @@ function strengthEvidence(workouts: LogRow<"workout">[], day: string, target: Mu
   const volumeUp = recent.days >= 2 && previous.days >= 2 && recent.sets! >= previous.sets! * 1.4 && recent.sets! - previous.sets! >= 4;
   const bySetup = new Map<string, StrengthEntry[]>();
   for (const entry of entries) {
-    const key = JSON.stringify([entry.move.exerciseId, definitionKey(entry.move)]);
+    const setup = strengthHistorySetup(entry.move);
+    if (!setup) continue;
+    const key = JSON.stringify([entry.move.exerciseId, setup]);
     const same = bySetup.get(key) ?? [];
     same.push(entry);
     bySetup.set(key, same);
   }
   const declining = [...bySetup.values()].find((series) => series[0].day >= weekStart && target.includes(series[0].move.muscle)
-    && strengthDirection(series) === "down");
+    && progressionTrend(series).status === "declining");
   return { recent, previous, volumeUp, weaker: declining?.[0].move.name ?? null };
 }
 
@@ -213,23 +216,35 @@ function sleepEvidence(nights: Night[], profile: Profile, day: string) {
   const reference = goal && goal > 0 ? goal : prior.length >= 5 ? mean(prior.map((night) => night.asleep_minutes)) : null;
   const sleepDelta = current && reference !== null ? current.asleep_minutes - reference : null;
   const weeklyDelta = recent.length >= 4 && reference !== null ? mean(recent.map((night) => night.asleep_minutes))! - reference : null;
+  const median = (values: number[]) => {
+    const sorted = [...values].sort((a, b) => a - b);
+    return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2;
+  };
   const vital = (key: "resting_hr" | "hrv_ms") => {
-    const value = current?.[key];
-    const samples = prior.flatMap((night) => {
-      const sample = night[key];
-      return sample !== null && Number.isFinite(sample) && sample > 0 ? [sample] : [];
+    const values = (source: Night[]) => source.flatMap((night) => {
+      const value = night[key];
+      return typeof value === "number" && Number.isFinite(value) && value > 0 ? [value] : [];
     });
-    const baseline = samples.length >= 5 ? mean(samples) : null;
-    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || baseline === null) return null;
-    return { value, baseline, nights: samples.length };
+    const older = values(prior.filter((night) => night.day < weekStart));
+    const samples = older.length >= 5 ? older : values(prior);
+    if (samples.length < 5) return null;
+    const baseline = median(samples);
+    const spread = median(samples.map((sample) => Math.abs(sample - baseline)));
+    const threshold = key === "resting_hr" ? Math.max(5, baseline * .08, spread * 3)
+      : Math.max(baseline * .2, spread * 3);
+    const isChanged = (value: number) => (key === "resting_hr" ? value - baseline : baseline - value) >= threshold;
+    const value = values(current ? [current] : [])[0] ?? null;
+    const lastThree = values(recent.filter((night) => night.day >= shiftDay(day, -2)));
+    const changed = value !== null && isChanged(value);
+    return { value, baseline, nights: samples.length, changed, repeated: lastThree.filter(isChanged).length >= 2 };
   };
   const heartRate = vital("resting_hr");
   const hrv = vital("hrv_ms");
   return { minutes: current?.asleep_minutes ?? null, recorded: recent.length, reference, sleepDelta, weeklyDelta, heartRate, hrv,
     shortNight: sleepDelta !== null && sleepDelta <= -45, veryShortNight: sleepDelta !== null && sleepDelta <= -90,
     shortWeek: weeklyDelta !== null && weeklyDelta <= -45,
-    higherHeartRate: heartRate !== null && heartRate.value - heartRate.baseline >= Math.max(5, heartRate.baseline * 0.08),
-    lowerHrv: hrv !== null && hrv.value <= hrv.baseline * 0.8 };
+    higherHeartRate: Boolean(heartRate?.changed || heartRate?.repeated), lowerHrv: Boolean(hrv?.changed || hrv?.repeated),
+    persistentVitals: Boolean(heartRate?.repeated || hrv?.repeated) };
 }
 
 // Complete days with saved targets can provide nutrition context for recovery.
@@ -239,9 +254,11 @@ function foodEvidence(rows: Row[], profile: Profile, day: string, today: string,
     foodComplete && targetSaved && nutritionIntake && nutritionTarget ? [{ day, intake: nutritionIntake, target: nutritionTarget }] : []);
   const lowCalories = compared.filter(({ intake, target }) => intake.kcal < target.kcal * 0.8).length;
   const lowProtein = compared.filter(({ intake, target }) => intake.protein < target.protein * 0.75).length;
+  const excessiveDeficit = days.filter(({ foodComplete, shortfall }) => foodComplete && shortfall !== null
+    && shortfall > deficitGoal(profile).max + 250).length;
   const selected = days.at(-1);
-  return { count: compared.length, lowCalories, lowProtein, earlierLow: compared.length >= 3 &&
-    (lowCalories * 2 > compared.length || lowProtein * 2 > compared.length),
+  return { count: compared.length, lowCalories, lowProtein, excessiveDeficit, earlierLow: excessiveDeficit >= 2 || (compared.length >= 3 &&
+    (lowCalories * 2 > compared.length || lowProtein * 2 > compared.length)),
     selected: selected?.nutritionIntake ? { intake: selected.nutritionIntake, target: selected.nutritionTarget, complete: selected.foodComplete } : null };
 }
 
@@ -251,8 +268,7 @@ type AdviceReason = "fatigue" | "condition" | "no-time" | "short-time" | "sleep"
 type AdviceKind = "completed" | "rest" | "light" | "conditional" | "strength";
 
 const isCardio = (workout: Workout) => workout.kind !== "strength" && workout.kind !== "basketball";
-const demandingCardio = (workout: Workout) => isCardio(workout) && (workout.intensity === "vigorous" ||
-  (workout.kind !== "walking" && workout.intensity !== "light" && workout.minutes !== null && workout.minutes >= 40));
+const demandingCardio = (workout: Workout) => isCardio(workout) && hasRecoveryLoad(workout);
 
 // Read the current log without adding, rescheduling, or changing a workout.
 export function recommendTraining({ rows, profile, nights, day: selected, today, demoSleep = false, sleepCurrent = true, steps }: {
@@ -273,7 +289,7 @@ export function recommendTraining({ rows, profile, nights, day: selected, today,
   for (const row of strength) {
     const role = trainingRole(row.payload);
     if (role === "cardio") continue;
-    const loaded = strengthRecoveryLoad(row.payload, role);
+    const loaded = hasRecoveryLoad(row.payload, role);
     if (role === "main") mainStrength.push(row);
     if (role === "main" || loaded) strengthForTrend.push(row);
     if (!loaded) continue;
@@ -292,15 +308,13 @@ export function recommendTraining({ rows, profile, nights, day: selected, today,
     return [muscle, { last: days.findLast((date) => date < day) ?? null,
       week: days.filter((date) => daysSince(date) < 7).length, month: days.filter((date) => daysSince(date) < 30).length }];
   })) as Record<Muscle, { last: string | null; week: number; month: number }>;
-  const trainingDays = [...new Set(mainStrength.map(({ payload }) => payload.day))];
-  const strengthDates = new Set(trainingDays);
-  let consecutive = 0;
-  // An accessory, cardio, or empty day breaks the main-strength streak.
-  while (strengthDates.has(shiftDay(day, -1 - consecutive))) consecutive++;
+  const sessions = trainingSessions(workouts.map(({ payload }) => payload));
+  const trainingDays = [...sessions.mainDays];
+  const consecutive = precedingMainStreak(sessions.mainDays, day);
   const loadedStreak = consecutive >= 3 && [1, 2, 3].filter((offset) => loadedMainDates.has(shiftDay(day, -offset))).length >= 2;
   const week = trainingDays.filter((date) => daysSince(date) < 7).length;
   const month = trainingDays.filter((date) => daysSince(date) < 30).length;
-  const workload = strengthEvidence(strengthForTrend, day, target);
+  const workload = strengthEvidence(strengthForTrend, day, target, profile.strengthHistoryLinks);
   const exampleSleep = demoSleep && !source.personal;
   const sleep = sleepEvidence(sleepCurrent && (demoSleep ? exampleSleep : !source.example) ? nights : [], profile, day);
   const nutrition = foodEvidence(source.rows, profile, day, today, steps);
@@ -316,7 +330,7 @@ export function recommendTraining({ rows, profile, nights, day: selected, today,
   const shortSleep = sleep.shortNight || sleep.shortWeek;
   const physiologicalSignals = Number(shortSleep) + Number(sleep.higherHeartRate) + Number(sleep.lowerHrv);
   // An isolated wearable reading calls for a check-in. Combine it with recent load or another signal before reducing the plan.
-  const recoverySignal = shortSleep || physiologicalSignals >= 2 || (physiologicalSignals > 0 && recentLoad);
+  const recoverySignal = shortSleep || physiologicalSignals >= 2 || sleep.persistentVitals;
   const frequent = [...loadedMainDates].filter((date) => daysSince(date) < 7).length >= 5
     && (month <= 14 || recoverySignal);
 
@@ -358,7 +372,8 @@ export function recommendTraining({ rows, profile, nights, day: selected, today,
   return { day, cycle, target, advice, reasons, light, checkIn, alternate, optionalCardio, example: source.example || exampleSleep,
     completed: { strength: todaysStrength.length > 0, muscles: [...new Set(todaysStrength.flatMap(workoutMuscles))],
       basketball: basketball === day, cardio: cardio === day },
-    evidence: { week, month, consecutive, loadedStreak, muscleDates, basketball, cardio, workload, sleep, nutrition } };
+    evidence: { week, month, consecutive, sessions: { logged: sessions.logged, main: sessions.main.length,
+      recovery: sessions.recovery.length }, loadedStreak, muscleDates, basketball, cardio, workload, sleep, nutrition } };
 }
 
 export type TrainingAdvice = ReturnType<typeof recommendTraining>;

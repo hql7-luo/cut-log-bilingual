@@ -23,7 +23,7 @@ export function recordsCsv(rows: Row[], language: Language = "zh", sleep?: Sleep
   ];
   const workoutColumns = data[0].length;
   data[0].push(...["活动名称", "训练强度", "平均速度（km/h）", "平均坡度（%）", "距离（km）", "设备热量（kcal）",
-    "设备来源", "设备热量类型", "手动活动热量（kcal）"].map(t));
+    "设备来源", "设备热量类型", "手动活动热量（kcal）"].map(t), "RIR");
 
   // Record session measurements once and preserve the existing export column positions.
   function addWorkoutRow(line: CsvCell[], workout?: Workout) {
@@ -48,9 +48,11 @@ export function recordsCsv(rows: Row[], language: Language = "zh", sleep?: Sleep
         null, null, payload.minutes, null, null, null, null, null, null, payload.note, JSON.stringify(payload), id], payload);
       for (const move of payload.strengthDetails) for (const [index, set] of move.sets.entries()) {
         const setup = [loadNames[move.mode][language === "en" ? 1 : 0], move.variant].filter(Boolean).join(" · ");
-        data.push([language === "en" ? "Set" : "训练组", payload.day, t(WORKOUT_LABELS[payload.kind]), t(move.name), null, null, null, null, null, null,
+        const line: CsvCell[] = [language === "en" ? "Set" : "训练组", payload.day, t(WORKOUT_LABELS[payload.kind]), t(move.name), null, null, null, null, null, null,
           null, null, null, t(MUSCLE_LABELS[move.muscle]), set.weight, set.weight === null ? null : set.unit, null, set.reps, null, set.note, null, id,
-          setup, index + 1, set.warmup ? (language === "en" ? "Warm-up" : "热身") : (language === "en" ? "Working" : "正式")]);
+          setup, index + 1, set.warmup ? (language === "en" ? "Warm-up" : "热身") : (language === "en" ? "Working" : "正式")];
+        line[data[0].length - 1] = set.rir === 4 ? "4+" : set.rir;
+        data.push(line);
       }
       continue;
     }

@@ -5,7 +5,7 @@ import { dayIndex, shiftDay } from "./dates.ts";
 import { recordsOf, type Nutrition, type Profile, type Row } from "./model.ts";
 import { scale, sum } from "./nutrition.ts";
 import { sleepClock, sleepTrend, type Night } from "./sleep.ts";
-import { compareStrength, definitionKey, documentedStrength, sessionVolume, strengthDirection, workingSets,
+import { compareWorkingPerformance, documentedStrength, progressionTrend, sessionVolume, strengthHistorySetup, workingSets,
   type StrengthEntry } from "./strength.ts";
 import { trend as weightTrend, type WeighIn } from "./trends.ts";
 
@@ -113,7 +113,9 @@ function summarizeWeight(rows: Row[], profile: Profile, start: string, end: stri
 function strengthPatterns(history: StrengthEntry[], start: string) {
   const groups = new Map<string, StrengthEntry[]>();
   for (const entry of history) {
-    const key = JSON.stringify([entry.move.exerciseId, definitionKey(entry.move)]);
+    const setup = strengthHistorySetup(entry.move);
+    if (!setup) continue;
+    const key = JSON.stringify([entry.move.exerciseId, setup]);
     const entries = groups.get(key) ?? [];
     if (!entries.some(({ day }) => day === entry.day)) entries.push(entry);
     groups.set(key, entries);
@@ -121,10 +123,11 @@ function strengthPatterns(history: StrengthEntry[], start: string) {
   const patterns = [...groups.values()].flatMap((entries) => {
     const recent = entries.slice(0, 4);
     if (recent.length < 3 || recent[0].day < start) return [];
-    const direction = strengthDirection(recent);
-    if (direction === "unknown") return [];
+    const { status } = progressionTrend(recent);
+    if (status === "insufficient" || status === "variable") return [];
+    const direction = status === "improving" ? "up" : status === "declining" ? "down" : "steady";
     const comparisons = recent.slice(0, -1).map((entry, index) => ({
-      day: entry.day, earlier: recent[index + 1].day, difference: compareStrength(entry.move, recent[index + 1].move),
+      day: entry.day, earlier: recent[index + 1].day, difference: compareWorkingPerformance(entry.move, recent[index + 1].move),
     }));
     return [{ name: recent[0].move.name, mode: recent[0].move.mode, dates: recent.map(({ day }) => day).reverse(), direction,
       example: comparisons.find(({ difference }) => difference.direction === direction) ?? comparisons[0] } as const];
@@ -133,11 +136,11 @@ function strengthPatterns(history: StrengthEntry[], start: string) {
   return patterns.sort((a, b) => order[a.direction] - order[b.direction]);
 }
 
-function summarizeTraining(rows: Row[], start: string, end: string, window: HealthWindow) {
+function summarizeTraining(rows: Row[], profile: Profile, start: string, end: string, window: HealthWindow) {
   const workouts = recordsOf(rows, "workout").filter(({ payload }) => inRange(payload.day, start, end));
   const strength = workouts.filter(({ payload }) => payload.kind === "strength");
   const historyStart = window === 30 ? start : shiftDay(end, -13);
-  const history = documentedStrength(rows, end).filter(({ day }) => day >= historyStart);
+  const history = documentedStrength(rows, end, profile.strengthHistoryLinks).filter(({ day }) => day >= historyStart);
   const detailed = history.filter(({ day, move }) => day >= start && move.sets.length > 0);
   const volumes = detailed.map(({ move }) => sessionVolume(move)).filter((value): value is number => value !== null);
   return { loggedDays: new Set(workouts.map(({ payload }) => payload.day)).size,
@@ -236,7 +239,7 @@ export function healthSummary({ rows, profile, nights, day, today, window, demoS
   const food = summarizeFood(sameSource, calendarStats(sameSource, profile, start, end, today, undefined, steps).days, profile, end, window);
   const energyHistory = window === 1 ? null : historicalEnergyStats(sameSource, profile, end, today, window, steps);
   const weight = summarizeWeight(sameSource, profile, start, end, window);
-  const training = summarizeTraining(sameSource, start, end, window);
+  const training = summarizeTraining(sameSource, profile, start, end, window);
   const sameSleepSource = demoSleep ? exampleSleep : !exampleRows;
   const sleep = summarizeSleep(sameSleepSource ? nights : [], profile, start, end, window);
 

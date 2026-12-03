@@ -147,11 +147,11 @@ export function estimateWorkoutEnergy(workout: Workout, weight: number | null): 
 export function activeCalibration(profile: Profile, day: string) {
   let active: TdeeCalibration | undefined;
   for (const accepted of profile.energyCalibrations ?? []) {
-    if (!isDay(accepted.fromDay) || day < accepted.fromDay || !Number.isFinite(accepted.baseline)
-      || !Number.isFinite(accepted.tdee) || accepted.baseline <= 0 || accepted.baseline > accepted.tdee) continue;
+    if (!isDay(accepted.fromDay) || day < accepted.fromDay || (!accepted.formula && (!Number.isFinite(accepted.baseline)
+      || !Number.isFinite(accepted.tdee) || accepted.baseline <= 0 || accepted.baseline > accepted.tdee))) continue;
     if (!active || accepted.fromDay >= active.fromDay) active = accepted;
   }
-  return active;
+  return active?.formula ? undefined : active;
 }
 
 function baselineEstimate(profile: Profile, day: string) {
