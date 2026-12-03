@@ -77,7 +77,12 @@ export function sampleRows(today: string): Row[] {
     name: "Oats and banana", meal: "breakfast", items: [fromSpec(CATALOG.find(({ name }) => name === "燕麦片（干）")!, 55, "g"),
       fromSpec(CATALOG.find(({ name }) => name === "香蕉")!, 1, "根")],
   } });
-  eat(shiftDay(today, -1), "lunch", "牛肉拉面", 1, "碗");
+  const exampleMealDay = shiftDay(today, -1);
+  eat(exampleMealDay, "lunch", "牛肉拉面", 1, "碗");
+  const ramen = rows.at(-1);
+  if (ramen?.kind === "food") add({ kind: "flexible_meal", id: `${exampleMealDay}-lunch`, payload: {
+    day: exampleMealDay, meal: "lunch", foodIds: [ramen.id], note: "",
+  } });
   eat(shiftDay(today, -1), "breakfast", "鸡蛋", 2, "个");
   eat(shiftDay(today, -2), "dinner", "炒牛肉", 1, "份");
 

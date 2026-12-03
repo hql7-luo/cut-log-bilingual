@@ -63,6 +63,10 @@ export function recordsCsv(rows: Row[], language: Language = "zh", sleep?: Sleep
       null, null, index === 0 ? payload.minutes : null, move ? t(MUSCLE_LABELS[move.muscle]) : null, move?.weight, move?.unit, move?.sets, move?.reps,
       null, payload.note, JSON.stringify(payload), id], index === 0 ? payload : undefined);
   }
+  for (const { id, payload } of recordsOf(clean, "flexible_meal")) {
+    data.push([language === "en" ? "Flexible Meal" : "放纵餐", payload.day,
+      t(MEAL_LABELS[payload.meal]), null, ...Array(15).fill(null), payload.note, JSON.stringify(payload), id]);
+  }
   for (const { payload } of recordsOf(clean, "weight")) data.push([t("体重"), payload.day, ...Array(16).fill(null), payload.kg]);
   for (const { payload } of recordsOf(clean, "activity")) data.push([t("活动类型"), payload.day, t(ACTIVITY_LABELS[payload.activity])]);
   for (const row of clean) {
