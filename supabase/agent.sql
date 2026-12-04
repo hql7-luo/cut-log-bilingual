@@ -285,7 +285,7 @@ revoke all on function cut_log_private.agent_workout(jsonb,text,bigint) from pub
 -- Only the private preview transaction reads a bounded sample of this meal slot.
 create or replace function cut_log_private.agent_meal_context(p_owner uuid, p_day date, p_meal text, p_scene text, p_enabled boolean)
 returns jsonb language sql stable set search_path = '' as $$
-  select jsonb_build_object('enabled', p_enabled,
+  select jsonb_build_object('enabled', p_enabled, 'scene', p_scene,
     'policy', jsonb_build_object(
       'auto', (settings.payload->'flexibleAuto') is not distinct from 'true'::jsonb,
       'threshold', settings.payload->'flexibleThresholdKcal',
@@ -297,7 +297,7 @@ returns jsonb language sql stable set search_path = '' as $$
     jsonb_build_object('kind', f.kind, 'id', f.id, 'revision', f.revision, 'cursor', f.change_id,
       'payload', case f.kind
         when 'food' then jsonb_build_object('day',f.payload->'day','meal',f.payload->'meal','spec',f.payload->'spec',
-          'amount',f.payload->'amount','unit',f.payload->'unit','grams',f.payload->'grams')
+          'amount',f.payload->'amount','unit',f.payload->'unit','grams',f.payload->'grams','mealScene',f.payload->'mealScene')
         when 'workout' then jsonb_build_object('day',f.payload->'day','kind',f.payload->'kind')
         else jsonb_build_object('day',f.payload->'day','meal',f.payload->'meal','scene',f.payload->'scene',
           'marked',f.payload->'marked')
@@ -435,6 +435,7 @@ begin
     end if;
     if (p_document ? 'meal_intent' and not coalesce(meal_intent in ('flexible','regular','uncertain'), false))
       or (p_document ? 'meal_scene' and not coalesce(meal_scene in ('occasion','social_meal','planned_treat','post_strength','post_basketball'), false))
+      or (p_document ? 'meal_addition' and jsonb_typeof(p_document->'meal_addition') is distinct from 'boolean')
       or (p_document ? 'flexible_mark' and jsonb_typeof(p_document->'flexible_mark') is distinct from 'boolean')
       or (meal_intent = 'regular' and p_document->'flexible_mark' = 'true'::jsonb)
     then return jsonb_build_object('status',400,'error','invalid_meal_intent'); end if;
@@ -448,6 +449,13 @@ begin
       end if;
       built := built || jsonb_build_array(payload);
     end loop;
+    -- Multi-turn additions reuse only a scene documented on the same meal slot.
+    if flexible_enabled and meal_scene is null and p_document->'meal_addition' = 'true'::jsonb then
+      select r.payload->>'mealScene' into meal_scene from public.fitness_rows r
+        where r.user_id = owner_id and r.kind = 'food' and r.payload->>'day' = food_day and r.payload->>'meal' = food_meal
+          and r.payload->>'mealScene' in ('occasion','social_meal','planned_treat','post_strength','post_basketball')
+        order by r.change_id desc limit 1;
+    end if;
     if p_action = 'assess_food' then
       return jsonb_build_object('status',200,'rows',(select jsonb_agg(jsonb_build_object('payload', b))
         from jsonb_array_elements(built) as x(b)),
@@ -516,6 +524,7 @@ begin
     ) then return jsonb_build_object('status',409,'error','duplicate_meal'); end if;
 
     for payload in select value from jsonb_array_elements(built) loop
+      if flexible_enabled and p_document ? 'meal_scene' then payload := payload || jsonb_build_object('mealScene',meal_scene); end if;
       insert into public.fitness_rows(user_id,kind,id,payload,revision,change_id,last_mutation)
         values(owner_id,'food',gen_random_uuid()::text,payload,1,
           nextval('public.fitness_change_seq'::regclass),p_key) returning * into current_row;
@@ -573,6 +582,9 @@ begin
       payload := cut_log_private.agent_food(p_document->'item',coalesce(p_document->>'date',current_row.payload->>'day'),
         coalesce(food_meal,current_row.payload->>'meal'),(current_row.payload->>'time')::bigint);
       if payload is null then return jsonb_build_object('status',400,'error','invalid_item'); end if;
+      if payload->>'day' = current_row.payload->>'day' and payload->>'meal' = current_row.payload->>'meal' and current_row.payload ? 'mealScene' then
+        payload := payload || jsonb_build_object('mealScene',current_row.payload->'mealScene');
+      end if;
     end if;
     update public.fitness_rows as f set payload = request_state.payload, revision = f.revision + 1,
       change_id = nextval('public.fitness_change_seq'::regclass), last_mutation = p_key

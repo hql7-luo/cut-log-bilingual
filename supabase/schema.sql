@@ -168,6 +168,9 @@ begin
     or (p_payload->>'exerciseId') is distinct from p_id
     or coalesce((p_payload->>'unit') not in ('lb','kg'), true)
   ) then raise exception 'invalid saved exercise' using errcode = '22023'; end if;
+  if p_kind = 'food' and p_payload ? 'mealScene' and
+    not coalesce(p_payload->>'mealScene' in ('occasion','social_meal','planned_treat','post_strength','post_basketball'), false)
+  then raise exception 'invalid food meal scene' using errcode = '22023'; end if;
   if p_kind = 'health_event' and p_payload is not null then
     if not coalesce(p_payload->>'category' in ('illness','stress','travel','alcohol','schedule','other'), false)
       or coalesce(p_payload->>'start', '') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
