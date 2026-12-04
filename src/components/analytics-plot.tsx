@@ -40,7 +40,9 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
     return () => observer.disconnect();
   }, [points.length]);
   const fallback = points.findLastIndex((point) => point.values[0] !== null);
-  const selected = points[hover ?? -1] ?? points.find((point) => point.day === (selectedDay ?? active)) ??
+  // Pannable charts use the parent selection so switching range or resetting clears both plots.
+  const previewDay = onPan ? selectedDay : (points[hover ?? -1]?.day ?? selectedDay ?? active);
+  const selected = points.find((point) => point.day === previewDay) ??
     (fallback >= 0 ? points[fallback] : points.findLast((point) => point.state !== "future") ?? points.at(-1));
   const values = points.flatMap((point) => kind === "stack" ? point.values.some((value) => value !== null) ? [point.values.reduce<number>((sum, value) => sum + (value ?? 0), 0)] : []
     : point.values.filter((value): value is number => value !== null));
