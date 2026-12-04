@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type CSSProperties } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { chartAxis } from "../lib/chart-axis";
 import { compactDay, dateTitle, dayIndex } from "../lib/dates";
 import { useLanguage } from "./language";
@@ -9,24 +9,36 @@ export type PlotPoint = {
   day: string; values: (number | null)[]; details?: string; label?: string;
   marker?: boolean | "manual" | "automatic";
   pointColor?: string; pointStatus?: "manual" | "smart" | "review" | "live";
-  axisCaption?: string; barLabel?: string; partial?: boolean; state?: "missing" | "future";
+  axisCaption?: string; barLabel?: string; segmentLabel?: string; partial?: boolean; state?: "missing" | "future";
 };
-export type PlotKey = { label: string; color: string; dashed?: boolean };
+export type PlotKey = { label: string; color: string; dashed?: boolean; endLabel?: string };
 type DurationDisplay = { format: (value: number, compact?: boolean) => string; ticks: (peak: number) => number[] };
 const width = 720;
 const height = 160;
 
 // All points get the same time slot. Unrecorded values interrupt lines and leave bars empty.
-export function AnalyticsPlot({ points, series, unit, kind = "line", reference, label, zero = false, showLegend = true, calendar = false, connect = false, selectedDay, onSelectDay, duration, barLabels = false, onOpenDay, showEmptyAxis = false }: {
+export function AnalyticsPlot({ points, series, unit, kind = "line", reference, label, zero = false, showLegend = true, calendar = false, connect = false, selectedDay, onSelectDay, duration, barLabels = false, onOpenDay, showEmptyAxis = false, axisUnit = false, valueLabels = false, onPan }: {
   points: PlotPoint[]; series: PlotKey[]; unit: string; kind?: "line" | "stack" | "bars";
   reference?: number | null; label: string; zero?: boolean; showLegend?: boolean; calendar?: boolean; connect?: boolean; selectedDay?: string; onSelectDay?: (day: string) => void;
   duration?: DurationDisplay; barLabels?: boolean; onOpenDay?: (day: string) => void; showEmptyAxis?: boolean;
+  axisUnit?: boolean; valueLabels?: boolean; onPan?: (days: number) => void;
 }) {
   const { language } = useLanguage();
   const en = language === "en";
   const id = useId();
   const [active, setActive] = useState<string | null>(null);
   const [hover, setHover] = useState<number | null>(null);
+  const plot = useRef<HTMLDivElement>(null);
+  const [plotWidth, setPlotWidth] = useState(0);
+  const drag = useRef<{ id: number; x: number; y: number; slots: number; moved: number; horizontal: boolean } | null>(null);
+  const skipClick = useRef(false);
+  useEffect(() => {
+    const element = plot.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => setPlotWidth(entry.contentRect.width));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [points.length]);
   const fallback = points.findLastIndex((point) => point.values[0] !== null);
   const selected = points[hover ?? -1] ?? points.find((point) => point.day === (selectedDay ?? active)) ??
     (fallback >= 0 ? points[fallback] : points.findLast((point) => point.state !== "future") ?? points.at(-1));
@@ -51,7 +63,7 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
     if (!calendar) return Math.min(points.length - 1, Math.max(0, Math.floor(relative * points.length)));
     return points.reduce((nearest, _, index) => Math.abs(x(index) - here) < Math.abs(x(nearest) - here) ? index : nearest, 0);
   };
-  const top = duration ? 24 : barLabels ? 28 : 4;
+  const top = duration ? 24 : barLabels ? 28 : valueLabels ? 23 : 4;
   const y = (value: number) => top + (height - top - 4) * (max - value) / (max - min);
   const index = points.indexOf(selected);
   const formatter = new Intl.NumberFormat(en ? "en-US" : "zh-CN", { maximumFractionDigits: 1 });
@@ -60,6 +72,47 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
   const describe = (point: PlotPoint) => point.state ? point.details : point.values.map((value, i) =>
     `${series[i].label} ${value === null ? noData : duration ? duration.format(value) : `${fmt(value)} ${unit}`}`).join(" · ");
   const rawDates = points.length <= 7 ? points.map((_, i) => i) : [0, 1, 2, 3, 4].map((i) => Math.round(i * (points.length - 1) / 4));
+  const labelCandidates = valueLabels && plotWidth > 0
+    ? points.flatMap((point, i) => point.values[0] === null ? [] : [{ i, label: fmt(point.values[0]), position: x(i) / width * plotWidth }]) : [];
+  const packedLabels: typeof labelCandidates = [];
+  for (const item of [...labelCandidates].sort((a, b) => Number(b.i === index) - Number(a.i === index))) {
+    const room = item.label.length * 2.6 + 2;
+    if (item.position < room || item.position > plotWidth - room) continue;
+    const gap = points.length <= 7 ? 2 : 19;
+    if (packedLabels.every((placed) => Math.abs(item.position - placed.position) >= room + placed.label.length * 2.6 + gap)) packedLabels.push(item);
+  }
+
+  function beginPointer(event: PointerEvent<HTMLButtonElement>) {
+    skipClick.current = false;
+    if (!onPan || !event.isPrimary || event.button !== 0) return;
+    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, slots: points.length, moved: 0, horizontal: false };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function movePointer(event: PointerEvent<HTMLButtonElement>) {
+    const gesture = drag.current;
+    const box = event.currentTarget.getBoundingClientRect();
+    if (gesture && gesture.id === event.pointerId && onPan) {
+      const x = gesture.x - event.clientX;
+      const y = gesture.y - event.clientY;
+      if (!gesture.horizontal && Math.abs(x) < 7) return;
+      if (!gesture.horizontal && Math.abs(y) > Math.abs(x)) return;
+      gesture.horizontal = true;
+      skipClick.current = true;
+      const moved = Math.round(x / box.width * gesture.slots);
+      if (moved !== gesture.moved) {
+        setHover(null);
+        onPan(moved - gesture.moved);
+        gesture.moved = moved;
+      }
+      return;
+    }
+    if (event.pointerType !== "mouse" && event.pointerType !== "pen") return;
+    const i = indexAt((event.clientX - box.left) / box.width);
+    setHover(i);
+    if (!onOpenDay) onSelectDay?.(points[i].day);
+  }
+
   const dateTicks = calendar ? rawDates.filter((i, j) => j === 0 || j === rawDates.length - 1 ||
     x(i) - x(rawDates[j - 1]) > 100 && x(rawDates.at(-1)!) - x(i) > 100) : rawDates;
   return <div className="analytics-chart">
@@ -69,9 +122,11 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
       {!selected.state && selected.details && <small>{selected.details}</small>}
     </div>
     <div className="analytics-plot-frame">
-      <div className="analytics-y" aria-hidden="true">{ticks.map((value) =>
-        <span key={value} style={{ top: `${y(value) / height * 100}%` }}>{duration ? duration.format(value) : fmt(value)}</span>)}</div>
-      <div className="analytics-plot">
+      <div className="analytics-y" aria-hidden="true">
+        {axisUnit && <b className="analytics-axis-unit">{unit}</b>}
+        {ticks.map((value) => <span key={value} style={{ top: `${y(value) / height * 100}%` }}>{duration ? duration.format(value) : fmt(value)}</span>)}
+      </div>
+      <div className="analytics-plot" ref={plot}>
         <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
           {ticks.map((value) => <line className="analytics-grid-line" data-zero={value === 0} key={value} x1={0} x2={width} y1={y(value)} y2={y(value)}/>)}
           {reference != null && <line className="analytics-reference-line" x1={0} x2={width} y1={y(reference)} y2={y(reference)}/>}
@@ -88,19 +143,46 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
                 className="analytics-mark-bar" data-selected={i === index} data-partial={point.partial || undefined} fill={series[j].color}/>;
             });
           }) : series.map((key, j) => {
+            let started = false;
             const path = points.map((point, i) => {
               const value = point.values[j];
               if (value === null) return "";
-              return `${i && (connect || points[i - 1].values[j] !== null) ? "L" : "M"}${x(i)} ${y(value)}`;
+              if (!key.dashed && point.partial) return "";
+              const previous = points[i - 1];
+              const continues = started && previous && (connect || previous.values[j] !== null) && (key.dashed || !previous.partial);
+              started = true;
+              return `${continues ? "L" : "M"}${x(i)} ${y(value)}`;
             }).join(" ");
             return <g key={key.label}>
               <path className="analytics-series-line" d={path} stroke={key.color} strokeDasharray={key.dashed ? "4 5" : undefined}/>
+              {!key.dashed && points.map((point, i) => {
+                const value = point.values[j];
+                const previous = points[i - 1]?.values[j];
+                return point.partial && value !== null && previous != null &&
+                  <path key={point.day} className="analytics-series-line analytics-live-line"
+                    d={`M${x(i - 1)} ${y(previous)} L${x(i)} ${y(value)}`} stroke={key.color}/>;
+              })}
               {points.map((point, i) => point.values[j] !== null && (!key.dashed && points.length <= 32 ||
                 i === index || point.pointStatus || (points[i - 1]?.values[j] == null && points[i + 1]?.values[j] == null))
-                ? <circle key={point.day} className="analytics-mark-point" data-selected={i === index} cx={x(i)} cy={y(point.values[j]!)} r={i === index ? 4.5 : 2.7} fill={point.pointColor ?? key.color} style={point.pointStatus ? { stroke: point.pointColor ?? key.color } : undefined} data-point-status={point.pointStatus}/> : null)}
+                ? <circle key={point.day} className="analytics-mark-point" data-selected={i === index} cx={x(i)} cy={y(point.values[j]!)} r={i === index ? 4.5 : 2.7} fill={point.pointColor ?? key.color} style={point.pointStatus && !key.dashed ? { stroke: point.pointColor ?? key.color } : undefined} data-point-status={!key.dashed ? point.pointStatus : undefined}/> : null)}
             </g>;
           })}
         </svg>
+        {packedLabels.map(({ i, label }) =>
+          <span className="analytics-value-label" key={points[i].day} aria-hidden="true" data-partial={points[i].partial || undefined}
+            style={{ left: `${x(i) / width * 100}%`, top: `${y(points[i].values[0]!) / height * 100}%` }}>{label}</span>)}
+        {series.map((key, j) => {
+          const target = key.endLabel ? points.findLast((point) => point.values[j] !== null) : undefined;
+          return target && <span key={key.label} className="analytics-target-label"
+            style={{ top: `${y(target.values[j]!) / height * 100}%` }}>{key.endLabel}</span>;
+        })}
+        {kind === "stack" && points.map((point, i) => {
+          const value = point.values[0];
+          if (!point.segmentLabel || value === null || y(0) - y(value) < 27 ||
+            plotWidth * Math.min(.068, .68 / points.length) < point.segmentLabel.length * 6 + 7) return null;
+          return <span className="analytics-segment-label" key={point.day} aria-hidden="true"
+            style={{ left: `${x(i) / width * 100}%`, top: `${y(value / 2) / height * 100}%` }}>{point.segmentLabel}</span>;
+        })}
         {points.map((point, i) => {
           const value = point.values.find((entry) => entry !== null);
           return point.marker && value != null && <i key={point.day} aria-hidden="true" className="flexible-dot analytics-flexible-point"
@@ -112,15 +194,12 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
           const total = point.values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
           return <span key={point.day} data-state={point.state} style={{ left: `${x(i) / width * 100}%`, top: `${y(total) / height * 100}%` }}>{point.barLabel}</span>;
         })}</div>}
-        <button type="button" className="analytics-hit" aria-label={`${label} · ${selected.label ?? dateTitle(selected.day, language)} · ${describe(selected)}`}
-          aria-describedby={id} onPointerMove={(event) => {
-            if (event.pointerType === "mouse" || event.pointerType === "pen") {
-              const box = event.currentTarget.getBoundingClientRect();
-              const i = indexAt((event.clientX - box.left) / box.width);
-              setHover(i);
-              if (!onOpenDay) onSelectDay?.(points[i].day);
-            }
-          }} onPointerLeave={() => setHover(null)} onClick={(event) => {
+        <button type="button" className="analytics-hit" data-pan={Boolean(onPan)}
+          aria-label={`${label} · ${selected.label ?? dateTitle(selected.day, language)} · ${describe(selected)}`}
+          aria-describedby={id} onPointerDown={beginPointer} onPointerMove={movePointer}
+          onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}
+          onLostPointerCapture={() => { drag.current = null; }} onPointerLeave={() => setHover(null)} onClick={(event) => {
+            if (event.detail && skipClick.current) { skipClick.current = false; return; }
             if (!event.detail) {
               onOpenDay?.(selected.day);
               return;

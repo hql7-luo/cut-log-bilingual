@@ -52,7 +52,7 @@ export function flexibleMealChange(rows: Row[], day: string, meal: Meal, marked:
   const savedSource = source ?? active?.source ?? "manual";
   const savedScene = scene ?? previous?.payload.scene;
   if (active && active.note === nextNote && active.scene === savedScene && (active.source ?? "manual") === savedSource && JSON.stringify(active.foodIds) === JSON.stringify(foodIds)) return [];
-  return [{ kind: "flexible_meal", id, payload: { day, meal, foodIds, note: nextNote, ...(savedSource === "automatic" ? { source: savedSource } : {}), ...(savedScene ? { scene: savedScene } : {}) }, sample: foods.every(({ sample }) => sample) }];
+  return [{ kind: "flexible_meal", id, payload: { day, meal, foodIds, note: nextNote, ...(savedSource === "automatic" ? { source: savedSource, ...(active?.evidence ? { evidence: active.evidence } : {}) } : {}), ...(savedScene ? { scene: savedScene } : {}) }, sample: foods.every(({ sample }) => sample) }];
 }
 
 // Use the same primary marker and label on every view of a meal date.
@@ -92,19 +92,39 @@ export function flexibleMarkerReason(meal: ReturnType<typeof flexibleMeals>[numb
       scene,
       ...evidence.signals.flatMap((signal) => labels[signal] ? [labels[signal][en ? 1 : 0]] : []),
     ];
-    return [en ? "Possible" : "可能", ...reasons.filter(Boolean)].join(" · ");
+    return [en ? "Automatically suggested" : "自动识别", ...reasons.filter(Boolean)].join(" · ");
   }
-  return en ? `Possible · ${scene ? scene + " · " : ""}meal size and logged dietary context` :
-    `可能 · ${scene ? scene + " · " : ""}份量及已记录饮食有明显变化`;
+  return en ? `Automatically suggested · ${scene ? scene + " · " : ""}meal size and logged dietary context` :
+    `自动识别 · ${scene ? scene + " · " : ""}份量及已记录饮食有明显变化`;
 }
 
-export function flexibleMealOverview(rows: Row[], today: string) {
-  const meals = flexibleMeals(rows, today);
+export function flexibleMealOverview(rows: Row[], today: string, meals = flexibleMeals(rows, today)) {
   const latest = meals[0] ?? null;
   return { latest, daysSince: latest ? dayIndex(today) - dayIndex(latest.day) : null, recent: meals.slice(0, 5),
     tagDays: [...new Set(meals.map(({ day }) => day))].map((day) => ({ day })),
     thisWeek: meals.filter(({ day }) => day >= weekStart(today)).length,
     last30: meals.filter(({ day }) => day >= shiftDay(today, -29)).length };
+}
+
+export const FLEXIBLE_MEAL_REFERENCE_DAYS = 7;
+export const flexiblePlanCopy = {
+  reference_only: ["记录还不足，先按 7 天间隔作参考。", "Use the 7-day reference while more data are recorded."],
+  flexible: ["近期记录足够，按自己的用餐安排选择日期即可。", "Recent records support planning around your own schedule."],
+  recovery: ["近期恢复偏弱，优先保证正常饮食与休息，按方便的日期安排。", "Keep meals and rest regular while recovery is limited. Choose a date that works for you."],
+  review: ["近期趋势或放纵餐频率有变化，可以先回顾饮食记录，再按自己的安排决定。", "Review recent logs and meal frequency, then plan around your schedule."],
+} as const;
+
+export function flexibleMealPlan(overview: ReturnType<typeof flexibleMealOverview>, day: string, advice?: ReturnType<typeof flexibleAdvice>) {
+  const last = overview.latest?.day ?? null;
+  const referenceDate = last ? shiftDay(last, FLEXIBLE_MEAL_REFERENCE_DAYS) : null;
+  const context = advice?.planning;
+  let code: keyof typeof flexiblePlanCopy = "reference_only";
+  if (context) {
+    code = context.recovery ? "recovery" : context.weight === "slow" || context.weight === "plateau" ||
+      context.short >= 0 || context.long >= 0 || overview.last30 > Math.ceil(30 / FLEXIBLE_MEAL_REFERENCE_DAYS) ? "review" : "flexible";
+  }
+  return { referenceDate, intervalDays: FLEXIBLE_MEAL_REFERENCE_DAYS, referenceReached: referenceDate ? day >= referenceDate : null,
+    code, basis: context ? "logged_context" as const : "interval_only" as const };
 }
 
 export type BalanceRange = "week" | "7" | "30";
@@ -176,15 +196,21 @@ export function flexibleAdvice(rows: Row[], profile: Profile, today: string, nig
   const before = latest && weights.findLast(({ day }) => day < latest.day && day >= shiftDay(latest.day, -7));
   const fluctuation = Boolean(latest && latest.day >= shiftDay(today, -3) && before && after && after.day > latest.day && after.kg > before.kg);
   const evidence = { confirmed_7_days: recent.confirmedDays, confirmed_30_days: longer.confirmedDays };
-  const result = (code: keyof typeof flexibleAdviceCopy) => ({ code, fluctuation, evidence });
+  type Planning = { short: number; long: number; weight: ReturnType<typeof analyzeWeight>["status"]; recovery: boolean };
+  const result = (code: keyof typeof flexibleAdviceCopy, planning: Planning | null = null) => ({ code, fluctuation, evidence, planning });
   if (recent.confirmedDays < 5 || recent.confirmed === null) return result("insufficient");
   const trend = analyzeWeight(source, profile, today, nights, false, sleepCurrent, steps);
+  const hasRecoveryContext = sleepCurrent && nights.some(({ day }) => day >= shiftDay(today, -6) && day <= today) ||
+    recordsOf(source, "workout").some(({ payload }) => payload.day >= shiftDay(today, -6) && payload.day <= today);
+  const planning = hasRecoveryContext && longer.confirmedDays >= 20 && longer.confirmed !== null && trend.loss !== null
+    ? { short: recent.confirmed, long: longer.confirmed, weight: trend.status,
+      recovery: trend.evidence.weaker || trend.evidence.poorSleep } : null;
   const goal = deficitGoal(profile);
   const largerDeficit = recent.confirmed / recent.confirmedDays < -goal.max ||
     (longer.confirmedDays >= 20 && longer.confirmed !== null && longer.confirmed / longer.confirmedDays < -goal.max);
-  if (largerDeficit && (trend.evidence.weaker || trend.evidence.poorSleep)) return result("recovery");
+  if (largerDeficit && (trend.evidence.weaker || trend.evidence.poorSleep)) return result("recovery", planning);
   const consistentSurplus = recent.confirmed > 0 && recent.days.filter(({ kcal, status }) => status === "confirmed_log" && (kcal ?? 0) > 0).length >= 2;
-  if (consistentSurplus && longer.confirmedDays >= 20 && (trend.status === "slow" || trend.status === "plateau")) return result("reset_routine");
-  if (latest && latest.day >= shiftDay(today, -7) && recent.confirmed < 0) return result("maintain");
-  return result("usual");
+  if (consistentSurplus && longer.confirmedDays >= 20 && (trend.status === "slow" || trend.status === "plateau")) return result("reset_routine", planning);
+  if (latest && latest.day >= shiftDay(today, -7) && recent.confirmed < 0) return result("maintain", planning);
+  return result("usual", planning);
 }

@@ -6,7 +6,7 @@ import { calendarStats, type CalendarDayStats } from "../lib/calendar";
 import { reviewTdeeCalibrations, type CalibrationResult } from "../lib/calibration";
 import { compactDay, dateTitle, isDay, shiftDay, todayLA } from "../lib/dates";
 import { recordMealPreference, withFlexibleReconciliation } from "../lib/meal-intent";
-import { flexibleMealChange, flexibleMealId, flexibleMeals } from "../lib/flexible-meals";
+import { flexibleMealChange, flexibleMealId, flexibleMeals, flexibleMarkerReason } from "../lib/flexible-meals";
 import { FlexibleMealEditor, FlexibleMeals } from "./flexible-meals";
 import { downloadCsv } from "../lib/export";
 import { DEFAULT_PROFILE, makeId, recordsOf, type Change,
@@ -56,7 +56,7 @@ const offline: Providers = { ai: false, usda: false, vision: false };
 
 type FoodDialog = { kind: "food"; day: string; meal?: Meal; items?: FoodDraft[]; keepDay?: boolean; shortcut?: boolean; row?: LogRow<"food"> };
 type Dialog = FoodDialog
-  | { kind: "flexible"; day: string; meal: Meal; marked: boolean; note?: string }
+  | { kind: "flexible"; day: string; meal: Meal; marked: boolean; note?: string; source?: "manual" | "automatic" }
   | { kind: "training"; day?: string; row?: LogRow<"workout">; plan?: SuggestedPlan }
   | { kind: "weight"; day?: string; row?: LogRow<"weight"> } | { kind: "date-picker" };
 
@@ -112,9 +112,9 @@ function FoodHistory({ today, day, stats, onFoodComplete, rows, presets, open, e
           const tag = tags.find((entry) => entry.meal === meal);
           const en = language === "en";
           return <>
-            {tag && <span className="food-flexible-badge" data-source={tag.source}>
+            {tag && <span className="food-flexible-badge" data-source={tag.source} title={flexibleMarkerReason(tag, en)}>
               <i className="flexible-dot" data-source={tag.source}/>
-              {tag.source === "automatic" ? (en ? "Possible flexible meal" : "可能的放纵餐") : (en ? "Flexible Meal" : "放纵餐")}
+              {en ? "Flexible Meal" : "放纵餐"}
               {tag.source === "automatic" && <button type="button" aria-label={en ? "Remove automatic tag" : "取消自动标记"}
                 onClick={() => removeTag(meal)}>×</button>}
             </span>}
@@ -489,7 +489,7 @@ function Tracker() {
       {!store.ready ? <div className="card loading-card" role="status">{t(store.problem || "正在载入记录…")}</div> : <>
         {page === "sleep" && <SleepPage saveSegments={(payload) => saveRecords([{ kind: "sleep_segments", id: payload.day, payload }])} windowDays={sleepRange} setWindowDays={setSleepRange} steps={steps} view={sleep} rows={store.rows} profile={profile} day={viewedDay} today={today} select={selectDay}/>}
         {page === "today" && <Dashboard today={today} profile={profile} dayStats={dayStats} stepHistory={stepHistory} correctSteps={correctSteps}
-          records={store.rows} foods={foods} workouts={workouts} weights={weights}
+          records={store.rows} foods={foods} workouts={workouts} weights={weights} nights={sleep.nights} sleepCurrent={sleep.status === "ready" || sleep.status === "demo"}
           accountScope={session?.user.id ?? "guest"} confirmYesterday={(day) => markFoodComplete(day, true)} openDay={selectDay}
           overviewHealth={<SleepOverview now={now} steps={steps} view={sleep} rows={store.rows} profile={profile} day={viewedDay} today={today}
             saveTrainingCycle={saveTrainingCycle}/>}
@@ -504,7 +504,7 @@ function Tracker() {
           {foodView === "day" ? <FoodHistory today={today} day={viewedDay} stats={dayStats}
           onFoodComplete={(complete) => markFoodComplete(viewedDay, complete)}
           tags={tags.filter(({ day }) => day === viewedDay)} editTag={(meal, tag) =>
-            setDialog({ kind: "flexible", day: viewedDay, meal, marked: Boolean(tag), note: tag?.note })}
+            setDialog({ kind: "flexible", day: viewedDay, meal, marked: Boolean(tag), note: tag?.note, source: tag?.source })}
           removeTag={(meal) => { void saveRecords((rows) => flexibleMealChange(rows, viewedDay, meal, false))
             .catch((error) => notify((error as Error).message)); }}
           rows={foods} presets={presets} open={addFoodOnDate} edit={editFood} remove={remove}
@@ -580,12 +580,12 @@ function Tracker() {
     {dialog?.kind === "date-picker" && datePickerMode && <MonthDatePicker steps={steps} rows={store.rows} profile={profile} today={today}
       mode={datePickerMode} selected={viewedDay} close={close} select={(day) => { selectDay(day); close(); }}/>}
     {dialog?.kind === "flexible" && <FlexibleMealEditor {...dialog} close={close}
-      save={async (marked, note) => {
+      save={async (marked, note, source) => {
         await saveRecords((rows) => {
           if (marked && !recordsOf(rows, "food").some(({ payload }) => payload.day === dialog.day && payload.meal === dialog.meal)) {
             throw new Error(language === "en" ? "This meal has no food records." : "该餐次没有饮食记录。");
           }
-          return flexibleMealChange(rows, dialog.day, dialog.meal, marked, note, undefined, "manual");
+          return flexibleMealChange(rows, dialog.day, dialog.meal, marked, note, undefined, source);
         });
       }}/>}
     {dialog?.kind === "food" && <FoodModal mealRows={analyticsRows(store.rows)} smartFlexible={profile.smartFlexibleMeals !== false}

@@ -1,9 +1,11 @@
 import { analyticsRows } from "./analytics.ts";
 import { isDay, shiftDay, weekStart } from "./dates.ts";
 import type { Language } from "./locale.ts";
-import { MUSCLES, workoutMuscles, type LogRow } from "./model.ts";
+import { trainingRole } from "./training-load.ts";
+import { MUSCLES, workoutMuscles, type LogRow, type Muscle } from "./model.ts";
 
-const durationBucket = (day: string) => ({ day, minutes: [0, 0, 0], timed: 0, untimed: 0 });
+type StrengthDuration = { muscles: Muscle[]; accessory: boolean; minutes: number | null };
+const durationBucket = (day: string) => ({ day, minutes: [0, 0, 0], timed: 0, untimed: 0, strength: [] as StrengthDuration[] });
 
 // Keep recorded durations in minutes and format only the displayed values.
 export function formatWorkoutDuration(minutes: number, language: Language, compact = false) {
@@ -39,12 +41,19 @@ export function workoutAnalytics(rows: LogRow<"workout">[], today: string, muscl
       for (const muscle of workoutMuscles(workout)) muscleDates.get(muscle)?.add(workout.day);
     }
     const kind = workout.kind === "strength" ? 0 : workout.kind === "basketball" ? 1 : 2;
-    for (const bucket of [byWeek.get(weekStart(workout.day)), byDay.get(workout.day)]) {
+    const minutes = workout.minutes;
+    const timed = minutes !== null && Number.isFinite(minutes) && minutes >= 0;
+    const daily = byDay.get(workout.day);
+    if (kind === 0 && daily) {
+      const muscles = MUSCLES.filter((muscle) => workoutMuscles(workout).includes(muscle));
+      daily.strength.push({ muscles, accessory: trainingRole(workout) === "accessory", minutes: timed ? minutes : null });
+    }
+    for (const bucket of [byWeek.get(weekStart(workout.day)), daily]) {
       if (!bucket) continue;
-      if (workout.minutes === null || !Number.isFinite(workout.minutes) || workout.minutes < 0) {
+      if (!timed) {
         bucket.untimed++;
       } else {
-        bucket.minutes[kind] += workout.minutes;
+        bucket.minutes[kind] += minutes;
         bucket.timed++;
       }
     }

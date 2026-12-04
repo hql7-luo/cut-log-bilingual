@@ -2,7 +2,7 @@
 
 import { calendarPeriod, calendarStats, shiftMonth } from "../lib/calendar";
 import { dateTitle, shiftDay } from "../lib/dates";
-import { flexibleMarker, flexibleMeals } from "../lib/flexible-meals";
+import { flexibleMarker, flexibleMarkerReason, flexibleMeals } from "../lib/flexible-meals";
 import { MEALS, MEAL_LABELS, recordsOf, type Profile, type Row } from "../lib/model";
 import { foodTotals, whole } from "../lib/nutrition";
 import type { StepIndex } from "../lib/steps";
@@ -33,10 +33,11 @@ export function FoodPeriod({ rows, profile, steps, day, today, view, select, bro
     const value = stats.kcal === null ? undefined : `${whole.format(stats.kcal)} kcal`;
     const abbreviated = { manual: en ? "Manual" : "手动记全", smart: en ? "Inferred" : "智能记全",
       review: en ? "Review" : "待核对", unrecorded: en ? "No log" : "未记录" }[stats.foodCompletion];
-    return { day: stats.day, value, meals, status, flexible: flexibleMarker(dayTags),
+    const flexibleTitle = dayTags.map((tag) => flexibleMarkerReason(tag, en)).join(" · ");
+    return { day: stats.day, value, meals, status, flexible: flexibleMarker(dayTags), flexibleTitle,
       foodSummary: primary[0] ? t(primary[0].name) : undefined,
       caption: stats.day <= today ? abbreviated : undefined,
-      label: [value, primary[0] && t(primary[0].name), status, dayTags.length ? (en ? "Flexible Meal" : "放纵餐") : ""].filter(Boolean).join(" · "),
+      label: [value, primary[0] && t(primary[0].name), status, dayTags.length ? (en ? "Flexible Day" : "放纵日") + " · " + flexibleTitle : ""].filter(Boolean).join(" · "),
     };
   });
   function move(offset: number) {
@@ -48,9 +49,9 @@ export function FoodPeriod({ rows, profile, steps, day, today, view, select, bro
     <PeriodHeading label={label} canAdvance={end < today} move={move}/>
     <p className="fine">{en ? "Logged intake" : "累计已记摄入"} <strong>{recorded ? `${whole.format(consumed)} kcal` : "—"}</strong> · {recorded}/{elapsed} {en ? "days recorded" : "天有记录"}</p>
     {view === "month" ? <CalendarGrid days={summaries} selected={day} today={today} select={select} food/> :
-      <ul className="food-week">{summaries.map(({ day: date, meals, value, status, flexible }) =>
+      <ul className="food-week">{summaries.map(({ day: date, meals, value, status, flexible, flexibleTitle }) =>
         <li key={date}><button type="button" className="food-week-day" onClick={() => select(date)} disabled={date > today}>
-          <strong>{dateTitle(date, language)}{flexible && <i className="flexible-dot" data-source={flexible} title={en ? "Flexible Meal" : "放纵餐"}/>}</strong>
+          <strong>{dateTitle(date, language)}{flexible && <i className="flexible-dot" data-source={flexible} title={flexibleTitle} aria-label={en ? "Flexible Day" : "放纵日"}/>}</strong>
           <span>{date > today ? (en ? "Future date" : "未来日期") : meals.join(" · ") || "—"}</span>
           <strong>{value ?? "—"}</strong><small>{status}</small>
         </button></li>)}</ul>}
