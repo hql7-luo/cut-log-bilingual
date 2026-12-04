@@ -1,9 +1,10 @@
 import { isDay, todayLA } from "./dates.ts";
+import { normalizedSleepSegments } from "./sleep.ts";
 import type { StepDay } from "./steps.ts";
-import { FLEXIBLE_MEAL_SCENES, HEALTH_EVENT_KINDS, isRir, MEALS, WORKOUT_KINDS, rowKey, type Change, type Row } from "./model.ts";
+import { FLEXIBLE_MEAL_SCENES, HEALTH_EVENT_KINDS, isRir, MEALS, NUTRITION_ORIGINS, WORKOUT_KINDS, rowKey, type Change, type Row } from "./model.ts";
 
 export const MAX_BACKUP_BYTES = 8 * 1024 * 1024;
-export const BACKUP_KINDS = ["profile", "food", "food_day", "workout", "weight", "activity", "food_preset", "workout_preset", "strength_exercise", "meal_combo", "health_event", "flexible_meal"] as const;
+export const BACKUP_KINDS = ["profile", "food", "food_day", "workout", "weight", "activity", "food_preset", "workout_preset", "strength_exercise", "meal_combo", "health_event", "flexible_meal", "sleep_segments"] as const;
 
 type ObjectValue = Record<string, unknown>;
 type SavedRecord = Omit<Change, "payload"> & { payload: NonNullable<Change["payload"]> };
@@ -59,7 +60,9 @@ function normalizedRecord(entry: unknown, scope: BackupScope): SavedRecord {
       && (p.smartFoodCompletion === undefined || typeof p.smartFoodCompletion === "boolean")
       && (p.trainingCycle === undefined || object(p.trainingCycle)),
     food: () => day(p.day) && text(p.name) && finite(p.amount) && text(p.unit) && MEALS.some((meal) => meal === p.meal)
+      && (p.nutritionOrigin === undefined || NUTRITION_ORIGINS.some((origin) => origin === p.nutritionOrigin))
       && (p.spec == null || foodSpec(p.spec)) && (p.mealScene === undefined || FLEXIBLE_MEAL_SCENES.some((scene) => scene === p.mealScene)),
+    sleep_segments: () => day(p.day) && p.day === entry.id && normalizedSleepSegments(p.day, p.segments) !== null,
     flexible_meal: () => day(p.day) && MEALS.some((meal) => meal === p.meal)
       && entry.id === [p.day, p.meal].join("-") && typeof p.note === "string" && p.note.length <= 500
       && (p.scene === undefined || FLEXIBLE_MEAL_SCENES.some((scene) => scene === p.scene))

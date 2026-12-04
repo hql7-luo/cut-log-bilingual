@@ -1,6 +1,6 @@
 import type { StepIndex } from "./steps.ts";
 import { analyticsRows, mean } from "./analytics.ts";
-import { historicalEnergyStats } from "./calendar.ts";
+import { calendarStats, historicalEnergyStats } from "./calendar.ts";
 import { measuredWeightSlope, weightVariation } from "./calibration.ts";
 import { dayIndex, isDay, shiftDay } from "./dates.ts";
 import { eventsInRange } from "./health-events.ts";
@@ -60,7 +60,11 @@ export function analyzeWeight(rows: Row[], profile: Profile, today: string, nigh
   const priorTraining = minutes(false);
   const loadShift = Math.abs(recentTraining - priorTraining) >= 60 && Math.abs(recentTraining - priorTraining) >= Math.max(recentTraining, priorTraining) * .35;
   const noisy = short.noisy || medium.noisy || Boolean(recent !== null && latest && Math.abs(latest.kg - recent) >= Math.max(.8, recent * .01));
-  const wellLogged = energy.confirmedDays >= 23 && energy.confirmedAverage !== null && energy.confirmedAverage >= 150;
+  const uncertainDays = calendarStats(source, profile, shiftDay(today, -30), shiftDay(today, -1), today, undefined, steps).days;
+  const higherIntake = uncertainDays.filter(({ shortfall }) => shortfall !== null)
+    .reduce((total, { kcalHighOffset }) => total + kcalHighOffset, 0) / Math.max(1, energy.confirmedDays);
+  const conservativeDeficit = energy.confirmedAverage === null ? null : energy.confirmedAverage - higherIntake;
+  const wellLogged = energy.confirmedDays >= 23 && conservativeDeficit !== null && conservativeDeficit >= 150;
   const flat = enough && Math.abs(short.loss!) < .15 && Math.abs(medium.loss!) < .15;
   const plateau = flat && wellLogged && !loadShift && !noisy && !events;
   const slower = loss !== null && short.loss! < goal.min - .1 && medium.loss! < goal.min - .1;

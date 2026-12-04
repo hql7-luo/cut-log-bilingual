@@ -68,16 +68,17 @@ function comparison(baseline: Night[], recent: Night[], read: (night: Night) => 
 
 }
 
-export type SleepFinding = "short-night" | "short-week" | "rem-lower" | "rem-higher" | "deep-lower" | "deep-higher" | "core-lower" | "core-higher" | "continuity" | "timing" | "vitals" | "steady" | "limited";
+export type SleepFinding = "short-night" | "short-week" | "rem-lower" | "rem-higher" | "deep-lower" | "deep-higher" | "core-lower" | "core-higher" | "continuity" | "bedtime" | "wake-time" | "vitals" | "steady" | "limited";
 
 export function sleepQuality(nights: Night[], profile: Profile, rows: Row[], day: string) {
-  const week = sleepTrend(nights, day, 7);
-  const month = sleepTrend(nights, day, 30);
+  const week = sleepTrend(nights, day, 7, rows);
+  const month = sleepTrend(nights, day, 30, rows);
   const recent = week.slots.flatMap(({ night }) => night ? [night] : []);
   const baseline = month.slots.slice(0, -7).flatMap(({ night }) => night ? [night] : []);
   const prior = sleepTrend(baseline, shiftDay(day, -7), 23);
   const night = week.slots.at(-1)?.night;
   const phases = night ? sleepStages(night) : null;
+  const dailySleep = week.slots.at(-1)?.sleep;
   const goal = valid(profile.sleepGoalMinutes) || 420;
   const total = comparison(baseline, recent, (n) => valid(n.asleep_minutes), 30, .07, 0);
   const stages = (stage: Stage, minutesFloor: number, shareFloor: number) => {
@@ -104,9 +105,12 @@ export function sleepQuality(nights: Night[], profile: Profile, rows: Row[], day
   const asleepShare = comparison(baseline, recent, (n) => sleepStages(n).onset_to_wake_share, 5, .05, -1);
   const heart = comparison(baseline, recent, (n) => valid(n.resting_hr) || null, 4, .06, 1);
   const hrv = comparison(baseline, recent, (n) => valid(n.hrv_ms) || null, 6, .16, -1);
-  const regularity = recent.length >= 4 && baseline.length >= 7 && (
-    (week.bedtime?.spread ?? 0) >= (prior.bedtime?.spread ?? 0) + 60 ||
-    (week.wake?.spread ?? 0) >= (prior.wake?.spread ?? 0) + 60);
+  const timing = ("bedtime wake".split(" ") as ("bedtime" | "wake")[]).flatMap((key) => {
+    const spread = week[key]?.spread;
+    const priorSpread = prior[key]?.spread;
+    return recent.length >= 4 && baseline.length >= 7 && spread !== undefined && priorSpread !== undefined && spread >= priorSpread + 60
+      ? [{ key, change: spread - priorSpread }] : [];
+  }).sort((a, b) => b.change - a.change);
   const contextStart = shiftDay(day, -6);
   const sessions = recordsOf(rows, "workout").filter(({ payload }) => payload.day >= contextStart && payload.day <= day &&
     ((typeof payload.minutes === "number" && payload.minutes >= 30) || payload.intensity === "vigorous"));
@@ -117,7 +121,7 @@ export function sleepQuality(nights: Night[], profile: Profile, rows: Row[], day
   else if (week.count >= 4 && week.average !== null && week.average <= goal - 30) findings.push("short-week");
   if (heart.changed && hrv.changed) findings.push("vitals");
   if (awake.changed || efficiency.changed) findings.push("continuity");
-  if (regularity) findings.push("timing");
+  for (const { key } of timing) findings.push(key === "bedtime" ? "bedtime" : "wake-time");
   const measures = { total, core, deep, rem, awake, efficiency, asleepShare, heart, hrv };
   const changes = SLEEP_STAGES.filter((stage) => measures[stage].interpretation === "composition").sort((a, b) =>
     Math.abs(measures[b].share.recent! - measures[b].share.baseline!) - Math.abs(measures[a].share.recent! - measures[a].share.baseline!));
@@ -128,7 +132,7 @@ export function sleepQuality(nights: Night[], profile: Profile, rows: Row[], day
   return { date: day, night_recorded: Boolean(night), last_recorded_date: month.slots.findLast((slot) => slot.night)?.day ?? null, goal_minutes: goal, phases,
     windows: [{ days: 7, nights: week.count, average_minutes: week.average, bedtime: week.bedtime, wake: week.wake },
       { days: 30, nights: month.count, average_minutes: month.average, bedtime: month.bedtime, wake: month.wake }],
-    baseline_nights: baseline.length, measures,
+    baseline_nights: baseline.length, measures, daily_sleep: dailySleep,
     context: { loaded_sessions_7_days: sessions.length, events }, findings: findings.slice(0, 3), recoveryConcern };
 }
 
@@ -142,7 +146,8 @@ export const sleepFindingCopy: Record<SleepFinding, readonly [string, string]> =
   "core-lower": ["近一周核心睡眠占比持续低于个人基线。", "Estimated core sleep share has been below your baseline on several nights."],
   "core-higher": ["近一周核心睡眠占比持续高于个人基线。", "Estimated core sleep share has been above your baseline on several nights."],
   continuity: ["近期清醒时间增加或区间睡眠占比下降，睡眠可能更容易中断。", "More awake time or a lower asleep share suggests less continuous sleep."],
-  timing: ["近一周入睡或起床时间波动增大，可以优先稳定起床时间。", "Bedtime or wake time varied more this week. A consistent wake time may help."],
+  bedtime: ["近期入睡时间波动增大。", "Bedtime varied more than usual."],
+  "wake-time": ["近期起床时间波动增大。", "Wake time varied more than usual."],
   vitals: ["近期静息心率偏高且 HRV 偏低，结合身体感受和训练负荷观察恢复。", "Resting heart rate was higher and HRV lower than usual. Consider how you feel and your recent training load."],
   steady: ["近期睡眠时长接近个人目标，可用指标未见持续偏离。", "Recent sleep was close to your goal, with no sustained change in the available readings."],
   limited: ["目前记录不足以判断睡眠质量趋势。", "There are too few readings for a sleep-quality trend."],
@@ -171,9 +176,13 @@ export function sleepGuidance(quality: ReturnType<typeof sleepQuality>, training
       }
       actionZh = current ? "今晚提前 30–60 分钟准备睡觉。" : "下一晚可以提前 30–60 分钟准备睡觉。";
       actionEn = current ? "Start winding down 30–60 minutes earlier tonight." : "Start winding down 30–60 minutes earlier the next night.";
-      if (nap) {
+      if (nap && !quality.daily_sleep?.extraMinutes) {
         actionZh += " 如果白天明显困倦，可以在下午 3 点前小睡 15–20 分钟。";
         actionEn += " If you feel very sleepy, consider a 15–20 minute nap before 3 p.m.";
+      }
+      if (current && quality.daily_sleep?.extraMinutes) {
+        actionZh += ` 今天已补觉 ${minutes(quality.daily_sleep.extraMinutes, false)}，今晚保持原定作息。`;
+        actionEn += ` You already logged ${minutes(quality.daily_sleep.extraMinutes, true)} of additional sleep today. Keep your usual schedule tonight.`;
       }
       if (current && trainingToday) {
         actionZh += " 今天已训练，接下来优先吃够、补水和休息。";
@@ -190,12 +199,15 @@ export function sleepGuidance(quality: ReturnType<typeof sleepQuality>, training
       }
       actionZh = "可以回看晚间咖啡因、饮酒或压力是否有变化。";
       actionEn = "Check whether evening caffeine, alcohol or stress changed.";
-    } else if (code === "timing") {
-      const spread = quality.windows[0].wake?.spread;
-      zh = spread == null ? "近期作息比平时更不规律。" : `近一周的起床时间相差最多约 ${minutes(spread, false)}。`;
-      en = spread == null ? "Sleep timing varied more than usual." : `Wake times this week spanned about ${minutes(spread, true)}.`;
-      actionZh = "未来几天尽量在相近时间起床。";
-      actionEn = "Aim to wake around the same time over the next few days.";
+    } else if (code === "bedtime" || code === "wake-time") {
+      const bedtime = code === "bedtime";
+      const spread = quality.windows[0][bedtime ? "bedtime" : "wake"]?.spread;
+      if (spread != null) {
+        zh = `近一周的${bedtime ? "入睡" : "起床"}时间相差最多约 ${minutes(spread, false)}。`;
+        en = `${bedtime ? "Bedtimes" : "Wake times"} this week spanned about ${minutes(spread, true)}.`;
+      }
+      actionZh = bedtime ? "未来几晚可以在相近时间开始睡前准备。" : "未来几天尽量在相近时间起床。";
+      actionEn = bedtime ? "Start winding down around the same time over the next few evenings." : "Aim to wake around the same time over the next few days.";
     } else if (code === "vitals") {
       actionZh = current && trainingToday ? "今天的训练已完成，接下来留出恢复时间。" :
         "如果下次训练前仍明显疲劳，可降低强度，工作组留几次余力。";

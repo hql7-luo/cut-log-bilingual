@@ -75,6 +75,14 @@ export function recordsCsv(rows: Row[], language: Language = "zh", sleep?: Sleep
       data.push([row.kind, row.kind === "food_day" ? row.id : row.kind === "health_event" ? (row.payload as import("./model.ts").HealthEvent).start : null, null, row.id, ...Array(16).fill(null), JSON.stringify(row.payload)]);
     }
   }
+  for (const { id, payload } of recordsOf(clean, "sleep_segments")) {
+    for (const segment of payload.segments) {
+      const line: CsvCell[] = [language === "en" ? "Sleep segment" : "睡眠分段", payload.day, segment.kind, null,
+        ...Array(8).fill(null), Math.round((Date.parse(segment.endAt) - Date.parse(segment.startAt)) / 60_000),
+        ...Array(7).fill(null), JSON.stringify(segment), id, null, null, null, segment.startAt, segment.endAt];
+      data.push(line);
+    }
+  }
   for (const night of sleep?.nights ?? []) {
     data.push([t("睡眠"), night.day, null, null, null, null, null, null, null, null, null, "Muse · Apple Health",
       night.asleep_minutes, null, null, null, null, null, null, null, JSON.stringify(night), night.day, null, null, null,
