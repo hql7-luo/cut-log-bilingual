@@ -8,8 +8,9 @@ import { HEALTH_WINDOWS, focusHealth, healthSummary, type HealthSummary, type He
 import type { Translate } from "../lib/locale";
 import { deficitGoal, weeklyLossGoal } from "../lib/energy";
 import { number, whole } from "../lib/nutrition";
+import { sleepGuidance, sleepQuality } from "../lib/sleep-quality";
 import { sleepDuration } from "../lib/sleep";
-import type { Profile, Row } from "../lib/model";
+import { recordsOf, type Profile, type Row } from "../lib/model";
 import type { SleepView } from "../lib/use-sleep";
 import { balanceAmount } from "./energy-balance";
 import { useLanguage } from "./language";
@@ -24,8 +25,8 @@ const actions: Record<HealthSummary["priority"], [string, string]> = {
     "Sleep ran short during a week with frequent strength sessions. Consider a light day before your next session and leave time for sleep tonight."],
   "sleep-goal": ["睡眠时长低于你设的目标。可以先按起床时间往前安排入睡，留足睡眠时间。",
     "Sleep was shorter than your own goal. Work back from your wake time to leave room for the sleep you planned."],
-  "sleep-shorter": ["有记录的睡眠时长比前一段短。下一晚可以先给睡眠留出和往常一样的时间。",
-    "Logged sleep was shorter than your earlier records. Set aside your usual amount of time for sleep on the next night."],
+  "sleep-shorter": ["近期睡得较少。如果早上必须按时起床，可以从今晚提前半小时开始准备睡觉。",
+    "Recent sleep was shorter. If your morning start is fixed, try winding down half an hour earlier tonight."],
   "strength-down": ["同一动作的可比工作组重复回落。下次先沿用同一器械和设定，把负重与次数都记下来。",
     "Comparable working sets declined more than once. At your next session, use the same setup and record both load and reps."],
   protein: ["完整饮食记录里的蛋白质低于对应目标。下一餐可以先安排一份常吃的蛋白质食物。",
@@ -250,9 +251,9 @@ function SleepEvidence({ summary, status, en }: { summary: HealthSummary; status
   </section>;
 }
 
-export function HealthAdvice({ view, rows, profile, day, today, showMuse = true, steps, training = false, saveTrainingCycle }: {
+export function HealthAdvice({ view, rows, profile, day, today, showMuse = true, steps, training = false, saveTrainingCycle, now }: {
   view: SleepView; rows: Row[]; profile: Profile; day: string; today: string; steps: StepIndex; showMuse?: boolean;
-  training?: boolean; saveTrainingCycle?: SaveTrainingCycle;
+  training?: boolean; saveTrainingCycle?: SaveTrainingCycle; now?: Date;
 }) {
   const { language, t } = useLanguage();
   const en = language === "en";
@@ -263,6 +264,15 @@ export function HealthAdvice({ view, rows, profile, day, today, showMuse = true,
   const summary = (selection?.day === day ? summaries.find(({ window }) => window === selection.window) : undefined) ?? focus;
   const window = summary.window;
   const positive = positiveText(summary, en, t);
+  const sleepCurrent = view.status === "ready" || view.status === "demo";
+  const quality = useMemo(() => sleepCurrent ? sleepQuality(view.nights, profile, rows, day) : null,
+    [sleepCurrent, view.nights, profile, rows, day]);
+  const hasTraining = recordsOf(rows, "workout").some(({ payload }) => payload.day === day);
+  const guidance = quality ? sleepGuidance(quality, hasTraining, now ?? new Date()) : [];
+  const sleepPriority = ["sleep-goal", "sleep-shorter", "wake-time", "recovery", "continue"].includes(summary.priority);
+  const sleepFirst = guidance.some(({ code }) => code !== "steady" && code !== "limited");
+  const displayed = sleepFirst || sleepPriority ? guidance.slice(0, sleepPriority ? 3 : 2) : [];
+  const showPriority = !displayed.length || !sleepPriority;
   const muse = showMuse && view.reports.find((report) => report.kind === "daily" && report.day === summary.end);
   return <section className="card padded health-advice">
     <CardHead title={en ? "Health advice" : "健康建议"} icon="sparkle"/>
@@ -270,8 +280,10 @@ export function HealthAdvice({ view, rows, profile, day, today, showMuse = true,
       <div className="health-priority-heading"><strong>{en ? "Your next step" : "先做这一件事"}</strong>
         {window !== 1 && <small>{en ? `Last ${window} days` : `过去 ${window} 天`}</small>}
       </div>
-      <p>{actions[summary.priority][en ? 1 : 0]}</p>
-      {positive && <p className="health-positive"><Icon name="check" size={16}/>{positive}</p>}
+      {displayed.map((item) => <p key={item.code}>{en ? item.finding_en : item.finding_zh}
+        {(en ? item.action_en : item.action_zh) && <> <strong>{en ? item.action_en : item.action_zh}</strong></>}</p>)}
+      {showPriority && <p>{actions[summary.priority][en ? 1 : 0]}</p>}
+      {!displayed.length && positive &&  <p className="health-positive"><Icon name="check" size={16}/>{positive}</p>}
     </div>
     {summary.example && <p className="health-detail-note">{en ? "Based on sample data" : "以上基于示例记录"}</p>}
     {training && <TrainingRecommendation steps={steps} rows={rows} profile={profile} nights={view.nights} day={day} today={today}
@@ -290,6 +302,12 @@ export function HealthAdvice({ view, rows, profile, day, today, showMuse = true,
         <WeightEvidence summary={summary} profile={profile} en={en}/>
         <StrengthEvidence summary={summary} en={en}/>
         <SleepEvidence summary={summary} status={view.status} en={en}/>
+        {quality && <section className="health-evidence">
+          <h3>{en ? "Sleep trend basis" : "睡眠趋势依据"}</h3>
+          <p>{en ? `Last 7 days ${quality.windows[0].nights}/7 nights · personal baseline ${quality.baseline_nights}/23 nights` :
+            `近 7 天记录 ${quality.windows[0].nights}/7 晚 · 个人基线 ${quality.baseline_nights}/23 晚`}</p>
+          <a className="text-link" href="#sleep">{en ? "Stage minutes, shares and comparisons" : "各阶段时长、占比与个人对照"}</a>
+        </section>}
       </div>
       {muse && <div className="muse-advice health-muse"><span>{en ? "Muse · synced nightly advice" : "Muse · 同步的当晚建议"}</span><p>{muse.advice}</p></div>}
       <p className="health-detail-note health-source">{en ? "DayBaseline generates these suggestions in your browser from your records and goals." :

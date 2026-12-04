@@ -486,7 +486,7 @@ function Tracker() {
         {page === "today" && <Dashboard today={today} profile={profile} dayStats={dayStats} stepHistory={stepHistory} correctSteps={correctSteps}
           records={store.rows} foods={foods} workouts={workouts} weights={weights}
           accountScope={session?.user.id ?? "guest"} confirmYesterday={(day) => markFoodComplete(day, true)} openDay={selectDay}
-          overviewHealth={<SleepOverview steps={steps} view={sleep} rows={store.rows} profile={profile} day={viewedDay} today={today}
+          overviewHealth={<SleepOverview now={now} steps={steps} view={sleep} rows={store.rows} profile={profile} day={viewedDay} today={today}
             saveTrainingCycle={saveTrainingCycle}/>}
           onFoodComplete={(complete) => markFoodComplete(viewedDay, complete)}
           onFood={() => openFood(viewedDay, { keepDay: Boolean(recordDay) })} onWeight={addWeight}
@@ -597,7 +597,9 @@ function Tracker() {
         if (!isDay(day) || day > today || !entries.length || entries.some((entry) => !foodTotals(entry))) throw new Error("请检查日期和营养信息。");
         const old = dialog.row;
         const changes = entries.map((entry, index): Change<"food"> => ({ kind: "food", id: old?.id ?? makeId(),
-          payload: { ...entry, day, meal, time: old?.payload.time ?? Date.now() + index }, sample: old?.sample }));
+          payload: { ...entry, day, meal, time: old?.payload.time ?? Date.now() + index,
+            ...(scene ? { mealScene: scene } : old?.payload.day === day && old.payload.meal === meal && old.payload.mealScene ?
+              { mealScene: old.payload.mealScene } : {}) }, sample: old?.sample }));
         const undo: Change[] = old ? [old] : changes.map(({ kind, id }) => ({ kind, id, payload: null }));
         await store.save((rows) => {
           if (old || mark === undefined) return changes;

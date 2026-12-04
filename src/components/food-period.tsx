@@ -2,7 +2,7 @@
 
 import { calendarPeriod, calendarStats, shiftMonth } from "../lib/calendar";
 import { dateTitle, shiftDay } from "../lib/dates";
-import { flexibleMeals } from "../lib/flexible-meals";
+import { flexibleMarker, flexibleMeals } from "../lib/flexible-meals";
 import { MEALS, MEAL_LABELS, recordsOf, type Profile, type Row } from "../lib/model";
 import { foodTotals, whole } from "../lib/nutrition";
 import type { StepIndex } from "../lib/steps";
@@ -33,7 +33,7 @@ export function FoodPeriod({ rows, profile, steps, day, today, view, select, bro
     const value = stats.kcal === null ? undefined : `${whole.format(stats.kcal)} kcal`;
     const abbreviated = { manual: en ? "Manual" : "手动记全", smart: en ? "Inferred" : "智能记全",
       review: en ? "Review" : "待核对", unrecorded: en ? "No log" : "未记录" }[stats.foodCompletion];
-    return { day: stats.day, value, meals, status, flexible: dayTags.length > 0,
+    return { day: stats.day, value, meals, status, flexible: flexibleMarker(dayTags),
       foodSummary: primary[0] ? t(primary[0].name) : undefined,
       caption: stats.day <= today ? abbreviated : undefined,
       label: [value, primary[0] && t(primary[0].name), status, dayTags.length ? (en ? "Flexible Meal" : "放纵餐") : ""].filter(Boolean).join(" · "),
@@ -50,7 +50,7 @@ export function FoodPeriod({ rows, profile, steps, day, today, view, select, bro
     {view === "month" ? <CalendarGrid days={summaries} selected={day} today={today} select={select} food/> :
       <ul className="food-week">{summaries.map(({ day: date, meals, value, status, flexible }) =>
         <li key={date}><button type="button" className="food-week-day" onClick={() => select(date)} disabled={date > today}>
-          <strong>{dateTitle(date, language)}{flexible && <i className="flexible-dot" title={en ? "Flexible Meal" : "放纵餐"}/>}</strong>
+          <strong>{dateTitle(date, language)}{flexible && <i className="flexible-dot" data-source={flexible} title={en ? "Flexible Meal" : "放纵餐"}/>}</strong>
           <span>{date > today ? (en ? "Future date" : "未来日期") : meals.join(" · ") || "—"}</span>
           <strong>{value ?? "—"}</strong><small>{status}</small>
         </button></li>)}</ul>}
