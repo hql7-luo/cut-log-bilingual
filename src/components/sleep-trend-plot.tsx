@@ -9,8 +9,8 @@ import { useLanguage } from "./language";
 import { IconButton } from "./ui";
 
 const words = {
-  zh: { core: "核心", deep: "深睡", rem: "REM", awake: "清醒", unknown: "未分期", unset: "未知" },
-  en: { core: "Core", deep: "Deep", rem: "REM", awake: "Awake", unknown: "Unclassified", unset: "Unknown" },
+  zh: { core: "核心", deep: "深睡", rem: "REM", awake: "清醒", unknown: "未分期", additional: "额外睡眠", unset: "未知" },
+  en: { core: "Core", deep: "Deep", rem: "REM", awake: "Awake", unknown: "Unclassified", additional: "Additional sleep", unset: "Unknown" },
 };
 
 function compactDuration(minutes: number, english: boolean) {
@@ -31,9 +31,9 @@ export function SleepTrendPlot({ slots, day, today, goal, gap, select }: {
   const scroller = useRef<HTMLDivElement>(null);
   const inspected = slots.find((slot) => slot.day === (hover ?? focused)) ?? slots.at(-1)!;
   const previous = shiftDay(day, -1);
-  const breakdown = inspected.night ? sleepStages(inspected.night) : null;
+  const breakdown = inspected.night && !inspected.sleep.usesExplicitMain ? sleepStages(inspected.night) : null;
   const displayGoal = goal !== undefined && Number.isFinite(goal) && goal > 0 ? goal : 420;
-  const highest = Math.max(540, displayGoal, ...slots.map(({ night }) => night ? night.asleep_minutes + (night.awake_minutes ?? 0) : 0));
+  const highest = Math.max(540, displayGoal, ...slots.map(({ night, sleep }) => (sleep.totalMinutes ?? 0) + (sleep.usesExplicitMain ? 0 : night?.awake_minutes ?? 0)));
   const axis = chartAxis(0, (highest + 25) / 60, 1, 5);
   const ceiling = percent ? 108 : axis.max * 60;
   const ticks = percent ? [0, 25, 50, 75, 100] : axis.ticks.map((hour) => hour * 60);
@@ -50,7 +50,7 @@ export function SleepTrendPlot({ slots, day, today, goal, gap, select }: {
           disabled={!isDay(previous)} onClick={() => { setHover(undefined); setFocused(undefined); select(previous); }}/>
         <div className="sleep-chart-reading" aria-live="polite">
           <time dateTime={inspected.day}>{dateTitle(inspected.day, language)}</time>
-          <strong>{inspected.night ? sleepDuration(inspected.night.asleep_minutes, en) : gap}</strong>
+          <strong>{inspected.sleep.totalMinutes === null ? gap : sleepDuration(inspected.sleep.totalMinutes, en)}</strong>
         </div>
         <IconButton icon="arrow" className="date-step" label={en ? "Next day" : "后一天"}
           disabled={day >= today} onClick={() => { setHover(undefined); setFocused(undefined); select(shiftDay(day, 1)); }}/>
@@ -72,27 +72,30 @@ export function SleepTrendPlot({ slots, day, today, goal, gap, select }: {
             {!percent && <i className="sleep-chart-goal-line" style={marker(displayGoal)}/>}
           </div>
           <div className="sleep-chart-columns" style={{ gridTemplateColumns: `repeat(${slots.length}, minmax(0, 1fr))` }}>
-            {slots.map(({ day: date, night }) => {
-              const stages = night ? sleepStages(night) : null;
-              const asleep = stages?.asleep ?? 0;
-              const total = percent ? (asleep > 0 ? 100 : 0) : asleep;
+            {slots.map(({ day: date, night, sleep }) => {
+              const stages = night && !sleep.usesExplicitMain ? sleepStages(night) : null;
+              const asleep = sleep.mainMinutes ?? 0;
+              const extra = sleep.extraMinutes ?? 0;
+              const totalMinutes = asleep + extra;
+              const total = percent ? (totalMinutes > 0 ? 100 : 0) : totalMinutes;
               const awake = !percent ? stages?.awake ?? 0 : 0;
-              const duration = night ? sleepDuration(night.asleep_minutes, en) : gap;
-              return <button key={date} type="button" className="sleep-chart-night" data-recorded={Boolean(night)}
+              const duration = sleep.totalMinutes === null ? gap : sleepDuration(totalMinutes, en);
+              return <button key={date} type="button" className="sleep-chart-night" data-recorded={sleep.totalMinutes !== null}
                 data-inspected={inspected.day === date} aria-current={date === day ? "date" : undefined}
                 aria-label={`${dateTitle(date, language)} · ${duration}`}
                 onPointerMove={(event) => { if (event.pointerType === "mouse" || event.pointerType === "pen") setHover(date); }}
                 onPointerLeave={() => setHover(undefined)} onFocus={() => setFocused(date)} onBlur={() => setFocused(undefined)}
                 onClick={() => { setHover(undefined); setFocused(date); select(date); }}>
-                {stages ? <>
+                {sleep.totalMinutes !== null ? <>
                   <span aria-hidden="true" className="sleep-stack" style={{ height: `${100 * total / ceiling}%` }}>
-                    {asleep > 0 && SLEEP_STAGES.map((stage) => stages.drawing[stage] > 0 && <i key={stage} data-stage={stage}
-                      style={{ height: `${100 * stages.drawing[stage] / asleep}%` }}/>)}
-                    {asleep > 0 && !!stages.unclassified && <i data-stage="unknown" style={{ height: `${100 * stages.unclassified / asleep}%` }}/>}
+                    {totalMinutes > 0 && stages && SLEEP_STAGES.map((stage) => stages.drawing[stage] > 0 && <i key={stage} data-stage={stage}
+                      style={{ height: `${100 * stages.drawing[stage] / totalMinutes}%` }}/>)}
+                    {totalMinutes > 0 && (stages?.unclassified ?? asleep) > 0 && <i data-stage="unknown" style={{ height: `${100 * (stages?.unclassified ?? asleep) / totalMinutes}%` }}/>}
+                    {extra > 0 && <i data-stage="additional" style={{ height: `${100 * extra / totalMinutes}%` }}/>}
                   </span>
                   {awake > 0 && <span className="sleep-awake-separate" aria-hidden="true" style={{ ...marker(total), height: `${100 * awake / ceiling}%` }}/>}
                   <span aria-hidden="true" className="sleep-chart-value" style={marker(total + awake)}>
-                    {compactDuration(night!.asleep_minutes, en).split(" ").map((part) => <span key={part}>{part}</span>)}
+                    {compactDuration(totalMinutes, en).split(" ").map((part) => <span key={part}>{part}</span>)}
                   </span>
                 </> : <span className="sleep-chart-missing" aria-hidden="true"/>}
                 <span className="sleep-chart-date" aria-hidden="true">{compactDay(date)}</span>
@@ -106,11 +109,13 @@ export function SleepTrendPlot({ slots, day, today, goal, gap, select }: {
       {[...SLEEP_STAGES, "awake", "unknown"].map((entry) => {
         const stage = entry as keyof typeof labels;
         const value = stage === "awake" ? breakdown?.awake : stage === "unknown" ? breakdown?.unclassified :
-          stage === "unset" ? null : breakdown?.minutes[stage];
+          (stage === "unset" || stage === "additional") ? null : breakdown?.minutes[stage];
         const share = stage === "core" || stage === "deep" || stage === "rem" ? breakdown?.share[stage] : null;
         return <span key={stage}><i data-stage={stage}/>{labels[stage]} <strong>{value == null ? labels.unset : compactDuration(value, en)}
           {share != null && ` · ${Math.round(share)}%`}</strong></span>;
       })}
+      {slots.some(({ sleep }) => (sleep.extraMinutes ?? 0) > 0) && <span><i data-stage="additional"/>{labels.additional}
+        <strong>{inspected.sleep.extraMinutes ? compactDuration(inspected.sleep.extraMinutes, en) : "—"}</strong></span>}
     </div>
     {breakdown?.incompatible ? <p className="fine">{en ? "Stage totals exceed recorded sleep. The chart shows unclassified sleep for this night." :
       "阶段合计超过实际睡眠，图中这晚显示为未分期睡眠。"}</p> :

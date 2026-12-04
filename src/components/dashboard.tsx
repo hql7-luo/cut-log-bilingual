@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLanguage } from "./language";
 import { MEALS, MEAL_LABELS, MUSCLE_LABELS, WORKOUT_LABELS, workoutMuscles,
   type LogRow, type Meal, type Profile, type Row, type Workout } from "../lib/model";
-import { foodTotals, MACROS, NUTRIENT_LABEL, number, portionText, sourceLabel, sum, whole } from "../lib/nutrition";
+import { foodTotals, MACROS, NUTRIENT_LABEL, number, nutritionEvidence, nutritionOriginLabels, portionText, sourceLabel, sum, whole } from "../lib/nutrition";
 import type { CalendarDayStats } from "../lib/calendar";
 import { compactDay } from "../lib/dates";
 import { reviewYesterdayFood, wasFoodReviewHandled, type FoodReviewSnapshot } from "../lib/food-reminder";
@@ -78,6 +78,8 @@ export function FoodList({ rows, onEdit, onDelete, onCopy, mealAccessory, mealAc
       {items.map((row) => {
         const entry = row.payload;
         const total = foodTotals(entry);
+        const origin = nutritionEvidence(entry).origin;
+        const nutritionSource = origin ? nutritionOriginLabels[origin][language === "en" ? 1 : 0] : t(sourceLabel(entry));
         const name = t(entry.name);
         const description = <><strong>{name}</strong>
           <span>{portionText(entry, language)}{entry.estimatedPortion || entry.spec?.source === "estimate" ? ` ${t("· 估算")}` : ""}</span></>;
@@ -85,7 +87,7 @@ export function FoodList({ rows, onEdit, onDelete, onCopy, mealAccessory, mealAc
           {onEdit ? <button type="button" className="log-name" onClick={() => onEdit(row)} aria-label={t`编辑 ${name}`}>
             {description}
           </button> : <div className="log-name">{description}</div>}
-          <span className="line-kcal" title={`${t(sourceLabel(entry))}${total?.bounds ? ` · ${whole.format(total.bounds.low.kcal)}–${whole.format(total.bounds.high.kcal)} kcal` : ""}`}>
+          <span className="line-kcal" title={`${nutritionSource}${total?.bounds ? ` · ${whole.format(total.bounds.low.kcal)}–${whole.format(total.bounds.high.kcal)} kcal` : ""}`}>
             {total ? whole.format(total.total.kcal) : "—"}
           </span>
           {onDelete && <IconButton icon="trash" label={t`删除 ${name}`} onClick={() => onDelete(row)}/>}
@@ -223,12 +225,13 @@ function Budget({ day, records, profile, today, onFoodComplete, steps }: {
   const overBudget = left !== null && left < 0;
   const range = isToday ? "今日" : "当天";
   const nutritionLabel = t(`${range}营养`);
-  const balance = day.expenditure === null || day.kcal === null ? null : day.expenditure - day.kcal;
-  const balanceLabel = language === "en" ? "Est. full-day balance" : "全天预计热量差";
+  const balance = day.projectedBalance ?? day.estimatedBalance;
+  const balanceLabel = isToday ? (language === "en" ? "Est. full-day balance" : "全天预计热量差")
+    : (language === "en" ? "Historical estimated balance" : "历史日估算热量差");
   const measures = [
     { label: copyEnergy.intake, value: day.kcal },
     { label: language === "en" ? (isToday ? "Today’s goal" : "Daily goal") : (isToday ? "今日目标" : "当日目标"), value: day.target },
-    { label: copyEnergy.projectedBurn, value: day.expenditure },
+    { label: isToday ? copyEnergy.projectedBurn : copyEnergy.dailyBurn, value: day.expenditure },
   ];
   return <section className="card budget-card" aria-label={nutritionLabel} data-over={overBudget}>
     <CardHead title={nutritionLabel}/>

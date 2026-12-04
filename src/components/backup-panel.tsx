@@ -15,6 +15,7 @@ type TextPair = readonly [string, string];
 const kindLabels: Record<typeof BACKUP_KINDS[number], TextPair> = {
   profile: ["设置与关联", "Settings and links"], food: ["饮食", "Food"], food_day: ["饮食完整性", "Food day notes"],
   workout: ["训练及逐组记录", "Workouts and sets"], weight: ["体重", "Weights"], activity: ["旧活动记录", "Legacy activities"],
+  sleep_segments: ["睡眠分段", "Sleep segments"],
   flexible_meal: ["放纵餐", "Flexible Meal"],
   health_event: ["健康事件", "Health events"],
   meal_combo: ["常用餐食", "Meal combinations"],

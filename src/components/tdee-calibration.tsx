@@ -89,6 +89,8 @@ export function TdeeCalibration({ records, profile, today, confirm, restore, ste
     { label: en ? "Manually confirmed" : "手动确认记全", value: `${result.completeFoodDays}/${days}` },
     ...(result.smartFoodDays ? [{ label: en ? "Smart confirmations excluded" : "智能确认 · 未纳入校准",
       value: String(result.smartFoodDays) }] : []),
+    ...(result.uncertainFoodDays ? [{ label: en ? "Days with substantial estimates" : "估算较多的记全日",
+      value: String(result.uncertainFoodDays) }] : []),
     { label: copy.weighIns, value: `${result.weightDays}/${days}` },
     { label: copy.intake, value: kcal(result.averageIntake) },
     { label: copy.trend, value: result.weightChangeKgPerWeek === null ? "—" :

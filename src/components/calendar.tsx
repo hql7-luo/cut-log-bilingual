@@ -2,7 +2,7 @@
 
 import { useLanguage } from "./language";
 import { useMemo, useState } from "react";
-import { calendarDays, calendarPeriod, calendarStats, CALENDAR_VIEWS, shiftMonth, type CalendarDayStats, type CalendarView } from "../lib/calendar";
+import { calorieBalance, calendarDays, calendarPeriod, calendarStats, CALENDAR_VIEWS, shiftMonth, type CalendarDayStats, type CalendarView } from "../lib/calendar";
 import { eventLabels, eventsInRange } from "../lib/health-events";
 import { DayEvents, type SaveHealthEvent } from "./health-events";
 import { flexibleMarker, flexibleMarkerReason, flexibleMeals } from "../lib/flexible-meals";
@@ -376,19 +376,19 @@ function CalendarBalanceTrend({ days, today, selected, tags, open }: {
   const points = days.map((entry): PlotPoint => {
     const { day, foodCompletion, kcal } = entry;
     const live = day === today;
-    const burn = live ? entry.accumulatedBurn : entry.expenditure;
-    const balance = day > today || kcal === null ? null : live ? entry.accumulatedBalance : historyBalance(entry);
+    const energy = calorieBalance(entry);
+    const balance = energy.plotted;
     const meals = tags.filter((tag) => tag.day === day);
     const state = day > today ? "future" : balance === null ? "missing" : undefined;
     const pointStatus = live ? "live" : foodCompletion === "manual" || foodCompletion === "smart" ? foodCompletion : "review";
     const valueLabel = (value: number | null) => value === null ? "—" : `${whole.format(value)} kcal`;
-    return { day, values: [balance === null ? null : -balance], state, pointStatus,
+    return { day, values: [balance], state, pointStatus,
       marker: flexibleMarker(meals),
-      pointColor: balance === null || balance === 0 ? undefined : balance > 0 ? "var(--flexible-deficit)" : "var(--flexible-surplus)",
+      pointColor: balance === null || balance === 0 ? undefined : balance < 0 ? "var(--flexible-deficit)" : "var(--flexible-surplus)",
       details: state === "future" ? healthCopy[language].future : [
-        live ? (en ? "Live estimate · burn so far" : "实时估算 · 按当前累计消耗") : intakeStatus(entry, language),
+        live ? (en ? "Live projection · full-day burn" : "实时更新 · 按全天预计消耗") : intakeStatus(entry, language),
         `${t("已记摄入")} ${valueLabel(kcal)}`,
-        `${en ? "Estimated burn" : "估算消耗"} ${valueLabel(burn)}`,
+        `${en ? "Estimated burn" : "估算消耗"} ${valueLabel(energy.fullDayBurn)}`,
         ...meals.map((meal) => `${t(MEAL_LABELS[meal.meal])} · ${valueLabel(meal.kcal)} · ${flexibleMarkerReason(meal, en)}`),
       ].join(" · "),
     };

@@ -10,6 +10,7 @@ import { compactDay, isDay, shiftDay } from "../lib/dates";
 import { MUSCLES, MUSCLE_LABELS, WORKOUT_KINDS, WORKOUT_LABELS, workoutMuscles, type Exercise, type LogRow,
   type Muscle, type StrengthFavorite, type StrengthHistoryLink, type StrengthMove, type StrengthRole, type Workout, type WorkoutKind, type WorkoutPreset } from "../lib/model";
 import { dualWeight, strengthCatalog, type StrengthEntry } from "../lib/strength";
+import { MuscleVolume } from "./muscle-volume";
 import { WorkoutAnalytics } from "./workout-analytics";
 import { weeklyWorkouts } from "../lib/trends";
 import { WorkoutList } from "./dashboard";
@@ -383,6 +384,7 @@ export function TrainingPage({ today, day, selectDay, rows, presets, edit, remov
           <div><span>{t("腿部")}</span><strong className="leg-status">{stats.muscles.legs.size ? t("已训练") : t("待训练")}</strong><small>{t("每周至少 1 天")}</small></div>
         </div>
         <WorkoutAnalytics rows={rows} today={today}/>
+        <MuscleVolume rows={rows} today={today} links={historyLinks}/>
       </section>
     </div>
     <div className="dashboard-column">

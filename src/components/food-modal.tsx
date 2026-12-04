@@ -6,7 +6,7 @@ import { classifyMeal, foodTextWithoutIntent, mealIntent, recordedMealScene, typ
 import { CATALOG, searchCatalog } from "../lib/catalog";
 import { dateTitle, isDay } from "../lib/dates";
 import { type FoodDraft, type FoodPreset, type FoodSpec, type LogRow, type Meal, type Row, type FlexibleMealScene, type FlexibleMealSource, MEALS, MEAL_LABELS, makeId, recordsOf } from "../lib/model";
-import { fdcLink, foodTotals, fromSpec, normalize, number, portionText, sourceLabel, sum, whole } from "../lib/nutrition";
+import { fdcLink, foodTotals, fromSpec, normalize, number, nutritionEvidence, nutritionOriginLabels, portionText, sourceLabel, sum, whole } from "../lib/nutrition";
 import { applyFoodChoice, inferDay, inferMeal, parseLocal, resolveFood, type ParsedFood } from "../lib/parse-food";
 import { Button, ErrorText, Field, Icon, IconButton, Modal } from "./ui";
 import { blankFood, FoodEditor } from "./food-editor";
@@ -385,10 +385,11 @@ export function FoodModal({ today, date, mealRows, smartFlexible, keepDay = fals
           const { food } = item;
           const name = t(food.name);
           const totals = foodTotals(food);
+          const origin = nutritionEvidence(food).origin;
           return <div className="review-item" key={item.key}>
             <div className="review-row">
               <span className={`tile-icon ${totals ? "ink-lime" : "ink-amber"}`}><Icon name={totals ? "food" : "info"} size={17}/></span>
-              <div className="review-name"><strong>{name}</strong><small>{portionText(food, language)} · {t(sourceLabel(food))}
+              <div className="review-name"><strong>{name}</strong><small>{portionText(food, language)} · {origin ? nutritionOriginLabels[origin][language === "en" ? 1 : 0] : t(sourceLabel(food))}
                 {food.estimatedPortion && food.spec?.source !== "estimate" ? ` ${t("· 估算份量")}` : ""}</small></div>
               {totals && <strong className="inline-kcal">{whole.format(totals.total.kcal)} <small>kcal</small></strong>}
               <IconButton icon="edit" label={t`核对 ${name}`} onClick={() => setEditor({ item, label: false })}/>
