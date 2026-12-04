@@ -1,7 +1,7 @@
 import { hourLA, shiftDay, todayLA } from "./dates.ts";
 import { eventsInRange } from "./health-events.ts";
 import { recordsOf, type Profile, type Row } from "./model.ts";
-import { sleepDuration, sleepTrend, type Night } from "./sleep.ts";
+import { primarySleepSession, sleepDuration, sleepTrend, type Night } from "./sleep.ts";
 
 export const SLEEP_STAGES = ["core", "deep", "rem"] as const;
 type Stage = typeof SLEEP_STAGES[number];
@@ -25,7 +25,7 @@ export function sleepStages(night: Night) {
   const elapsed = (Date.parse(night.end_at) - Date.parse(night.start_at)) / 60_000;
   // A manually extended total can include another sleep bout outside the original time window.
   const includesAdditionalSleep = asleep !== null && elapsed > 0 && asleep > elapsed + 2;
-  const bed = valid(night.in_bed_minutes);
+  const bed = valid(night.in_bed_minutes ?? primarySleepSession(night)?.in_bed_minutes);
   // Only measured time in bed is a denominator for efficiency. Long unexplained gaps may contain separate sleep sessions.
   const sleep_efficiency = asleep !== null && bed !== null && bed > 0 && asleep <= bed + 2 ?
     Math.min(100, asleep / bed * 100) : null;
@@ -117,7 +117,7 @@ export function sleepQuality(nights: Night[], profile: Profile, rows: Row[], day
   const events = [...new Set(eventsInRange(rows, contextStart, day).map(({ payload }) => payload.category))];
   const recoveryConcern = (heart.changed && hrv.changed) || (awake.changed && (efficiency.changed || asleepShare.changed));
   const findings: SleepFinding[] = [];
-  if (phases?.asleep != null && phases.asleep <= goal - 45) findings.push("short-night");
+  if (dailySleep?.mainMinutes != null && dailySleep.mainMinutes <= goal - 45) findings.push("short-night");
   else if (week.count >= 4 && week.average !== null && week.average <= goal - 30) findings.push("short-week");
   if (heart.changed && hrv.changed) findings.push("vitals");
   if (awake.changed || efficiency.changed) findings.push("continuity");
@@ -167,7 +167,7 @@ export function sleepGuidance(quality: ReturnType<typeof sleepQuality>, training
     let actionEn = "";
     if (code === "short-night" || code === "short-week") {
       const daily = code === "short-night";
-      const logged = daily ? quality.phases?.asleep : quality.windows[0].average_minutes;
+      const logged = daily ? quality.daily_sleep?.mainMinutes : quality.windows[0].average_minutes;
       if (logged != null) {
         const zhDiff = minutes(quality.goal_minutes - logged, false);
         const enDiff = minutes(quality.goal_minutes - logged, true);

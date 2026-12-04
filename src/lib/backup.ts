@@ -1,5 +1,5 @@
 import { isDay, todayLA } from "./dates.ts";
-import { normalizedSleepSegments } from "./sleep.ts";
+import { normalizedSleepSegments, validSleepSourceSessions } from "./sleep.ts";
 import type { StepDay } from "./steps.ts";
 import { FLEXIBLE_MEAL_SCENES, HEALTH_EVENT_KINDS, isRir, MEALS, NUTRITION_ORIGINS, WORKOUT_KINDS, rowKey, type Change, type Row } from "./model.ts";
 
@@ -121,6 +121,7 @@ export function parseBackup(input: unknown, scope: BackupScope): Backup {
     const correction = entry.correction ?? null;
     if (!object(night) || !day(night.day) || !stamp(night.start_at) || !stamp(night.end_at)
       || !stamp(night.observed_at) || !finite(night.asleep_minutes)
+      || (night.source_sessions != null && !validSleepSourceSessions(night.day, night.source_sessions))
       || (correction !== null && (!object(correction) || !object(correction.edits) || !stamp(correction.updated_at)))) {
       throw new Error("invalid sleep data");
     }

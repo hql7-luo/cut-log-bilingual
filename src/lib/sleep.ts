@@ -2,12 +2,19 @@ import { isDay, shiftDay, todayLA, TZ } from "./dates.ts";
 import { recordsOf, SLEEP_SEGMENT_KINDS, type SleepSegment, type SleepSegments, type Profile, type Row } from "./model.ts";
 import { foodTotals } from "./nutrition.ts";
 
+export type SleepSourceSession = {
+  start_at: string; end_at: string; asleep_minutes: number;
+  in_bed_minutes?: number | null; awake_minutes?: number | null;
+  core_minutes?: number | null; deep_minutes?: number | null; rem_minutes?: number | null;
+};
+
 export type Night = {
   day: string;
   start_at: string;
   end_at: string;
   asleep_minutes: number;
   in_bed_minutes?: number | null;
+  source_sessions?: SleepSourceSession[] | null;
   core_minutes: number | null;
   deep_minutes: number | null;
   rem_minutes: number | null;
@@ -88,7 +95,7 @@ function clockPattern(stamps: string[]) {
   return { typical, spread: 1440 - gap };
 }
 
-const intervalStamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+const intervalStamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 export function normalizedSleepSegments(day: string, values: unknown): SleepSegments | null {
   if (!isDay(day) || !Array.isArray(values) || values.length > 24) return null;
@@ -105,6 +112,31 @@ export function normalizedSleepSegments(day: string, values: unknown): SleepSegm
   }
   return { day, segments: [...new Map(segments.map((item) => [`${item.kind}:${item.startAt}:${item.endAt}`, item])).values()]
     .sort((first, second) => first.startAt.localeCompare(second.startAt)) };
+}
+
+export function validSleepSourceSessions(day: string, value: unknown): value is SleepSourceSession[] {
+  if (!Array.isArray(value) || value.length > 24) return false;
+  return value.every((entry) => {
+    if (!entry || typeof entry !== "object" || typeof entry.start_at !== "string" || typeof entry.end_at !== "string" ||
+      !intervalStamp.test(entry.start_at) || !intervalStamp.test(entry.end_at)) return false;
+    const start = Date.parse(entry.start_at);
+    const end = Date.parse(entry.end_at);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end - start > 20 * 3600_000 ||
+      todayLA(new Date(end)) !== day) return false;
+    const duration = Math.ceil((end - start) / 60_000);
+    const minutes = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 1200;
+    const { asleep_minutes: sleep, awake_minutes: awake, in_bed_minutes: bed, core_minutes: core, deep_minutes: deep, rem_minutes: rem } = entry;
+    return minutes(sleep) && sleep > 0 && sleep + (awake ?? 0) <= duration + 2 && [awake, bed, core, deep, rem].every((v) => v == null || minutes(v)) &&
+      (bed == null || bed + 2 >= sleep) && (core ?? 0) + (deep ?? 0) + (rem ?? 0) <= sleep + 2;
+  });
+}
+
+// Published summaries and individual session readings remain separate.
+export function primarySleepSession(night: Night) {
+  return night.source_sessions?.find((session) =>
+    Math.abs(Date.parse(session.start_at) - Date.parse(night.start_at)) <= 120_000 &&
+    Math.abs(Date.parse(session.end_at) - Date.parse(night.end_at)) <= 120_000 &&
+    Math.abs(session.asleep_minutes - night.asleep_minutes) <= 2);
 }
 
 type Interval = [number, number];
@@ -131,10 +163,28 @@ export function sleepDay(night: Night | undefined, segments: SleepSegment[]) {
   const ambiguous = Boolean(night && night.asleep_minutes > (legacyEnd - legacyStart) / 60_000 + 2 && !main.length);
   const occupied = main.length ? main : legacyEnd > legacyStart ? [[legacyStart, legacyEnd] as Interval] : [];
   const mainMinutes = main.length ? Math.round(intervalMinutes(main)) : night?.asleep_minutes ?? null;
-  const extraMinutes = Math.round(intervalMinutes(asleepUnion([...occupied, ...extra])) - intervalMinutes(occupied));
-  return { mainMinutes, extraMinutes: extra.length && ambiguous ? null : extraMinutes,
-    totalMinutes: mainMinutes === null && !extra.length ? null : (mainMinutes ?? 0) + (ambiguous ? 0 : extraMinutes),
-    recordedSegments: segments.length, usesExplicitMain: main.length > 0, ambiguous };
+  const explicit = asleepUnion([...occupied, ...extra]);
+  const explicitExtra = Math.round(intervalMinutes(explicit) - intervalMinutes(occupied));
+  const supplemental: SleepSourceSession[] = [];
+  let overlappingSource = false;
+  const sourceSessions = [...(night?.source_sessions ?? [])].sort((a, b) => b.asleep_minutes - a.asleep_minutes);
+  const overlaps = ([start, end]: Interval, [a, b]: Interval) => Math.min(end, b) > Math.max(start, a);
+  const credited = [...explicit];
+  for (const session of sourceSessions) {
+    if (night && session === primarySleepSession(night)) continue;
+    const span: Interval = [Date.parse(session.start_at), Date.parse(session.end_at)];
+    if (credited.some(([start, end]) => start <= span[0] && end >= span[1])) continue;
+    if (credited.some((entry) => overlaps(entry, span))) { overlappingSource = true; continue; }
+    if (ambiguous) continue;
+    credited.push(span);
+    supplemental.push(session);
+  }
+  const additional = explicitExtra + supplemental.reduce((sum, session) => sum + session.asleep_minutes, 0);
+  const hasSupplements = extra.length > 0 || supplemental.length > 0 || overlappingSource;
+  return { mainMinutes, extraMinutes: hasSupplements && ambiguous ? null : additional,
+    totalMinutes: mainMinutes === null && !hasSupplements ? null : (mainMinutes ?? 0) + (ambiguous ? 0 : additional),
+    recordedSegments: segments.length + supplemental.length, usesExplicitMain: main.length > 0, ambiguous,
+    ...(overlappingSource ? { overlappingSource } : {}) };
 }
 
 // Missing nights occupy the timeline but never count as zero in averages.
