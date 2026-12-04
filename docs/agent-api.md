@@ -88,3 +88,9 @@ The stdio bridge forwards calls to the same REST API. Configure a compatible cli
   }
 }
 ```
+
+### Nutrition and daily estimates
+
+Report `nutrition_origin` when it is known. Available values are `packaged_label`, `weighed_database`, `portion_estimate`, `restaurant_estimate`, `image_estimate`, and `user_supplied`. Portion and nutrition provenance are independent. Only provide a range when supported by actual portion or nutrition information. The central recorded value is used in totals.
+
+The private deployment uses existing sleep permissions for optional explicit sleep intervals and the existing schedule for daily Apple Health summaries. The offline English edition demonstrates interval editing, overlap handling, derived meal review and the historical calorie calculations with local example data.

@@ -15,7 +15,7 @@ create table if not exists public.fitness_rows (
 -- Extend the record contract in place so existing clients can still read and edit summaries.
 alter table public.fitness_rows drop constraint if exists fitness_rows_kind_check;
 alter table public.fitness_rows add constraint fitness_rows_kind_check
-  check (kind in ('profile','food','food_day','workout','weight','activity','food_preset','workout_preset','strength_exercise','meal_combo','health_event','flexible_meal'));
+  check (kind in ('profile','food','food_day','workout','weight','activity','food_preset','workout_preset','strength_exercise','meal_combo','health_event','flexible_meal','sleep_segments'));
 create index if not exists fitness_rows_user_cursor on public.fitness_rows (user_id, change_id);
 alter table public.fitness_rows enable row level security;
 revoke all on table public.fitness_rows from public, anon, authenticated;
@@ -96,6 +96,32 @@ $$;
 revoke all on function cut_log_private.valid_strength_set(jsonb,text),
   cut_log_private.valid_strength_details(jsonb) from public, anon, authenticated;
 
+create or replace function cut_log_private.valid_sleep_segments(p_day date,p_segments jsonb)
+returns boolean language plpgsql stable set search_path = '' as $$
+declare
+  segment jsonb;
+  started timestamptz;
+  ended timestamptz;
+begin
+  if jsonb_typeof(p_segments) is distinct from 'array' or jsonb_array_length(p_segments) > 24 then return false; end if;
+  for segment in select value from jsonb_array_elements(p_segments) loop
+    if coalesce(segment->>'kind','') not in ('main','nap','catch_up')
+      or coalesce(segment->>'startAt','') !~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$'
+      or coalesce(segment->>'endAt','') !~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$'
+    then return false; end if;
+    started := (segment->>'startAt')::timestamptz;
+    ended := (segment->>'endAt')::timestamptz;
+    if ended <= started or ended - started > interval '18 hours'
+      or (ended at time zone 'America/Los_Angeles')::date <> p_day
+      or (started at time zone 'America/Los_Angeles')::date < p_day - 1
+    then return false; end if;
+  end loop;
+  return true;
+exception when invalid_datetime_format or datetime_field_overflow then return false;
+end
+$$;
+revoke all on function cut_log_private.valid_sleep_segments(date,jsonb) from public,anon,authenticated;
+
 -- Server revision guards writes and tombstones. Per-account serialization orders the change cursor.
 create or replace function public.write_fitness_row(
   p_kind text, p_id text, p_payload jsonb, p_expected integer, p_mutation text
@@ -110,14 +136,14 @@ declare
   measurement text;
 begin
   if owner_id is null then raise exception 'login required' using errcode = '42501'; end if;
-  if p_kind is null or p_kind not in ('profile','food','food_day','workout','weight','activity','food_preset','workout_preset','strength_exercise','meal_combo','health_event','flexible_meal')
+  if p_kind is null or p_kind not in ('profile','food','food_day','workout','weight','activity','food_preset','workout_preset','strength_exercise','meal_combo','health_event','flexible_meal','sleep_segments')
     or p_id is null or p_id !~ '^[A-Za-z0-9_-]{1,80}$'
     or p_expected is null or p_expected < 0
     or p_mutation is null or p_mutation !~ '^[A-Za-z0-9_-]{16,80}$'
     or (p_payload is not null and (jsonb_typeof(p_payload) <> 'object' or pg_column_size(p_payload) > 30000))
   then raise exception 'invalid record' using errcode = '22023'; end if;
   if (p_kind = 'profile' and p_id <> 'personal')
-    or (p_kind in ('weight','activity','food_day') and (p_id !~ '^\d{4}-\d{2}-\d{2}$'
+    or (p_kind in ('weight','activity','food_day','sleep_segments') and (p_id !~ '^\d{4}-\d{2}-\d{2}$'
       or (p_payload is not null and (p_payload->>'day') is distinct from p_id)))
     or (p_kind in ('food','workout') and p_payload is not null
       and coalesce(p_payload->>'day', '') !~ '^\d{4}-\d{2}-\d{2}$')
@@ -239,6 +265,12 @@ begin
       or p_payload->>'flexibleMealsPerWeek' !~ '^[1-7]$'
     ) then raise exception 'invalid flexible meal reference' using errcode = '22023'; end if;
   end if;
+  if p_kind = 'sleep_segments' and p_payload is not null then
+    if p_id::date > (now() at time zone 'America/Los_Angeles')::date
+      or not cut_log_private.valid_sleep_segments(p_id::date,p_payload->'segments')
+    then raise exception 'invalid sleep segments' using errcode = '22023'; end if;
+  end if;
+
   if p_kind = 'flexible_meal' then
     if p_id !~ '^\d{4}-\d{2}-\d{2}-(breakfast|lunch|dinner|snack)$' or
       left(p_id, 10)::date > (now() at time zone 'America/Los_Angeles')::date

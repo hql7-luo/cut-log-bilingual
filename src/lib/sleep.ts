@@ -1,5 +1,5 @@
-import { shiftDay, TZ } from "./dates.ts";
-import { recordsOf, type Profile, type Row } from "./model.ts";
+import { isDay, shiftDay, todayLA, TZ } from "./dates.ts";
+import { recordsOf, SLEEP_SEGMENT_KINDS, type SleepSegment, type SleepSegments, type Profile, type Row } from "./model.ts";
 import { foodTotals } from "./nutrition.ts";
 
 export type Night = {
@@ -88,12 +88,63 @@ function clockPattern(stamps: string[]) {
   return { typical, spread: 1440 - gap };
 }
 
+const intervalStamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+export function normalizedSleepSegments(day: string, values: unknown): SleepSegments | null {
+  if (!isDay(day) || !Array.isArray(values) || values.length > 24) return null;
+  const segments: SleepSegment[] = [];
+  for (const value of values) {
+    if (!value || typeof value !== "object" || !SLEEP_SEGMENT_KINDS.some((kind) => value.kind === kind) ||
+      typeof value.startAt !== "string" || typeof value.endAt !== "string" ||
+      !intervalStamp.test(value.startAt) || !intervalStamp.test(value.endAt)) return null;
+    const start = Date.parse(value.startAt);
+    const end = Date.parse(value.endAt);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end - start > 18 * 3600_000 ||
+      todayLA(new Date(end)) !== day || todayLA(new Date(start)) < shiftDay(day, -1)) return null;
+    segments.push({ kind: value.kind, startAt: new Date(start).toISOString(), endAt: new Date(end).toISOString() });
+  }
+  return { day, segments: [...new Map(segments.map((item) => [`${item.kind}:${item.startAt}:${item.endAt}`, item])).values()]
+    .sort((first, second) => first.startAt.localeCompare(second.startAt)) };
+}
+
+type Interval = [number, number];
+function asleepUnion(intervals: Interval[]) {
+  const result: Interval[] = [];
+  for (const [start, end] of [...intervals].sort(([a], [b]) => a - b)) {
+    const prior = result.at(-1);
+    if (prior && start <= prior[1]) prior[1] = Math.max(prior[1], end);
+    else result.push([start, end]);
+  }
+  return result;
+}
+
+const intervalMinutes = (intervals: Interval[]) => intervals.reduce((sum, [start, end]) => sum + (end - start) / 60_000, 0);
+
+export function sleepDay(night: Night | undefined, segments: SleepSegment[]) {
+  const intervals = (kind: "main" | "extra") => segments.flatMap(({ kind: type, startAt, endAt }): Interval[] =>
+    (type === "main") === (kind === "main") ? [[Date.parse(startAt), Date.parse(endAt)]] : []);
+  const main = asleepUnion(intervals("main"));
+  const extra = intervals("extra");
+  const legacyStart = Date.parse(night?.start_at ?? "");
+  const legacyEnd = Date.parse(night?.end_at ?? "");
+  // If an imported total already includes unidentified sleep, separate supplements conservatively.
+  const ambiguous = Boolean(night && night.asleep_minutes > (legacyEnd - legacyStart) / 60_000 + 2 && !main.length);
+  const occupied = main.length ? main : legacyEnd > legacyStart ? [[legacyStart, legacyEnd] as Interval] : [];
+  const mainMinutes = main.length ? Math.round(intervalMinutes(main)) : night?.asleep_minutes ?? null;
+  const extraMinutes = Math.round(intervalMinutes(asleepUnion([...occupied, ...extra])) - intervalMinutes(occupied));
+  return { mainMinutes, extraMinutes: extra.length && ambiguous ? null : extraMinutes,
+    totalMinutes: mainMinutes === null && !extra.length ? null : (mainMinutes ?? 0) + (ambiguous ? 0 : extraMinutes),
+    recordedSegments: segments.length, usesExplicitMain: main.length > 0, ambiguous };
+}
+
 // Missing nights occupy the timeline but never count as zero in averages.
-export function sleepTrend(nights: Night[], endDay: string, days: number) {
+export function sleepTrend(nights: Night[], endDay: string, days: number, rows: Row[] = []) {
   const byDay = new Map(nights.map((night) => [night.day, night]));
+  const extra = new Map(recordsOf(rows, "sleep_segments").map(({ payload }) => [payload.day, payload.segments]));
   const slots = Array.from({ length: days }, (_, offset) => {
     const day = shiftDay(endDay, offset + 1 - days);
-    return { day, night: byDay.get(day) };
+    const night = byDay.get(day);
+    return { day, night, sleep: sleepDay(night, extra.get(day) ?? []) };
   });
   const recorded = slots.flatMap(({ night }) => night ? [night] : []);
   return {

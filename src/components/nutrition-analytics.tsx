@@ -40,8 +40,8 @@ export function NutritionAnalytics({ records, profile, day, today, steps, flexib
     return <section className="nutrition-chart">
       <h3>{title}</h3>
       <div className="analytics-stats">
-        <div><span>{en ? "Logged daily average" : "已记录日均摄入"}</span><strong>{stats.average === null ? "—" : `${number.format(stats.average)} ${unit}`}</strong></div>
-        <div><span>{en ? "Days with intake" : "摄入记录覆盖"}</span><strong>{stats.recorded}/{range}</strong></div>
+        <div><span>{en ? "Past-day average" : "过去日期日均摄入"}</span><strong>{stats.average === null ? "—" : `${number.format(stats.average)} ${unit}`}</strong></div>
+        <div><span>{en ? "Days with intake (including today)" : "摄入记录覆盖（含今天）"}</span><strong>{stats.recorded}/{range}</strong></div>
         <div><span>{en ? "Target met · complete days" : "目标达成 · 记全的日期"}</span><strong>{stats.complete ? `${stats.met}/${stats.complete}` : "—"}</strong></div>
       </div>
       {stats.recorded ? <AnalyticsPlot points={points} unit={unit} label={title} zero series={[
@@ -74,8 +74,8 @@ export function NutritionAnalytics({ records, profile, day, today, steps, flexib
     </details>
     <details className="analytics-food-sources">
       <summary>{en ? "How targets are compared" : "目标对比口径"}</summary>
-      <p className="fine">{en ? "Saved targets take priority. Other historical targets are estimates. Only completed past days count: calories at or below target, protein at or above, carbs and fat within ±10%."
-        : "优先使用当天保存的目标，其他历史目标为回算。达成率仅统计记全的过去日期：热量不超目标，蛋白质达标，碳水和脂肪在目标 ±10% 内。"}</p>
+      <p className="fine">{en ? "Saved targets take priority. Other historical targets are estimates. Averages exclude today. Target checks use complete past days: calories at or below target, protein at or above, carbs and fat within ±10%."
+        : "优先使用当天保存的目标，其他历史目标为回算。日均不含今天。达成率仅统计记全的过去日期：热量不超目标，蛋白质达标，碳水和脂肪在目标 ±10% 内。"}</p>
     </details>
     <details className="analytics-food-sources">
       <summary>{en ? "How targets are compared" : "目标对比口径"}</summary>

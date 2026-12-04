@@ -5,11 +5,12 @@ import { EventContext } from "./health-events";
 import type { StepIndex } from "../lib/steps";
 import { useState } from "react";
 import { dateTitle, isDay, shiftDay } from "../lib/dates";
-import { sleepClock, sleepDuration, sleepStamp, sleepSyncFreshness, sleepTrend, type Night } from "../lib/sleep";
-import { recordsOf, type Profile, type Row } from "../lib/model";
+import { sleepDay, sleepClock, sleepDuration, sleepStamp, sleepSyncFreshness, sleepTrend, type Night } from "../lib/sleep";
+import { recordsOf, type Profile, type Row, type SleepSegments } from "../lib/model";
 import type { SleepView } from "../lib/use-sleep";
 import { HealthAdvice } from "./health-advice";
 import { SleepAnalytics } from "./sleep-analytics";
+import { AdditionalSleep, SleepSegmentEditor } from "./sleep-segments";
 import { SleepTrendPlot } from "./sleep-trend-plot";
 import type { SaveTrainingCycle } from "./training-cycle";
 import { SLEEP_STAGES, sleepGuidance, sleepQuality, sleepStages } from "../lib/sleep-quality";
@@ -148,12 +149,14 @@ export function SleepOverview({ view, day, today, rows, profile, steps, saveTrai
   const en = language === "en";
   const night = view.nights.find((item) => item.day === day);
   const recent = sleepTrend(view.nights, shiftDay(day, -1), 7);
+  const segments = recordsOf(rows, "sleep_segments").find(({ id }) => id === day)?.payload.segments ?? [];
   return <div className="sleep-grid overview-health">
     <section className="card padded sleep-card">
       <CardHead title={day === today ? (en ? "Last night" : "昨夜睡眠") : (en ? "Sleep on this date" : "这一天的睡眠")} icon="moon">
         <a className="text-link" href="#sleep">{en ? "Sleep details" : "睡眠详情"}</a>
       </CardHead>
       {night ? <><SleepDetails night={night} stages={false}/><SleepStageScale night={night}/></> : <SleepEmpty status={view.status}/>}
+      <AdditionalSleep data={sleepDay(night, segments)}/>
       {((night && recent.count > 1 && recent.average !== null) || view.status === "demo") && <div className="sleep-overview-foot">
         {night && recent.count > 1 && recent.average !== null && <dl>
           <dt>{en ? "Prior 7-night average" : "前 7 晚平均"} <span>· {recent.count}/7</span></dt>
@@ -201,14 +204,16 @@ function SleepSyncStatus({ sync, today }: { sync: NonNullable<SleepView["sync"]>
   </section>;
 }
 
-export function SleepPage({ view, day, today, select, rows, profile, steps, windowDays, setWindowDays }: {
+export function SleepPage({ view, day, today, select, rows, profile, steps, windowDays, setWindowDays, saveSegments }: {
+  saveSegments: (data: SleepSegments) => Promise<void>;
   windowDays: 7 | 30 | 90; setWindowDays: (days: 7 | 30 | 90) => void;
   view: SleepView; day: string; today: string; select: (value: string) => void; rows: Row[]; profile: Profile; steps: StepIndex;
 }) {
   const { language } = useLanguage();
   const en = language === "en";
-  const trend = sleepTrend(view.nights, day, windowDays);
+  const trend = sleepTrend(view.nights, day, windowDays, rows);
   const night = view.nights.find((item) => item.day === day);
+  const segments = recordsOf(rows, "sleep_segments").find(({ id }) => id === day)?.payload.segments ?? [];
   const daily = view.reports.find(({ kind, day: reportDay }) => kind === "daily" && reportDay === day);
   const weekly = view.reports.find(({ kind, day: reportDay }) => kind === "weekly" && reportDay <= day);
   const sampleWeek = sleepTrend(view.nights, day, 7);
@@ -240,7 +245,9 @@ export function SleepPage({ view, day, today, select, rows, profile, steps, wind
           }}/>
       </CardHead>
       {night ? <SleepDetails night={night} stages/> : <SleepEmpty status={view.status}/>}
-      {(night || view.nights.length > 0) && <SleepFindings quality={sleepQuality(view.nights, profile, rows, day)} trainingToday={recordsOf(rows, "workout").some(({ payload }) => payload.day === day)}/>}
+      <AdditionalSleep data={sleepDay(night, segments)} details/>
+      {(view.status === "ready" || view.status === "demo") && <SleepSegmentEditor key={day} day={day} current={segments} save={saveSegments}/>}
+      {(night || segments.length > 0 || view.nights.length > 0) && <SleepFindings quality={sleepQuality(view.nights, profile, rows, day)} trainingToday={recordsOf(rows, "workout").some(({ payload }) => payload.day === day)}/>}
       {view.status === "demo" && <p className="sleep-caption">{en ? "Sample data" : "模拟数据"}</p>}
     </section>
     <section className="card padded sleep-trend">
@@ -251,7 +258,7 @@ export function SleepPage({ view, day, today, select, rows, profile, steps, wind
         </div>
       </CardHead>
       <dl className="sleep-metrics">
-        <div><dt>{en ? "Average sleep" : "平均睡眠"}</dt><dd>{trend.average !== null ? sleepDuration(trend.average, en) : "—"}</dd></div>
+        <div><dt>{en ? "Average imported night" : "来源夜间记录平均"}</dt><dd>{trend.average !== null ? sleepDuration(trend.average, en) : "—"}</dd></div>
         <div><dt>{en ? "Nights recorded" : "已记录晚数"}</dt><dd>{showMetrics ? `${trend.count}/${windowDays}` : "—"}</dd></div>
         <div><dt>{en ? "Typical sleep / wake" : "常见入睡 / 起床"}</dt><dd>{trend.bedtime && trend.wake ? `${trend.bedtime.typical} / ${trend.wake.typical}` : "—"}</dd></div>
         <div><dt>{en ? "Wake-time range" : "起床时间波动"}</dt><dd>{trend.wake && trend.count > 1 ? sleepDuration(trend.wake.spread, en) : "—"}</dd></div>

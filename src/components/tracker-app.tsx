@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { calendarStats, type CalendarDayStats } from "../lib/calendar";
 import { reviewTdeeCalibrations, type CalibrationResult } from "../lib/calibration";
 import { compactDay, dateTitle, isDay, shiftDay, todayLA } from "../lib/dates";
-import { classifyMeal, recordMealPreference } from "../lib/meal-intent";
+import { recordMealPreference, withFlexibleReconciliation } from "../lib/meal-intent";
 import { flexibleMealChange, flexibleMealId, flexibleMeals } from "../lib/flexible-meals";
 import { FlexibleMealEditor, FlexibleMeals } from "./flexible-meals";
 import { downloadCsv } from "../lib/export";
@@ -242,13 +242,13 @@ function Tracker() {
 
   async function remove(row: Row) {
     try {
-      await store.save([{ kind: row.kind, id: row.id, payload: null }]);
+      await saveRecords([{ kind: row.kind, id: row.id, payload: null }]);
       notify("已删除记录。", [row]);
     } catch (error) { notify((error as Error).message); }
   }
 
   async function saveProfile(nextProfile: Profile) {
-    await store.save((rows) => {
+    await saveRecords((rows) => {
       const current = recordsOf(rows, "profile")[0]?.payload ?? profile;
       return [{ kind: "profile", id: "personal", payload: { ...nextProfile,
         trainingCycle: current.trainingCycle, energyCalibrations: current.energyCalibrations, handledReview: current.handledReview, flexibleMealsPerWeek: current.flexibleMealsPerWeek, strengthHistoryLinks: current.strengthHistoryLinks, bodyMeasurements: current.bodyMeasurements } }];
@@ -258,7 +258,7 @@ function Tracker() {
 
   // Patch this section against the latest profile so settings and measurements can coexist.
   const saveBodyMeasurement: SaveMeasurement = async (id, measurement) => {
-    await store.save((rows) => {
+    await saveRecords((rows) => {
       const row = recordsOf(rows, "profile").find((item) => item.id === "personal");
       const current = row?.payload ?? profile;
       const bodyMeasurements = (current.bodyMeasurements ?? []).filter((item) => item.id !== id);
@@ -268,7 +268,7 @@ function Tracker() {
   };
 
   async function acknowledgeReview(day: string) {
-    await store.save((rows) => [{ kind: "profile", id: "personal", payload: {
+    await saveRecords((rows) => [{ kind: "profile", id: "personal", payload: {
       ...(recordsOf(rows, "profile")[0]?.payload ?? profile), handledReview: day,
     } }]);
     notify("已保存设置。");
@@ -319,6 +319,11 @@ function Tracker() {
   }
   const stepHistory = useStepHistory(auth, today, store.demoSteps);
   const steps = stepHistory.byDay;
+
+  function saveRecords(changes: Change[] | ((rows: Row[]) => Change[])) {
+    return store.save((rows) => withFlexibleReconciliation(rows, typeof changes === "function" ? changes(rows) : changes,
+      today, recordsOf(rows, "profile")[0]?.payload ?? profile, steps));
+  }
   const liveNow = page === "today" && viewedDay === today ? now : undefined;
   const dayStats = useMemo(() => calendarStats(store.rows, profile, viewedDay, viewedDay, today, liveNow, steps).days[0],
     [store.rows, profile, viewedDay, today, liveNow, steps]);
@@ -357,7 +362,7 @@ function Tracker() {
       ? stats.nutritionTarget : null;
     const payload = complete ? { day, target, complete: true } : { day, target: previous?.payload.target ?? null, complete: false };
     try {
-      await store.save([{ kind: "food_day", id: day, payload,
+      await saveRecords([{ kind: "food_day", id: day, payload,
         sample: !session && dayFoods.length > 0 && dayFoods.every(({ sample }) => sample) }]);
       const message = complete ? (language === "en" ? "Day marked complete." : "已确认全天饮食记全。")
         : (language === "en" ? "Day reopened." : "已取消记全。");
@@ -378,7 +383,7 @@ function Tracker() {
       ? new Map((await pullSteps(await auth.token(), shiftDay(today, -30), proposal.end)).map((row) => [row.day, row]))
       : steps;
     let applied = false;
-    await store.save((rows) => {
+    await saveRecords((rows) => {
       applied = false;
       if (todayLA() !== today) return [];
       const current = recordsOf(rows, "profile")[0]?.payload ?? profile;
@@ -396,7 +401,7 @@ function Tracker() {
 
   async function restoreCalibration(index: number, expected?: NonNullable<Profile["energyCalibrations"]>[number]) {
     let restored = false;
-    await store.save((rows) => {
+    await saveRecords((rows) => {
       restored = false;
       if (todayLA() !== today) return [];
       const current = recordsOf(rows, "profile")[0]?.payload ?? profile;
@@ -482,7 +487,7 @@ function Tracker() {
       </div>
       {store.volatile && <p className="notice storage-notice">{t("浏览器仅允许临时保存。关闭页面前可在设置中导出 CSV。")}</p>}
       {!store.ready ? <div className="card loading-card" role="status">{t(store.problem || "正在载入记录…")}</div> : <>
-        {page === "sleep" && <SleepPage windowDays={sleepRange} setWindowDays={setSleepRange} steps={steps} view={sleep} rows={store.rows} profile={profile} day={viewedDay} today={today} select={selectDay}/>}
+        {page === "sleep" && <SleepPage saveSegments={(payload) => saveRecords([{ kind: "sleep_segments", id: payload.day, payload }])} windowDays={sleepRange} setWindowDays={setSleepRange} steps={steps} view={sleep} rows={store.rows} profile={profile} day={viewedDay} today={today} select={selectDay}/>}
         {page === "today" && <Dashboard today={today} profile={profile} dayStats={dayStats} stepHistory={stepHistory} correctSteps={correctSteps}
           records={store.rows} foods={foods} workouts={workouts} weights={weights}
           accountScope={session?.user.id ?? "guest"} confirmYesterday={(day) => markFoodComplete(day, true)} openDay={selectDay}
@@ -500,7 +505,7 @@ function Tracker() {
           onFoodComplete={(complete) => markFoodComplete(viewedDay, complete)}
           tags={tags.filter(({ day }) => day === viewedDay)} editTag={(meal, tag) =>
             setDialog({ kind: "flexible", day: viewedDay, meal, marked: Boolean(tag), note: tag?.note })}
-          removeTag={(meal) => { void store.save((rows) => flexibleMealChange(rows, viewedDay, meal, false))
+          removeTag={(meal) => { void saveRecords((rows) => flexibleMealChange(rows, viewedDay, meal, false))
             .catch((error) => notify((error as Error).message)); }}
           rows={foods} presets={presets} open={addFoodOnDate} edit={editFood} remove={remove}
           copy={(meal, items) => openFood(today, { meal, items: items.map(({ payload }) => payload), keepDay: true })} deletePreset={remove}/> :
@@ -512,7 +517,7 @@ function Tracker() {
             preview={(meal, items) => openFood(today, { meal, items, keepDay: true, shortcut: true })}
             remove={remove} save={async (combo) => {
               if (!validMealCombination(combo)) throw new Error(language === "en" ? "Check the combination and portions." : "请检查组合名称及份量。");
-              await store.save((rows) => {
+              await saveRecords((rows) => {
                 if (recordsOf(rows, "meal_combo").some(({ payload }) => normalize(payload.name) === normalize(combo.name))) {
                   throw new Error(language === "en" ? "That combination name is already in use." : "已有同名组合，请换一个名称。");
                 }
@@ -525,7 +530,7 @@ function Tracker() {
               nights={sleep.nights} sleepCurrent={sleep.status === "ready" || (sleep.status === "demo" && useExampleHistory)}
               selectFood={(day) => { selectDay(day); window.scrollTo({ top: 0 }); }}
               saveFrequency={async (value) => {
-                await store.save((rows) => [{ kind: "profile", id: "personal",
+                await saveRecords((rows) => [{ kind: "profile", id: "personal",
                   payload: { ...(recordsOf(rows, "profile")[0]?.payload ?? profile), flexibleMealsPerWeek: value } }]);
               }}/>}/>
         </div>}
@@ -548,7 +553,7 @@ function Tracker() {
         {page === "calendar" && <CalendarPage rows={store.rows} profile={profile} today={today} now={now} auth={auth} examples={useExampleHistory} stepHistory={stepHistory} addFood={addFoodOnDate} removeEvent={remove}
           saveEvent={async (event, before) => {
             if (!validHealthEvent(event, today)) throw new Error(language === "en" ? "Check the event dates." : "请核对事件日期。");
-            await store.save((rows) => {
+            await saveRecords((rows) => {
               if (before && recordsOf(rows, "health_event").find(({ id }) => id === before.id)?.revision !== before.revision) {
                 throw new Error(language === "en" ? "This event changed. Reopen it and try again." : "事件已更新，请重新打开再编辑。");
               }
@@ -576,7 +581,7 @@ function Tracker() {
       mode={datePickerMode} selected={viewedDay} close={close} select={(day) => { selectDay(day); close(); }}/>}
     {dialog?.kind === "flexible" && <FlexibleMealEditor {...dialog} close={close}
       save={async (marked, note) => {
-        await store.save((rows) => {
+        await saveRecords((rows) => {
           if (marked && !recordsOf(rows, "food").some(({ payload }) => payload.day === dialog.day && payload.meal === dialog.meal)) {
             throw new Error(language === "en" ? "This meal has no food records." : "该餐次没有饮食记录。");
           }
@@ -589,7 +594,7 @@ function Tracker() {
       setFavorite={async (food) => {
         if (!food.spec) return;
         const previous = presets.find(({ payload }) => normalize(payload.spec.name) === normalize(food.name));
-        await store.save([{ kind: "food_preset", id: previous?.id ?? makeId(),
+        await saveRecords([{ kind: "food_preset", id: previous?.id ?? makeId(),
           payload: { spec: { ...food.spec, name: food.name }, amount: food.amount, unit: food.unit, grams: food.grams } }]);
         notify("已保存常吃食物。");
       }}
@@ -601,10 +606,9 @@ function Tracker() {
             ...(scene ? { mealScene: scene } : old?.payload.day === day && old.payload.meal === meal && old.payload.mealScene ?
               { mealScene: old.payload.mealScene } : {}) }, sample: old?.sample }));
         const undo: Change[] = old ? [old] : changes.map(({ kind, id }) => ({ kind, id, payload: null }));
-        await store.save((rows) => {
+        await saveRecords((rows) => {
           if (old || mark === undefined) return changes;
-          if (markerSource === "automatic" && classifyMeal(analyticsRows(rows), entries, day, meal, { scene },
-            profile.smartFlexibleMeals !== false, { auto: profile.flexibleAuto, threshold: profile.flexibleThresholdKcal, profile, steps, today }) !== "automatic") return changes;
+          if (markerSource === "automatic") return changes;
           const combined = [...rows, ...changes.map((change) => ({ ...change, revision: 0, cursor: 0 }))];
           const tags = mark ? flexibleMealChange(combined, day, meal, true, undefined, scene, markerSource)
             : recordMealPreference(combined, day, meal, scene);
@@ -638,7 +642,7 @@ function Tracker() {
           changes.push({ kind: "strength_exercise", id, payload: favorite });
           undo.push(previous ?? { kind: "strength_exercise", id, payload: null });
         }
-        await store.save((rows) => {
+        await saveRecords((rows) => {
           if (old && recordsOf(rows, "workout").find((row) => row.id === old.id)?.revision !== old.revision) {
             throw new Error(language === "en" ? "This workout has changed. Reopen it to edit the latest version." : "这条训练已更新，请重新打开最新版本编辑。");
           }
@@ -649,7 +653,7 @@ function Tracker() {
     {dialog?.kind === "weight" && <WeightModal today={today} date={dialog.day} initial={dialog.row} close={close} save={async (day, kg) => {
       if (!isDay(day) || day > today || !Number.isFinite(kg) || kg < 25 || kg > 500) throw new Error("请检查日期和体重。");
       const before = weights.find(({ id }) => id === day);
-      await store.save([{ kind: "weight", id: day, payload: { day, kg }, sample: dialog.row?.sample }]);
+      await saveRecords([{ kind: "weight", id: day, payload: { day, kg }, sample: dialog.row?.sample }]);
       close();
       notify("体重已保存。", [before ?? { kind: "weight", id: day, payload: null }]);
     }}/>}
@@ -657,7 +661,7 @@ function Tracker() {
       {toast.undo && <button type="button" className="text-link" onClick={async () => {
         const undo = toast.undo;
         if (!undo) return;
-        try { await store.save(undo); notify("已撤销。"); } catch (error) { notify((error as Error).message); }
+        try { await saveRecords(undo); notify("已撤销。"); } catch (error) { notify((error as Error).message); }
       }}>{t("撤销")}</button>}
       <IconButton label={t("关闭提示")} icon="close" onClick={() => setToast(null)}/>
     </div>}

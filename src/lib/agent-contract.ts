@@ -1,8 +1,8 @@
 import { isDay, todayLA } from "./dates.ts";
-import { FLEXIBLE_MEAL_SCENES, FOOD_WEIGHT_BASES, LOAD_MODES, isRir, MEALS, MUSCLES, WORKOUT_KINDS, WORKOUT_MEASUREMENT_LIMITS, type Exercise, type FoodLog, type Meal,
-  type FlexibleMealScene, type FoodWeightBasis, type Muscle, type Nutrition, type StrengthSet, type WorkoutMeasurements } from "./model.ts";
+import { FLEXIBLE_MEAL_SCENES, FOOD_WEIGHT_BASES, LOAD_MODES, isRir, MEALS, NUTRITION_ORIGINS, MUSCLES, WORKOUT_KINDS, WORKOUT_MEASUREMENT_LIMITS, type Exercise, type FoodLog, type Meal,
+  type FlexibleMealScene, type FoodWeightBasis, type Muscle, type Nutrition, type NutritionOrigin, type StrengthSet, type WorkoutMeasurements } from "./model.ts";
 import type { MealIntent } from "./meal-intent.ts";
-import { foodTotals, round } from "./nutrition.ts";
+import { foodTotals, nutritionEvidence, round } from "./nutrition.ts";
 
 export const AGENT_TOKEN = /^cut_[A-Za-z0-9_-]{43}$/;
 export const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{16,128}$/;
@@ -12,7 +12,7 @@ export const MAX_AGENT_BODY = 36_000;
 type ExternalNutrition = { kcal: number; protein_g: number; carbs_g: number; fat_g: number };
 export type AgentFood = ExternalNutrition & {
   name: string; amount: number; unit: string; grams: number | null; source: "estimate" | "label" | "manual"; note: string;
-  weight_basis?: FoodWeightBasis; estimated_portion?: boolean;
+  weight_basis?: FoodWeightBasis; estimated_portion?: boolean; nutrition_origin?: NutritionOrigin;
   range?: { low: ExternalNutrition; high: ExternalNutrition };
 };
 
@@ -57,6 +57,11 @@ export function normalizeAgentFood(value: unknown): AgentFood {
   if (source !== "estimate" && source !== "label" && source !== "manual") throw new AgentInputError("invalid_source", "Use estimate, label or manual.");
   const result: AgentFood = { name, amount, unit, grams, ...externalValues(body), source,
     note: body.note == null ? "" : text(body.note, "note", 350, true) };
+  if (body.nutrition_origin != null) {
+    const origin = NUTRITION_ORIGINS.find((choice) => choice === body.nutrition_origin);
+    if (!origin) throw new AgentInputError("invalid_nutrition_origin", "Use a supported nutrition origin.");
+    result.nutrition_origin = origin;
+  }
   if (body.weight_basis != null) {
     const basis = FOOD_WEIGHT_BASES.find((choice) => choice === body.weight_basis);
     if (!basis) throw new AgentInputError("invalid_weight_basis", "Use raw, cooked, dry or as_served.");
@@ -299,7 +304,8 @@ export function apiFoodRow({ id, revision, payload }: { id?: string; revision?: 
     ...(id ? { id, revision } : {}), date: payload.day, meal: payload.meal, name: payload.name,
     amount: payload.amount, unit: payload.unit, grams: payload.grams,
     ...(macros ? convert(macros.total) : {}),
-    source: payload.spec?.source, ...(payload.spec?.fdcId ? { fdc_id: payload.spec.fdcId } : {}),
+    source: payload.spec?.source, nutrition_origin: nutritionEvidence(payload).origin,
+    nutrition_uncertain: nutritionEvidence(payload).uncertain, ...(payload.spec?.fdcId ? { fdc_id: payload.spec.fdcId } : {}),
     estimated_portion: payload.estimatedPortion, ...(payload.weightBasis ? { weight_basis: payload.weightBasis } : {}),
     ...(macros?.bounds ? { range: { low: convert(macros.bounds.low), high: convert(macros.bounds.high) } } : {}),
     note: payload.note,

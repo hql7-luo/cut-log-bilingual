@@ -1,9 +1,10 @@
+import { analyticsRows } from "./analytics.ts";
 import { calendarStats } from "./calendar.ts";
 import type { StepIndex } from "./steps.ts";
 import { shiftDay } from "./dates.ts";
 import { foodHistory, FOOD_HISTORY_DAYS, median } from "./food-completeness.ts";
-import { recordsOf, type Change, type FoodDraft, type FlexibleMealScene, type Meal, type Profile, type Row } from "./model.ts";
-import { foodTotals, normalize } from "./nutrition.ts";
+import { MEALS, recordsOf, rowKey, type Change, type FoodDraft, type FlexibleMealEvidence, type FlexibleMealScene, type Meal, type Profile, type Row } from "./model.ts";
+import { foodTotals, normalize, nutritionEvidence } from "./nutrition.ts";
 
 export type MealIntent = "flexible" | "regular" | "uncertain";
 export type MealIntentDecision = { intent?: MealIntent; scene?: FlexibleMealScene };
@@ -59,18 +60,27 @@ function mealShape(foods: FoodDraft[]) {
   });
   if (!portions.length || portions.length !== foods.length) return null;
   const kcal = portions.reduce((sum, { total }) => sum + total.kcal, 0);
+  const uncertainty = portions.map(({ food, total }) => ({ kcal: total.kcal, ...nutritionEvidence(food) }));
+  const lowOffset = uncertainty.reduce((sum, item) => sum + Math.min(0, (item.kcalRange?.low ?? item.kcal) - item.kcal), 0);
+  const uncertainKcal = uncertainty.reduce((sum, item) => sum + (item.uncertain ? item.kcal : 0), 0);
   const dishes = new Set(portions.filter(({ total }) => total.kcal >= 75).map(({ food }) => normalize(food.name ?? "")));
   const fat = portions.reduce((sum, { total }) => sum + total.fat, 0) * 9 / Math.max(kcal, 1);
-  return { kcal, dishes: dishes.size, fat };
+  return { kcal, dishes: dishes.size, fat, lowOffset, uncertainKcal };
 }
 
 // Compute meal-level and day-level evidence from the same logged food and energy calculator as the calendar.
 export function classifyMeal(rows: Row[], foods: FoodDraft[], day: string, meal: Meal, cues: MealIntentDecision, enabled: boolean, policy: FlexiblePolicy = {}) {
   if (!enabled || cues.intent === "regular") return "none";
   if (cues.intent === "flexible") return "explicit";
-  const tags = recordsOf(rows, "flexible_meal");
-  if (tags.some(({ id }) => id === day + "-" + meal)) return "none";
+  if (recordsOf(rows, "flexible_meal").some(({ id }) => id === day + "-" + meal)) return "none";
+  return assessMeal(rows, foods, day, meal, cues, policy).decision;
+}
 
+type MealAssessment = { decision: "none" | "choice" | "automatic"; evidence?: FlexibleMealEvidence };
+
+function assessMeal(rows: Row[], foods: FoodDraft[], day: string, meal: Meal, cues: MealIntentDecision,
+  policy: FlexiblePolicy, retain = false): MealAssessment {
+  const tags = recordsOf(rows, "flexible_meal");
   const scene = cues.scene ?? recordedMealScene(rows, day, meal);
   const start = shiftDay(day, -FOOD_HISTORY_DAYS);
   const foodRows = recordsOf(rows, "food");
@@ -82,8 +92,8 @@ export function classifyMeal(rows: Row[], foods: FoodDraft[], day: string, meal:
     groups.set(payload.day, group);
   }
   const current = mealShape([...(groups.get(day) ?? []), ...foods]);
-  if (!current || current.kcal <= 0) return "none";
-  if (cues.intent === "uncertain") return "choice";
+  if (!current || current.kcal <= 0) return { decision: "none" };
+  if (cues.intent === "uncertain") return { decision: "choice" };
 
   const today = policy.today ?? day;
   const [energy] = policy.profile ? calendarStats(rows, policy.profile, day, day, today, undefined, policy.steps).days : [];
@@ -105,7 +115,10 @@ export function classifyMeal(rows: Row[], foods: FoodDraft[], day: string, meal:
   const allowance = Math.min(450, training * (afterSport ? .40 : .25)) + (afterSport ? 140 : workouts && !training ? 90 : 0);
   const reference = baseline + allowance;
   const difference = current.kcal - reference;
-  if (current.kcal < reference * 1.25 || difference < (meal === "snack" ? 160 : 230)) return "none";
+  // A previously suggested meal has a small dead band at both qualification boundaries.
+  if (current.kcal < reference * (retain ? 1.20 : 1.25) || difference < (meal === "snack" ? 160 : 230) - (retain ? 50 : 0)) {
+    return { decision: "none" };
+  }
 
   const pronounced = current.kcal >= reference * 1.55 && difference >= 300;
   const exceptional = current.kcal >= reference * 2 && difference >= 550;
@@ -117,8 +130,10 @@ export function classifyMeal(rows: Row[], foods: FoodDraft[], day: string, meal:
   const completeNutrition = !daily?.uncomputed;
   const aboveTarget = completeNutrition && target != null && intake - target >= Math.max(200, target * .12);
   const burn = energy?.expenditure;
+  const intakeLow = intake + (energy?.kcalLowOffset ?? 0) +
+    foods.reduce((sum, item) => sum + Math.min(0, (nutritionEvidence(item).kcalRange?.low ?? foodTotals(item)?.total.kcal ?? 0) - (foodTotals(item)?.total.kcal ?? 0)), 0);
   const surplus = completeNutrition && energy?.energy?.unestimatedWorkouts === 0 && burn != null &&
-    intake - burn >= Math.max(100, burn * .055);
+    intakeLow - burn >= Math.max(100, burn * .055);
   const largeShare = completeNutrition && intake - current.kcal >= 200 && current.kcal / intake >= .55;
   const thresholdEvidence = policy.threshold != null && current.kcal >= policy.threshold;
 
@@ -136,9 +151,64 @@ export function classifyMeal(rows: Row[], foods: FoodDraft[], day: string, meal:
   const evidence = extraDishes || rich || occasion || aboveTarget || surplus || largeShare || feedback > 0;
   const score = 1 + Number(pronounced) + Number(exceptional) + Number(extraDishes || rich) +
     Number(occasion) + Number(aboveTarget || surplus) + Number(largeShare) + Number(thresholdEvidence) + feedback;
-  const recoveryCaution = afterSport && !surplus && !occasion ? 1 : 0;
-  if (policy.auto !== false && evidence && score >= 4 + recoveryCaution) return "automatic";
-  return evidence && score >= 3 && !afterSport ? "choice" : "none";
+  const exerciseCouldExplainExtra = training >= difference && burn != null && intake < burn &&
+    target != null && intake <= target;
+  const recoveryCaution = (afterSport || exerciseCouldExplainExtra) && !surplus && !occasion ? 1 : 0;
+  const signals = [
+    [pronounced, "large_portion"], [extraDishes, "more_dishes"], [rich, "composition"],
+    [occasion, "occasion"], [aboveTarget, "above_target"], [surplus, "surplus"], [largeShare, "large_daily_share"],
+    [current.uncertainKcal > 0, "estimated_nutrition"], [thresholdEvidence, "personal_reference"], [feedback > 0, "similar_confirmed"], [afterSport, "post_workout"],
+  ].flatMap(([present, label]) => present ? [String(label)] : []);
+  const details = { mealKcal: Math.round(current.kcal), usualKcal: Math.round(baseline), exerciseAllowanceKcal: Math.round(allowance),
+    intakeKcal: Math.round(intake), targetKcal: target == null ? null : Math.round(target),
+    balanceKcal: completeNutrition && energy?.energy?.unestimatedWorkouts === 0 && burn != null ? Math.round(intake - burn) : null, signals };
+  const rangeStraddles = current.lowOffset < 0 && (current.kcal + current.lowOffset < reference * 1.25 ||
+    difference + current.lowOffset < (meal === "snack" ? 160 : 230));
+  const rangeCaution = rangeStraddles && !occasion && feedback <= 0 ? 1 : 0;
+  if (policy.auto !== false && evidence && score >= (retain ? 3 : 4) + recoveryCaution + rangeCaution) return { decision: "automatic", evidence: details };
+  return { decision: evidence && score >= 3 && !afterSport ? "choice" : "none", evidence: details };
+}
+
+
+// Only changed days are reassessed. Explicit tags and dismissals are authoritative.
+export function reconcileFlexibleMeals(rows: Row[], dates: Iterable<string>, today: string, profile: Profile, steps?: StepIndex) {
+  if (profile.smartFlexibleMeals === false || profile.flexibleAuto === false) return [];
+  const tags = new Map(recordsOf(rows, "flexible_meal").map((row) => [row.id, row]));
+  const foods = recordsOf(rows, "food");
+  return [...new Set(dates)].filter((day) => day <= today).flatMap((day) => MEALS.flatMap((meal): Change<"flexible_meal">[] => {
+    const id = day + "-" + meal;
+    const prior = tags.get(id);
+    if (prior && (prior.payload.marked === false || prior.payload.source !== "automatic")) return [];
+    const group = foods.filter(({ payload }) => payload.day === day && payload.meal === meal);
+    const scene = recordedMealScene(group, day, meal) ?? prior?.payload.scene;
+    const decision = group.length ? assessMeal(rows, [], day, meal, { scene }, { profile, steps, today, threshold: profile.flexibleThresholdKcal }, Boolean(prior)) : null;
+    if (decision?.decision !== "automatic" || !decision.evidence) return prior ? [{ kind: "flexible_meal", id, payload: null }] : [];
+    const payload = { day, meal, note: prior?.payload.note ?? "", source: "automatic" as const,
+      foodIds: group.map(({ id }) => id).sort(), ...(scene ? { scene } : {}), evidence: decision.evidence };
+    const previousEvidence = prior?.payload.evidence;
+    if (previousEvidence && Object.entries(payload.evidence).every(([key, value]) =>
+      JSON.stringify(previousEvidence[key as keyof FlexibleMealEvidence]) === JSON.stringify(value)) &&
+      JSON.stringify(prior?.payload.foodIds) === JSON.stringify(payload.foodIds) && prior?.payload.scene === scene) return [];
+    return [{ kind: "flexible_meal", id, payload, sample: group.every(({ sample }) => sample) }];
+  }));
+}
+
+export function withFlexibleReconciliation(rows: Row[], changes: Change[], today: string, profile: Profile, steps?: StepIndex) {
+  const indexed = new Map(rows.map((row) => [rowKey(row), row]));
+  const days = new Set<string>();
+  for (const change of changes) {
+    const key = rowKey(change);
+    const old = indexed.get(key);
+    if (change.kind === "food" || change.kind === "workout") {
+      if (old?.payload && "day" in old.payload) days.add(old.payload.day);
+      if (change.payload && "day" in change.payload) days.add(change.payload.day);
+    }
+    indexed.set(key, { ...change, revision: old?.revision ?? 0, cursor: Number.MAX_SAFE_INTEGER });
+  }
+  if (!days.size) return changes;
+  const explicit = new Set(changes.filter(({ kind }) => kind === "flexible_meal").map(rowKey));
+  return [...changes, ...reconcileFlexibleMeals(analyticsRows([...indexed.values()]), days, today, profile, steps)
+    .filter((change) => !explicit.has(rowKey(change)))];
 }
 
 // A correction can be backed up and synced without becoming an active tag or another food.

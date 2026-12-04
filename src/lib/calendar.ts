@@ -3,7 +3,7 @@ import { accumulatedEnergy, deficitGoal, estimateDayEnergy, suggestedIntake } fr
 import { assessFoodDay, foodHistory, FOOD_HISTORY_DAYS } from "./food-completeness.ts";
 import type { Language } from "./locale.ts";
 import { recordsOf, targetFromCalories, type Nutrition, type Profile, type Row, type Workout } from "./model.ts";
-import { foodTotals, NUTRIENTS, sum } from "./nutrition.ts";
+import { foodTotals, nutritionEvidence, NUTRIENTS, sum } from "./nutrition.ts";
 import type { StepIndex } from "./steps.ts";
 import { datedWeighIns } from "./trends.ts";
 
@@ -48,13 +48,21 @@ function validNutrition(value: Nutrition | null | undefined): value is Nutrition
 
 // Track unusable food entries alongside valid totals, so they cannot disappear from the completeness check.
 export function calendarStats(rows: Row[], profile: Profile, start: string, end: string, today: string, now?: Date, steps?: StepIndex) {
-  const intake = new Map<string, { nutrition: Nutrition | null; uncomputed: number }>();
+  const intake = new Map<string, { nutrition: Nutrition | null; uncomputed: number; uncertainKcal: number; kcalLowOffset: number; kcalHighOffset: number }>();
   for (const { payload } of recordsOf(rows, "food")) {
     if (payload.day < start || payload.day > end || payload.day > today) continue;
-    const entry = intake.get(payload.day) ?? { nutrition: null, uncomputed: 0 };
+    const entry = intake.get(payload.day) ?? { nutrition: null, uncomputed: 0, uncertainKcal: 0, kcalLowOffset: 0, kcalHighOffset: 0 };
     const total = foodTotals(payload)?.total;
     const combined = total && entry.nutrition ? sum([entry.nutrition, total]) : total;
-    if (validNutrition(combined)) entry.nutrition = combined;
+    if (validNutrition(combined) && total) {
+      entry.nutrition = combined;
+      const evidence = nutritionEvidence(payload);
+      if (evidence.uncertain) entry.uncertainKcal += total.kcal;
+      if (evidence.kcalRange) {
+        entry.kcalLowOffset += Math.min(0, evidence.kcalRange.low - total.kcal);
+        entry.kcalHighOffset += Math.max(0, evidence.kcalRange.high - total.kcal);
+      }
+    }
     else entry.uncomputed += 1;
     intake.set(payload.day, entry);
   }
@@ -112,6 +120,7 @@ export function calendarStats(rows: Row[], profile: Profile, start: string, end:
     const foodComplete = (foodCompletion === "manual" || foodCompletion === "smart") && hasIntake && uncomputedFood === 0;
     const shortfall = day < today && foodComplete && energy?.unestimatedWorkouts === 0 ? loggedBalance : null;
     return { day, weight, weightDay, kcal, target, nutritionIntake, nutritionTarget, targetSaved, foodMarked, foodManualReview, foodComplete, foodCompletion, foodAssessment, foodAssessmentDeficit, uncomputedFood,
+      uncertainKcal: food?.uncertainKcal ?? 0, kcalLowOffset: food?.kcalLowOffset ?? 0, kcalHighOffset: food?.kcalHighOffset ?? 0,
       deficitGoal: goal, intakeRange, energy, expenditure, accumulatedBurn, accumulatedBalance, projectedBalance, estimatedBalance,
       shortfall, overTarget: hasIntake && target !== null && Math.round(kcal) > target };
   });
@@ -140,6 +149,17 @@ export function calendarStats(rows: Row[], profile: Profile, start: string, end:
 }
 
 export type CalendarDayStats = ReturnType<typeof calendarStats>["days"][number];
+
+// External values and charts use intake minus burn. Deficit-specific fields elsewhere retain their original sign.
+export function calorieBalance(day: CalendarDayStats) {
+  const signed = (value: number | null) => value === null || value === 0 ? value : -value;
+  return {
+    accumulatedBurn: day.accumulatedBurn, fullDayBurn: day.expenditure,
+    live: signed(day.accumulatedBalance), projected: signed(day.projectedBalance), historical: signed(day.estimatedBalance),
+    plotted: signed(day.projectedBalance ?? day.estimatedBalance),
+  };
+}
+
 
 // Use completed calendar days so today's forecast is never part of a historical average.
 export function historicalEnergyStats(rows: Row[], profile: Profile, day: string, today: string, window: number, steps?: StepIndex) {

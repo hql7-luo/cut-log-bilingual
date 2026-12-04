@@ -53,6 +53,8 @@ export type FoodSpec = {
 export const FOOD_WEIGHT_BASES = ["raw", "cooked", "dry", "as_served"] as const;
 export type FoodWeightBasis = typeof FOOD_WEIGHT_BASES[number];
 
+export const NUTRITION_ORIGINS = ["packaged_label", "weighed_database", "portion_estimate", "restaurant_estimate", "image_estimate", "user_supplied"] as const;
+export type NutritionOrigin = typeof NUTRITION_ORIGINS[number];
 export type FoodDraft = {
   name: string;
   spec: FoodSpec | null;
@@ -60,6 +62,7 @@ export type FoodDraft = {
   unit: string;
   grams: number | null;
   estimatedPortion: boolean;
+  nutritionOrigin?: NutritionOrigin;
   weightBasis?: FoodWeightBasis;
   photoRange?: { low: number; high: number };
   reportedNutrition?: Partial<Nutrition>;
@@ -70,8 +73,12 @@ export type FoodLog = FoodDraft & { day: string; meal: Meal; time: number; mealS
 export const FLEXIBLE_MEAL_SCENES = ["occasion", "social_meal", "planned_treat", "post_strength", "post_basketball"] as const;
 export type FlexibleMealScene = typeof FLEXIBLE_MEAL_SCENES[number];
 export type FlexibleMealSource = "manual" | "automatic";
+export type FlexibleMealEvidence = {
+  mealKcal: number; usualKcal: number; exerciseAllowanceKcal: number; intakeKcal: number;
+  targetKcal: number | null; balanceKcal: number | null; signals: string[];
+};
 export type FlexibleMeal = { day: string; meal: Meal; foodIds: string[]; note: string; scene?: FlexibleMealScene;
-  marked?: false; source?: FlexibleMealSource };
+  marked?: false; source?: FlexibleMealSource; evidence?: FlexibleMealEvidence };
 export const HEALTH_EVENT_KINDS = ["illness", "stress", "travel", "alcohol", "schedule", "other"] as const;
 export type HealthEvent = { category: typeof HEALTH_EVENT_KINDS[number]; start: string; end: string; title: string; note: string };
 export type MealCombination = { name: string; meal: Meal; items: FoodDraft[] };
@@ -224,10 +231,15 @@ export function energyEstimate(profile: Profile) {
   return { bmr: Math.round(bmr), tdee: Math.round(bmr * ACTIVITY_LEVELS[profile.level].factor) };
 }
 
+export const SLEEP_SEGMENT_KINDS = ["main", "nap", "catch_up"] as const;
+export type SleepSegment = { kind: typeof SLEEP_SEGMENT_KINDS[number]; startAt: string; endAt: string };
+export type SleepSegments = { day: string; segments: SleepSegment[] };
+
 export type Records = {
   profile: Profile;
   food: FoodLog;
   flexible_meal: FlexibleMeal;
+  sleep_segments: SleepSegments;
   food_day: { day: string; target?: Nutrition | null; complete?: boolean };
   workout: Workout;
   weight: { day: string; kg: number };

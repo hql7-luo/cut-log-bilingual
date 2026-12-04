@@ -1,9 +1,9 @@
 import { analyticsRows } from "./analytics.ts";
-import { calendarStats } from "./calendar.ts";
+import { calorieBalance, calendarStats } from "./calendar.ts";
 import { dayIndex, shiftDay, weekStart } from "./dates.ts";
 import { deficitGoal } from "./energy.ts";
 import { recordsOf, type Change, type FlexibleMealScene, type FlexibleMealSource, type Meal, type Profile, type Row } from "./model.ts";
-import { foodTotals } from "./nutrition.ts";
+import { foodTotals, nutritionEvidence } from "./nutrition.ts";
 import type { Night } from "./sleep.ts";
 import type { StepIndex } from "./steps.ts";
 import { datedWeighIns } from "./trends.ts";
@@ -30,8 +30,7 @@ export function flexibleMeals(rows: Row[], through: string) {
       ...tag.payload, source: tag.payload.source ?? "manual", id: tag.id, revision: tag.revision,
       foods: foods.map(({ payload }) => payload.name).filter(Boolean),
       kcal: known.length ? known.reduce((total, item) => total + item.total.kcal, 0) : null,
-      estimated: foods.some(({ payload }, index) => payload.estimatedPortion || !!payload.photoRange ||
-        payload.spec?.source === "estimate" || !!totals[index]?.bounds),
+      estimated: foods.some(({ payload }) => nutritionEvidence(payload).uncertain),
       incomplete: known.length !== foods.length,
     }];
   }).sort((a, b) => b.day.localeCompare(a.day) || b.id.localeCompare(a.id));
@@ -72,6 +71,29 @@ export const mealSceneCopy: Record<FlexibleMealScene, readonly [string, string]>
 export function flexibleMarkerReason(meal: ReturnType<typeof flexibleMeals>[number], en: boolean) {
   if (meal.source === "manual") return en ? "Manually confirmed" : "人工确认";
   const scene = meal.scene && mealSceneCopy[meal.scene][en ? 1 : 0];
+  const evidence = meal.evidence;
+  if (evidence) {
+    const difference = evidence.mealKcal - evidence.usualKcal;
+    const labels: Record<string, [string, string]> = {
+      estimated_nutrition: ["部分热量为估算", "some nutrition values are estimated"],
+      more_dishes: ["餐食种类较多", "more dishes than usual"],
+      composition: ["餐食组成偏离平时", "meal composition differs from usual"],
+      above_target: ["全天摄入超过目标", "logged intake above target"],
+      large_daily_share: ["占当天摄入较多", "large share of logged intake"],
+      personal_reference: ["达到个人参考值", "reached personal meal reference"],
+      similar_confirmed: ["与曾确认的餐食相似", "similar to a previously confirmed meal"],
+    };
+    const reasons = [
+      en ? `${difference} kcal above usual` : `比平时同餐次高 ${difference} kcal`,
+      evidence.exerciseAllowanceKcal > 0 ? en ? `allows ${evidence.exerciseAllowanceKcal} kcal for activity` :
+        `已考虑 ${evidence.exerciseAllowanceKcal} kcal 运动补给` : null,
+      evidence.balanceKcal === null ? null : en ? `full-day estimated balance ${Math.round(evidence.balanceKcal)} kcal` :
+        `全天估算热量差 ${evidence.balanceKcal > 0 ? "+" : ""}${evidence.balanceKcal} kcal`,
+      scene,
+      ...evidence.signals.flatMap((signal) => labels[signal] ? [labels[signal][en ? 1 : 0]] : []),
+    ];
+    return [en ? "Possible" : "可能", ...reasons.filter(Boolean)].join(" · ");
+  }
   return en ? `Possible · ${scene ? scene + " · " : ""}meal size and logged dietary context` :
     `可能 · ${scene ? scene + " · " : ""}份量及已记录饮食有明显变化`;
 }
@@ -102,10 +124,11 @@ export function flexibleBalance(rows: Row[], profile: Profile, start: string, en
   const stats = calendarStats(rows, profile, start, end, today, undefined, steps);
   const tagDays = new Set(tags.map(({ day }) => day));
   const days = stats.days.map((day) => {
-    const kcal = signed(day.shortfall ?? day.estimatedBalance ?? day.projectedBalance);
+    const balance = calorieBalance(day);
+    const kcal = balance.plotted;
     const status = day.day > today ? "future" : day.day === today ? "live" :
       day.shortfall !== null ? "confirmed_log" : kcal === null ? "missing" : "estimate";
-    return { day: day.day, status, kcal, intake: day.kcal, burn: day.expenditure,
+    return { day: day.day, status, kcal, intake: day.kcal, burn: balance.fullDayBurn, liveBalance: balance.live,
       flexible: tagDays.has(day.day), foodComplete: day.foodComplete, foodCompletion: day.foodCompletion, workoutGaps: day.energy?.unestimatedWorkouts ?? 0 } as const;
   });
   const total = signed(stats.estimatedShortfall);

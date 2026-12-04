@@ -49,6 +49,7 @@ declare
   name text := btrim(item->>'name');
   unit text := btrim(item->>'unit');
   src text := coalesce(item->>'source', 'estimate');
+  origin text := item->>'nutrition_origin';
   amount numeric;
   grams numeric;
   values_json jsonb;
@@ -61,6 +62,7 @@ begin
   if jsonb_typeof(item) is distinct from 'object' or name is null or length(name) not between 1 and 140
     or unit is null or length(unit) not between 1 and 16 or src not in ('estimate','label','manual')
     or jsonb_typeof(item->'amount') is distinct from 'number'
+    or (origin is not null and origin not in ('packaged_label','weighed_database','portion_estimate','restaurant_estimate','image_estimate','user_supplied'))
     or (item->>'weight_basis' is not null and item->>'weight_basis' not in ('raw','cooked','dry','as_served'))
     or (item->>'estimated_portion' is not null and jsonb_typeof(item->'estimated_portion') <> 'boolean')
   then return null; end if;
@@ -104,7 +106,7 @@ begin
       'portions', case when grams is null then '{}'::jsonb else jsonb_build_object(unit, grams / amount) end,
       'bounds', bounds_json, 'note', '通过已授权的饮食 API 导入。'
     )) || jsonb_build_object('basisGrams', grams)
-  ) || jsonb_strip_nulls(jsonb_build_object('weightBasis', item->'weight_basis'));
+  ) || jsonb_strip_nulls(jsonb_build_object('weightBasis', item->'weight_basis','nutritionOrigin',origin));
 end
 $$;
 
@@ -537,6 +539,9 @@ begin
     assessment_current := p_document->>'automatic_cursor' is not null and p_document->>'automatic_cursor' =
       coalesce((select max(r.change_id) from public.fitness_rows r where r.user_id = owner_id), 0)::text;
     for payload in select value from jsonb_array_elements(built) loop
+      if source_type = 'photo' and not (payload ? 'nutritionOrigin') then
+        payload := payload || jsonb_build_object('nutritionOrigin','image_estimate');
+      end if;
       if flexible_enabled and p_document ? 'meal_scene' then payload := payload || jsonb_build_object('mealScene',meal_scene); end if;
       insert into public.fitness_rows(user_id,kind,id,payload,revision,change_id,last_mutation)
         values(owner_id,'food',gen_random_uuid()::text,payload,1,

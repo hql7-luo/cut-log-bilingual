@@ -87,8 +87,34 @@ export function portionText(entry: FoodDraft, language: Language = "zh") {
   const spaced = language === "en" || /^[a-z]+$/i.test(entry.unit) ? " " : "";
   const grams = entry.grams === null || entry.unit === "g" ? "" :
     ` · ${entry.estimatedPortion ? translate(language, "约 ") : ""}${number.format(entry.grams)} g`;
-  return `${amount}${spaced}${label}${plural ? "s" : ""}${grams}`;
+  const basis = entry.weightBasis && {
+    raw: ["生重", "raw weight"], cooked: ["熟重", "cooked weight"],
+    dry: ["干重", "dry weight"], as_served: ["按上桌份量", "as served"],
+  }[entry.weightBasis]?.[language === "en" ? 1 : 0];
+  return `${amount}${spaced}${label}${plural ? "s" : ""}${grams}${basis ? " · " + basis : ""}`;
 }
+
+export function nutritionEvidence(entry: FoodDraft) {
+  const { spec } = entry;
+  const origin = entry.nutritionOrigin ?? (entry.photoRange ? "image_estimate" :
+    spec?.source === "label" ? "packaged_label" :
+      spec?.source === "manual" ? "user_supplied" :
+        spec?.source === "estimate" && spec.category === "餐馆" ? "restaurant_estimate" :
+          spec?.source === "estimate" || entry.estimatedPortion ? "portion_estimate" : null);
+  const uncertain = entry.estimatedPortion || origin === "image_estimate" || origin === "restaurant_estimate" ||
+    origin === "portion_estimate" || Boolean(entry.photoRange || spec?.bounds);
+  const total = foodTotals(entry);
+  return { origin, uncertain, kcalRange: total?.bounds ? { low: total.bounds.low.kcal, high: total.bounds.high.kcal } : null };
+}
+
+export const nutritionOriginLabels = {
+  packaged_label: ["包装营养标签", "Package label"],
+  weighed_database: ["实际称重与营养数据库", "Weighed portion with nutrition database"],
+  portion_estimate: ["普通份量估算", "Portion estimate"],
+  restaurant_estimate: ["餐馆或外卖估算", "Restaurant or takeout estimate"],
+  image_estimate: ["图片识别估算", "Image estimate"],
+  user_supplied: ["用户提供的营养数值", "User-supplied nutrition values"],
+} as const;
 
 export function sourceLabel(entry: FoodDraft) {
   const labels = { "usda-reference": "USDA 参考", "usda-live": "USDA 在线", estimate: "估算", label: "包装标签", manual: "手动确认" };

@@ -37,13 +37,14 @@ export function nutritionTrend(rows: Row[], profile: Profile, end: string, today
 // A partially logged day can show intake, but cannot count as a target evaluation.
 export function nutritionSummary(days: CalendarDayStats[], metric: keyof Nutrition, today: string) {
   const recorded = days.filter((day) => day.nutritionIntake !== null);
-  const eligible = recorded.filter((day) => day.day < today && day.foodComplete && day.nutritionTarget !== null);
+  const completed = recorded.filter((day) => day.day < today);
+  const eligible = completed.filter((day) => day.foodComplete && day.nutritionTarget !== null);
   const met = eligible.filter((day) => {
     const actual = day.nutritionIntake![metric];
     const target = day.nutritionTarget![metric];
     return metric === "kcal" ? actual <= target : metric === "protein" ? actual >= target
       : Math.abs(actual - target) <= target * .1;
   });
-  return { recorded: recorded.length, average: mean(recorded.map((day) => day.nutritionIntake![metric])),
+  return { recorded: recorded.length, average: mean(completed.map((day) => day.nutritionIntake![metric])),
     complete: eligible.length, met: met.length };
 }

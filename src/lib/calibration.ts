@@ -54,6 +54,11 @@ export function calibrateTdee(rows: Row[], profile: Profile, today: string, days
   const requiredFoodDays = Math.ceil(days * 0.8);
   const requiredWeightDays = days === 14 ? 6 : 10;
   const averageIntake = complete.length ? average(complete.map(({ kcal }) => kcal!)) : null;
+  const uncertainFoodDays = complete.filter(({ kcal, uncertainKcal }) => kcal && uncertainKcal >= kcal / 2).length;
+  const intakeRangeOffsets = complete.length ? {
+    low: average(complete.map(({ kcalLowOffset }) => kcalLowOffset)),
+    high: average(complete.map(({ kcalHighOffset }) => kcalHighOffset)),
+  } : null;
   const slope = measuredWeightSlope(weights, start, days);
   const foodRepresentative = [0, 1].every((half) => {
     const slice = calendar.days.slice(half * days / 2, (half + 1) * days / 2);
@@ -75,7 +80,7 @@ export function calibrateTdee(rows: Row[], profile: Profile, today: string, days
   const walkingAdjustment = completeStepDays === days && unseparatedStepDays === 0 ? Math.round(average(
     calendar.days.map(({ energy }) => energy!.walkingEstimate.kcal!))) : undefined;
 
-  const result = { days, start, end, completeFoodDays: complete.length, smartFoodDays, requiredFoodDays, averageIntake,
+  const result = { days, start, end, completeFoodDays: complete.length, smartFoodDays, requiredFoodDays, averageIntake, uncertainFoodDays, intakeRangeOffsets,
     weightDays: weights.length, requiredWeightDays, weightChangeKgPerWeek, averageTraining, missingTrainingDays, completeStepDays, unseparatedStepDays, walkingAdjustment,
     foodRepresentative: foodRepresentative && hasWeekendCoverage, anomaly,
     estimatedTdee: null as number | null, suggestion: null as { tdee: number; baseline: number; walkingAdjustment?: number } | null,
@@ -178,7 +183,8 @@ export function reviewTdeeCalibrations(rows: Row[], profile: Profile, today: str
         ...(walkingAdjustment === undefined ? {} : { walkingAdjustment }) };
     }
     const confidence = reason ? "low" : events.days || result.completeFoodDays < result.days * .9
-      || result.anomaly?.outlying || (gap ?? 0) > 100 || Math.abs(historyCheck?.error ?? 0) > .25 ? "moderate" : "supported";
+      || result.anomaly?.outlying || result.uncertainFoodDays >= result.completeFoodDays / 2 ||
+      (result.intakeRangeOffsets ? result.intakeRangeOffsets.high - result.intakeRangeOffsets.low >= 150 : false) || (gap ?? 0) > 100 || Math.abs(historyCheck?.error ?? 0) > .25 ? "moderate" : "supported";
     return { ...result, walkingAdjustment: sameWalkingBasis ? result.walkingAdjustment : undefined,
       reason, suggestion, review: { confidence, gap, trainingChange, stepChange, events, historyCheck, limited } };
   });
