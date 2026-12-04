@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { shiftDay } from "../src/lib/dates.ts";
 import { DEFAULT_PROFILE } from "../src/lib/model.ts";
-import { sleepQuality, sleepStages } from "../src/lib/sleep-quality.ts";
+import { sleepGuidance, sleepQuality, sleepStages } from "../src/lib/sleep-quality.ts";
 import { recommendTraining } from "../src/lib/training-cycle.ts";
 
 const day = "2026-12-03";
@@ -21,8 +21,13 @@ test("stage sums reconcile small rounding discrepancies and expose unknown minut
   assert.equal(missing.unclassified, 120);
   assert.equal(missing.share.rem, null);
   assert.equal(missing.asleep, 450);
-  assert.equal(missing.efficiency, 93.75);
+  assert.equal(missing.onset_to_wake_share, 93.75);
   assert.equal(missing.awake, 24);
+  assert.equal(missing.sleep_efficiency, null);
+  assert.equal(sleepStages(sample(0, { in_bed_minutes: 500 })).sleep_efficiency, 90);
+  const separated = sleepStages(sample(0, { start_at: day + "T04:00:00Z" }));
+  assert.equal(separated.onset_to_wake_share, null);
+  assert.equal(separated.awake, 24);
   const rounded = sleepStages(sample(0, { rem_minutes: 122 }));
   assert.equal(rounded.rounding, true);
   assert.ok(Math.abs(Object.values(rounded.drawing).reduce((sum, value) => sum + value, 0) - 450) < .01);
@@ -30,7 +35,7 @@ test("stage sums reconcile small rounding discrepancies and expose unknown minut
   assert.equal(mismatch.incompatible, true);
   assert.equal(mismatch.unclassified, 450);
   assert.equal(mismatch.share.rem, null);
-  assert.equal(sleepStages(sample(0, { asleep_minutes: 560 })).efficiency, null);
+  assert.equal(sleepStages(sample(0, { asleep_minutes: 560 })).onset_to_wake_share, null);
 });
 
 test("multi-night personal trends report sustained changes without interpreting one REM estimate", () => {
@@ -57,4 +62,32 @@ test("multiple nights of paired vitals or fragmented sleep inform recovery, with
   assert.equal(trend.recoveryConcern, true);
   assert.equal(trend.windows[0].nights, 5);
   assert.equal(sleepQuality([], profile, rows, day).findings[0], "limited");
+});
+
+
+test("same stage proportions in shorter nights indicate duration rather than a composition shift", () => {
+  const short = Array.from({ length: 5 }, (_, i) => sample(i, { asleep_minutes: 360, core_minutes: 200,
+    deep_minutes: 64, rem_minutes: 96 }));
+  const quality = sleepQuality([...prior, ...short], profile, [], day);
+  assert.equal(quality.measures.deep.interpretation, "duration");
+  assert.equal(quality.measures.core.interpretation, "duration");
+  assert.equal(quality.measures.rem.interpretation, "duration");
+  assert.equal(quality.findings.some((code) => code.endsWith("-lower")), false);
+  const morning = sleepGuidance(quality, false, new Date(day + "T19:00:00Z"));
+  const afternoon = sleepGuidance(quality, true, new Date(day + "T23:30:00Z"));
+  assert.match(morning[0].zh, /15–20 分钟/);
+  assert.doesNotMatch(afternoon[0].zh, /小睡/);
+  assert.match(afternoon[0].zh, /今天已训练/);
+});
+
+test("sustained deep and core share shifts are measured independently from recovery", () => {
+  const deep = Array.from({ length: 5 }, (_, offset) => sample(offset, { core_minutes: 280, deep_minutes: 50 }));
+  const deepQuality = sleepQuality([...prior, ...deep], profile, [], day);
+  assert.equal(deepQuality.measures.deep.interpretation, "composition");
+  assert.ok(deepQuality.findings.includes("deep-lower"));
+  const core = Array.from({ length: 5 }, (_, offset) => sample(offset, { core_minutes: 190, deep_minutes: 105, rem_minutes: 155 }));
+  const coreQuality = sleepQuality([...prior, ...core], profile, [], day);
+  assert.equal(coreQuality.measures.core.share.direction, "lower");
+  assert.ok(coreQuality.findings.includes("core-lower"));
+  assert.equal(coreQuality.recoveryConcern, false);
 });

@@ -4,7 +4,7 @@ import { calibrateTdee } from "../src/lib/calibration.ts";
 import { calendarStats } from "../src/lib/calendar.ts";
 import { shiftDay } from "../src/lib/dates.ts";
 import { flexibleMealChange, flexibleMeals } from "../src/lib/flexible-meals.ts";
-import { classifyMeal, mealIntent, foodTextWithoutIntent } from "../src/lib/meal-intent.ts";
+import { classifyMeal, mealIntent, foodTextWithoutIntent, mealReviewCandidates } from "../src/lib/meal-intent.ts";
 import { DEFAULT_PROFILE } from "../src/lib/model.ts";
 import { nutrition, withNutritionTotals } from "../src/lib/nutrition.ts";
 
@@ -97,4 +97,16 @@ test("possible auto tags require opt-in, material portions, history and context"
   const corrected = [...current, row(canceled.kind, canceled.id, canceled.payload)];
   assert.deepEqual(flexibleMeals(corrected, today), []);
   assert.notEqual(classifyMeal(corrected, candidate, today, "dinner", cues, true, policy), "automatic");
+});
+
+test("saved meal scenes carry across additions, while historical suggestions never write tags", () => {
+  const starter = meal(yesterday, "dinner", 1060);
+  starter.payload.mealScene = "social_meal";
+  const extra = meal(yesterday, "dinner", 590, "new-item");
+  const policy = { threshold: 1500, target: 2100, auto: true };
+  assert.equal(classifyMeal([...comfort, starter], [extra.payload], yesterday, "dinner", {}, true, policy), "automatic");
+  const rows = [...comfort, starter, extra, meal(yesterday, "lunch", 1800)];
+  const candidates = mealReviewCandidates(rows, today, true, policy);
+  assert.deepEqual(candidates, [{ day: yesterday, meal: "dinner", scene: "social_meal", kcal: 1650 }]);
+  assert.deepEqual(flexibleMeals(rows, today), []);
 });
