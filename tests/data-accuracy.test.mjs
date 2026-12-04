@@ -8,7 +8,7 @@ import { classifyMeal, reconcileFlexibleMeals, withFlexibleReconciliation } from
 import { DEFAULT_PROFILE } from "../src/lib/model.ts";
 import { muscleVolume } from "../src/lib/muscle-volume.ts";
 import { foodTotals, nutritionEvidence } from "../src/lib/nutrition.ts";
-import { normalizedSleepSegments, sleepDay } from "../src/lib/sleep.ts";
+import { normalizedSleepSegments, sleepDay, validSleepSourceSessions } from "../src/lib/sleep.ts";
 import { sleepGuidance, sleepQuality } from "../src/lib/sleep-quality.ts";
 
 const date = "2026-11-20";
@@ -112,4 +112,17 @@ test("bedtime variability triggers bedtime advice without a wake-time claim", ()
   const guidance = sleepGuidance(sleepQuality(nights, profile, [], today), false, new Date(today + "T18:00:00Z"));
   assert.ok(guidance.some(({ code, zh }) => code === "bedtime" && zh.includes("睡前准备")));
   assert.ok(guidance.every(({ code }) => code !== "wake-time"));
+});
+
+test("Apple sleep sessions retain measured duration and do not add an overlapping source session twice", () => {
+  const main = { start_at: date + "T01:00:00-08:00", end_at: date + "T05:10:00-08:00", asleep_minutes: 240, in_bed_minutes: 250 };
+  const catchUp = { start_at: date + "T07:00:00-08:00", end_at: date + "T09:10:00-08:00", asleep_minutes: 120 };
+  const overlap = { start_at: date + "T08:30:00-08:00", end_at: date + "T09:30:00-08:00", asleep_minutes: 50 };
+  const sessions = [main, catchUp, catchUp, overlap];
+  assert.equal(validSleepSourceSessions(date, sessions), true);
+  const night = { ...main, day: date, source_sessions: sessions };
+  const summary = sleepDay(night, []);
+  assert.equal(summary.totalMinutes, 360);
+  assert.equal(summary.extraMinutes, 120);
+  assert.equal(summary.overlappingSource, true);
 });
