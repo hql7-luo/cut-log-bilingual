@@ -1,5 +1,5 @@
-import { classifyMeal } from "../lib/meal-intent.ts";
-import type { Row, FoodLog, FlexibleMealScene } from "../lib/model.ts";
+import { classifyMeal, type FlexiblePolicy } from "../lib/meal-intent.ts";
+import { DEFAULT_PROFILE, type Row, type FoodLog, type FlexibleMealScene } from "../lib/model.ts";
 import { AGENT_TOKEN, IDEMPOTENCY_KEY, MAX_AGENT_BODY, AgentInputError, apiFoodRow, type normalizeAgentBatch } from "../lib/agent-contract.ts";
 import { CLOUD_ENABLED, SUPABASE_KEY, SUPABASE_URL } from "../lib/public-config.ts";
 import { json } from "./providers.ts";
@@ -50,15 +50,19 @@ export async function runAgent(token: string, action: AgentAction, document: unk
     const batch = document as ReturnType<typeof normalizeAgentBatch>;
     const decide = ({ rows, meal_context: context }: Record<string, unknown>) => {
       if (!context || !Array.isArray(rows)) return undefined;
-      const contextData = context as { rows: Row[]; enabled: boolean; scene?: FlexibleMealScene; policy?: { auto?: boolean; threshold?: number | null; target?: number | null } };
+      const contextData = context as { rows: Row[]; enabled: boolean; scene?: FlexibleMealScene; policy: FlexiblePolicy; today?: string };
       return classifyMeal(contextData.rows, rows.map(({ payload }: { payload: FoodLog }) => payload), batch.date, batch.meal,
-        { intent: batch.meal_intent, scene: batch.meal_scene ?? contextData.scene }, contextData.enabled, contextData.policy);
+        { intent: batch.meal_intent, scene: batch.meal_scene ?? contextData.scene }, contextData.enabled, { ...contextData.policy, today: contextData.today,
+          profile: contextData.policy.profile ? { ...DEFAULT_PROFILE, ...contextData.policy.profile } : undefined });
     };
     let submitted = document;
-    if (action === "create" && !batch.meal_intent && (batch.meal_scene || batch.meal_addition) && batch.flexible_mark === undefined) {
+    if (action === "create" && !batch.meal_intent && batch.flexible_mark === undefined) {
       const input = await callAgentRpc("fitness_agent_request", token, "assess_food", document, key);
       if (input.status !== 200) return { status: input.status, data: input.body };
-      if (decide(input.body) === "automatic") submitted = { ...batch, automatic_label: true };
+      const context = input.body.meal_context as { cursor?: string } | undefined;
+      if (decide(input.body) === "automatic" && context?.cursor !== undefined) {
+        submitted = { ...batch, automatic_label: true, automatic_cursor: context.cursor };
+      }
     }
     const { status, body: result } = await callAgentRpc("fitness_agent_request", token, action, submitted, key);
     const { rows, meal_context: _context, ...rest } = result;
