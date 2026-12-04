@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Cut Log · Food and Workouts",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "description": "Read and write nutrition totals and append authorized workouts. Store the bearer token in secure connector credentials."
   },
   "servers": [
@@ -105,7 +105,7 @@
       "post": {
         "operationId": "saveFoodBatch",
         "summary": "Preview or save a meal with 1–24 foods",
-        "description": "For a photo first submit preview=true. Show the user, then send confirmed=true with the same items, date, meal and key. Retain the same idempotency key on retries. For new explicit Flexible Meals set meal_intent=flexible. The tag is saved with the food when recognition is on. Intent that is unclear is preview-only unless the user chooses the tag during their existing confirmation. Never set intent from calories or meal type alone.",
+        "description": "For a photo first submit preview=true. Show the user, then send confirmed=true with the same items, date, meal and key. Retain the same idempotency key on retries. For new explicit Flexible Meals set meal_intent=flexible. The tag is saved with the food when recognition is on. For context-driven suggestions send the user-supported meal_scene and omit meal_intent unless the user expressed one. The server can attach a possible tag when the user's automatic mode is enabled. Preview responses distinguish automatic from choice. Do not send flexible_mark for untouched choices. Never set intent from calories or meal type alone.",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -946,8 +946,8 @@
       "Result": {
         "type": "object",
         "properties": {
-          "flexible_recommendation": { "enum": ["explicit", "choice", "none"], "description": "Server preview decision. Choice is optional." },
-          "flexible_meal": { "type": "object", "description": "Present when the saved food was tagged.", "properties": { "id": { "type": "string" }, "marked": { "type": "boolean" }, "revision": { "type": "integer" } } },
+          "flexible_recommendation": { "enum": ["explicit", "choice", "automatic", "none"], "description": "Server preview decision. Choice is optional." },
+          "flexible_meal": { "type": "object", "description": "Present when the saved food was tagged.", "properties": { "id": { "type": "string" }, "marked": { "type": "boolean" }, "source": { "enum": ["manual", "automatic"] }, "revision": { "type": "integer" } } },
           "items": {
             "type": "array",
             "items": {
