@@ -285,7 +285,15 @@ revoke all on function cut_log_private.agent_workout(jsonb,text,bigint) from pub
 -- Only the private preview transaction reads a bounded sample of this meal slot.
 create or replace function cut_log_private.agent_meal_context(p_owner uuid, p_day date, p_meal text, p_scene text, p_enabled boolean)
 returns jsonb language sql stable set search_path = '' as $$
-  select jsonb_build_object('enabled', p_enabled, 'rows', coalesce(jsonb_agg(
+  select jsonb_build_object('enabled', p_enabled,
+    'policy', jsonb_build_object(
+      'auto', (settings.payload->'flexibleAuto') is not distinct from 'true'::jsonb,
+      'threshold', settings.payload->'flexibleThresholdKcal',
+      'target', coalesce((
+        select nullif(d.payload#>'{target,kcal}','null'::jsonb) from public.fitness_rows d
+          where d.user_id = p_owner and d.kind = 'food_day' and d.id = p_day::text
+      ), settings.payload#>'{calories,rest}')),
+    'rows', coalesce(jsonb_agg(
     jsonb_build_object('kind', f.kind, 'id', f.id, 'revision', f.revision, 'cursor', f.change_id,
       'payload', case f.kind
         when 'food' then jsonb_build_object('day',f.payload->'day','meal',f.payload->'meal','spec',f.payload->'spec',
@@ -293,8 +301,10 @@ returns jsonb language sql stable set search_path = '' as $$
         when 'workout' then jsonb_build_object('day',f.payload->'day','kind',f.payload->'kind')
         else jsonb_build_object('day',f.payload->'day','meal',f.payload->'meal','scene',f.payload->'scene',
           'marked',f.payload->'marked')
-      end)), '[]'::jsonb))
-  from (
+      end)) filter (where f.kind is not null), '[]'::jsonb))
+  from (select (select profile.payload from public.fitness_rows profile
+    where profile.user_id = p_owner and profile.kind = 'profile' and profile.id = 'personal') as payload) settings
+  left join lateral (
     (select * from public.fitness_rows r where p_enabled and p_scene is not null and r.user_id = p_owner
       and r.kind = 'food' and r.payload->>'meal' = p_meal and r.payload->>'day' between (p_day - 28)::text and p_day::text
       order by r.change_id desc limit 1200)
@@ -306,7 +316,11 @@ returns jsonb language sql stable set search_path = '' as $$
     (select * from public.fitness_rows r where p_enabled and p_scene is not null and r.user_id = p_owner
       and r.kind = 'flexible_meal' and r.payload->>'scene' = p_scene and r.payload->>'day' <= p_day::text
       order by r.change_id desc limit 1)
-  ) f
+    union
+    (select * from public.fitness_rows r where p_enabled and p_scene is not null and r.user_id = p_owner
+      and r.kind = 'flexible_meal' and r.payload is not null and r.id = p_day::text || '-' || p_meal)
+  ) f on true
+  group by settings.payload
 $$;
 revoke all on function cut_log_private.agent_meal_context(uuid,date,text,text,boolean) from public, anon, authenticated;
 
@@ -345,6 +359,7 @@ declare
   tag_id text;
   tag_anchors jsonb;
   selected_marker boolean;
+  selected_automatic boolean := false;
 begin
   if p_token is null or p_token !~ '^cut_[A-Za-z0-9_-]{43}$' then
     return jsonb_build_object('status',401,'error','invalid_token');
@@ -363,7 +378,7 @@ begin
     return jsonb_build_object('status',401,'error','invalid_token');
   end if;
   if jsonb_typeof(p_document) is distinct from 'object' or pg_column_size(p_document) > 40000
-    or p_action is null or p_action not in ('list','get','preview','create','update','delete','create_workout') then
+    or p_action is null or p_action not in ('list','get','preview','assess_food','create','update','delete','create_workout') then
     return jsonb_build_object('status',400,'error','invalid_request');
   end if;
   if p_action = 'create_workout' and not workout_allowed then
@@ -410,7 +425,7 @@ begin
   end if;
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(owner_id::text, 4173));
 
-  if p_action in ('preview','create') then
+  if p_action in ('preview','assess_food','create') then
     source_type := coalesce(p_document->>'input_type','text');
     if food_meal is null or source_type not in ('text','voice','photo') or jsonb_typeof(p_document->'items') is distinct from 'array' then
       return jsonb_build_object('status',400,'error','invalid_meal_or_items');
@@ -433,6 +448,11 @@ begin
       end if;
       built := built || jsonb_build_array(payload);
     end loop;
+    if p_action = 'assess_food' then
+      return jsonb_build_object('status',200,'rows',(select jsonb_agg(jsonb_build_object('payload', b))
+        from jsonb_array_elements(built) as x(b)),
+        'meal_context',cut_log_private.agent_meal_context(owner_id,food_day::date,food_meal,meal_scene,flexible_enabled));
+    end if;
   end if;
   if p_action = 'create_workout' then
     payload := cut_log_private.agent_workout(p_document, food_day, pace);
@@ -442,13 +462,13 @@ begin
   -- The same key is only reusable for the same normalized operation.
   fingerprint := encode(sha256(convert_to(
     (case when p_action = 'preview' then 'create' else p_action end) ||
-    ((p_document - 'confirmed' - 'preview' - 'allow_duplicate') ||
+    ((p_document - 'confirmed' - 'preview' - 'allow_duplicate' - 'automatic_label') ||
       case when p_action in ('preview','create','create_workout') then jsonb_build_object('date', food_day) else '{}'::jsonb end)::text,
     'UTF8')), 'hex');
   -- The confirmation choice may change on an unchanged photo preview.
   if p_action in ('preview','create') then
     preview_fingerprint := encode(sha256(convert_to('create' ||
-      ((p_document - 'confirmed' - 'preview' - 'allow_duplicate' - 'flexible_mark')
+      ((p_document - 'confirmed' - 'preview' - 'allow_duplicate' - 'flexible_mark' - 'automatic_label')
         || jsonb_build_object('date', food_day))::text, 'UTF8')), 'hex');
   end if;
   select * into existing from cut_log_private.agent_requests as r where r.user_id = owner_id and r.idem_key = p_key;
@@ -502,9 +522,18 @@ begin
       items := items || jsonb_build_array(to_jsonb(current_row));
     end loop;
     result := jsonb_build_object('status',201,'rows',items);
+    selected_automatic := (p_document->'automatic_label') is not distinct from 'true'::jsonb
+      and flexible_enabled and meal_intent is null and meal_scene in ('occasion','social_meal','planned_treat')
+      and not (p_document ? 'flexible_mark')
+      and exists (select 1 from public.fitness_rows r where r.user_id = owner_id and r.kind = 'profile'
+        and r.id = 'personal' and r.payload->'flexibleAuto' = 'true'::jsonb)
+      and not exists (select 1 from public.fitness_rows r where r.user_id = owner_id
+        and r.kind = 'flexible_meal' and r.id = food_day || '-' || food_meal and r.payload is not null)
+      and not exists (select 1 from public.fitness_rows r where r.user_id = owner_id and r.kind = 'workout'
+        and r.payload->>'day' = food_day and r.payload->>'kind' in ('strength','basketball'));
     selected_marker := case
       when p_document ? 'flexible_mark' then (p_document->>'flexible_mark')::boolean
-      when flexible_enabled and meal_intent = 'flexible' then true
+      when selected_automatic or (flexible_enabled and meal_intent = 'flexible') then true
       when flexible_enabled and meal_intent = 'regular' and meal_scene is not null then false
     end;
     if selected_marker is not null and (selected_marker or meal_scene is not null) then
@@ -516,6 +545,7 @@ begin
         tag_payload := jsonb_build_object('day',food_day,'meal',food_meal,'foodIds',tag_anchors,
           'note',coalesce(tag_row.payload->>'note',''))
           || jsonb_strip_nulls(jsonb_build_object('scene',coalesce(meal_scene,tag_row.payload->>'scene')))
+          || case when selected_automatic then jsonb_build_object('source','automatic') else '{}'::jsonb end
           || case when selected_marker then '{}'::jsonb else jsonb_build_object('marked',false) end;
         if tag_row.payload is distinct from tag_payload then
           insert into public.fitness_rows(user_id,kind,id,payload,revision,change_id,last_mutation)
@@ -526,7 +556,8 @@ begin
           returning * into tag_row;
         end if;
         if selected_marker then result := result || jsonb_build_object('flexible_meal',
-          jsonb_build_object('marked',true,'id',tag_id,'revision',tag_row.revision)); end if;
+          jsonb_build_object('marked',true,'id',tag_id,'revision',tag_row.revision,
+            'source',case when selected_automatic then 'automatic' else 'manual' end)); end if;
       end if;
     end if;
     delete from cut_log_private.agent_previews where token_hash = digest and idem_key = p_key;
