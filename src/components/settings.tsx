@@ -1,7 +1,7 @@
 "use client";
 
-import { flexibleThresholdReference } from "../lib/meal-intent";
 import type { StepIndex } from "../lib/steps";
+import { flexibleThresholdReference } from "../lib/meal-intent";
 import { BackupPanel } from "./backup-panel";
 import { SleepConnection } from "./sleep-connection";
 import { useLanguage } from "./language";
@@ -142,7 +142,7 @@ function ProfileForm({ profile, latest, records, today, save, steps }: {
         <summary>{en ? "Smart food logging" : "智能饮食记录"}</summary>
         <label className="inline-actions"><input type="checkbox" checked={draft.smartFlexibleMeals !== false}
           onChange={(event) => update({ smartFlexibleMeals: event.target.checked })}/>{en ? "Recognize Flexible Meal intent" : "识别放纵餐意图"}</label>
-        <label className="inline-actions"><input type="checkbox" checked={draft.flexibleAuto === true} disabled={draft.smartFlexibleMeals === false}
+        <label className="inline-actions"><input type="checkbox" checked={draft.flexibleAuto !== false} disabled={draft.smartFlexibleMeals === false}
           onChange={(event) => update({ flexibleAuto: event.target.checked })}/>{en ? "Automatically mark likely Flexible Meals" : "自动标记可能的放纵餐"}</label>
         <Field label={en ? "Optional meal threshold (kcal)" : "可选单餐热量阈值（kcal）"}>
           <input type="number" min="300" max="6000" step="1" value={draft.flexibleThresholdKcal ?? ""}
@@ -150,7 +150,7 @@ function ProfileForm({ profile, latest, records, today, save, steps }: {
             onChange={(event) => update({ flexibleThresholdKcal: event.target.value ? Number(event.target.value) : null })}/>
         </Field>
         <p className="fine">{en ? `Personal reference ${flexibleThresholdReference(records, today)} kcal. Context and usual portions also matter.` :
-          `近期饮食参考 ${flexibleThresholdReference(records, today)} kcal。还会参考用餐场景和同餐次份量。`}</p>
+          `近期饮食参考 ${flexibleThresholdReference(records, today)} kcal。还会参考历史份量、全天热量与运动。`}</p>
         <label className="inline-actions"><input type="checkbox" checked={draft.smartFoodCompletion !== false}
           onChange={(event) => update({ smartFoodCompletion: event.target.checked })}/>{en ? "Infer completeness for past days" : "智能确认饮食记全"}</label>
         <p className="fine">{en ? "Smart completion is inferred after the day ends. Burn calibration uses manually confirmed days." :
@@ -209,10 +209,10 @@ function ProfileForm({ profile, latest, records, today, save, steps }: {
 }
 
 export function SettingsPage({ profile, latest, today, theme, setTheme, auth, store, steps, providers, save, exportData, clearSamples, hasSamples,
-  message }: {
+  message, refreshSleep }: {
   profile: Profile; latest?: number; today: string; theme: Theme; setTheme: (theme: Theme) => void; auth: ReturnType<typeof useCloudAuth>;
   store: ReturnType<typeof useTracker>; steps: StepIndex; providers: Providers; save: (profile: Profile) => Promise<void>;
-  exportData: () => Promise<void>; clearSamples: () => Promise<void>; hasSamples: boolean; message: (text: string) => void;
+  refreshSleep?: () => void; exportData: () => Promise<void>; clearSamples: () => Promise<void>; hasSamples: boolean; message: (text: string) => void;
 }) {
   const { language, t } = useLanguage();
   const [busy, setBusy] = useState(false);
@@ -278,7 +278,7 @@ export function SettingsPage({ profile, latest, today, theme, setTheme, auth, st
           <button type="button" aria-pressed={theme === "light"} onClick={() => setTheme("light")}><Icon name="sun" size={16}/> {t("浅色")}</button>
         </div>
         <Button icon="download" disabled={busy} onClick={() => act(exportData)}>{t("导出 CSV")}</Button>
-        {!CLOUD_ENABLED && <BackupPanel auth={auth} store={store}/>}
+        <BackupPanel key={auth.session?.user.id ?? "guest"} auth={auth} store={store} refreshSleep={refreshSleep}/>
         {hasSamples && <>
           <p className="fine">{t("示例仅用于体验。开始空白记录会移除示例，保留你已填写的数据。")}</p>
           <Button icon="check" disabled={busy} onClick={() => act(clearSamples)}>{t("移除示例，开始记录")}</Button>

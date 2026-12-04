@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { calendarStats, type CalendarDayStats } from "../lib/calendar";
 import { reviewTdeeCalibrations, type CalibrationResult } from "../lib/calibration";
 import { compactDay, dateTitle, isDay, shiftDay, todayLA } from "../lib/dates";
-import { recordMealPreference } from "../lib/meal-intent";
+import { classifyMeal, recordMealPreference } from "../lib/meal-intent";
 import { flexibleMealChange, flexibleMealId, flexibleMeals } from "../lib/flexible-meals";
 import { FlexibleMealEditor, FlexibleMeals } from "./flexible-meals";
 import { downloadCsv } from "../lib/export";
@@ -584,7 +584,7 @@ function Tracker() {
         });
       }}/>}
     {dialog?.kind === "food" && <FoodModal mealRows={analyticsRows(store.rows)} smartFlexible={profile.smartFlexibleMeals !== false}
-      policy={{ auto: profile.flexibleAuto, threshold: profile.flexibleThresholdKcal, target: profile.calories.rest }} today={today} date={dialog.day} keepDay={dialog.keepDay} allowReplace={dialog.shortcut} initialMeal={dialog.meal} initial={dialog.items}
+      policy={{ auto: profile.flexibleAuto, threshold: profile.flexibleThresholdKcal, profile, steps }} today={today} date={dialog.day} keepDay={dialog.keepDay} allowReplace={dialog.shortcut} initialMeal={dialog.meal} initial={dialog.items}
       entryId={dialog.row?.id} favorites={presets} history={foods.slice(0, 90)} providers={providers} getToken={auth.token} close={close}
       setFavorite={async (food) => {
         if (!food.spec) return;
@@ -603,10 +603,11 @@ function Tracker() {
         const undo: Change[] = old ? [old] : changes.map(({ kind, id }) => ({ kind, id, payload: null }));
         await store.save((rows) => {
           if (old || mark === undefined) return changes;
-          if (markerSource === "automatic" && recordsOf(rows, "flexible_meal").some(({ id }) => id === flexibleMealId(day, meal))) return changes;
+          if (markerSource === "automatic" && classifyMeal(analyticsRows(rows), entries, day, meal, { scene },
+            profile.smartFlexibleMeals !== false, { auto: profile.flexibleAuto, threshold: profile.flexibleThresholdKcal, profile, steps, today }) !== "automatic") return changes;
           const combined = [...rows, ...changes.map((change) => ({ ...change, revision: 0, cursor: 0 }))];
           const tags = mark ? flexibleMealChange(combined, day, meal, true, undefined, scene, markerSource)
-            : scene ? recordMealPreference(combined, day, meal, scene) : [];
+            : recordMealPreference(combined, day, meal, scene);
           if (tags.length) {
             const id = flexibleMealId(day, meal);
             undo.push(recordsOf(rows, "flexible_meal").find((row) => row.id === id) ?? { kind: "flexible_meal", id, payload: null });

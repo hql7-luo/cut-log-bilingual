@@ -53,11 +53,11 @@ test("agent REST uses only the scoped RPC, preserves batch retry keys, and enfor
   assert.equal(save.status, 201);
   assert.equal((await save.json()).items[0].id, "food-a");
   assert.equal((await (await post({ ...batch, confirmed: true })).json()).replayed, true);
-  assert.deepEqual(calls.slice(0, 3).map(({ p_action, p_key }) => [p_action, p_key]), [
-    ["preview", mutation], ["create", mutation], ["create", mutation],
+  assert.deepEqual(calls.slice(0, 5).map(({ p_action, p_key }) => [p_action, p_key]), [
+    ["preview", mutation], ["assess_food", mutation], ["create", mutation], ["assess_food", mutation], ["create", mutation],
   ]);
-  assert.equal(calls[1].p_document.items.length, 2);
-  assert.equal(calls[1].p_document.confirmed, true);
+  assert.equal(calls[2].p_document.items.length, 2);
+  assert.equal(calls[2].p_document.confirmed, true);
   const list = await GET(new Request(base + `?date=${date}&limit=5`, { headers: agentHeaders }));
   assert.equal((await list.json()).items[0].grams, 150);
   assert.equal(calls.at(-1).p_document.limit, 5);

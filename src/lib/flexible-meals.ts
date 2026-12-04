@@ -72,8 +72,8 @@ export const mealSceneCopy: Record<FlexibleMealScene, readonly [string, string]>
 export function flexibleMarkerReason(meal: ReturnType<typeof flexibleMeals>[number], en: boolean) {
   if (meal.source === "manual") return en ? "Manually confirmed" : "人工确认";
   const scene = meal.scene && mealSceneCopy[meal.scene][en ? 1 : 0];
-  return en ? `Possible · ${scene ? scene + " · " : ""}above the usual meal size and reference threshold` :
-    `可能 · ${scene ? scene + " · " : ""}超过同餐次通常份量及参考阈值`;
+  return en ? `Possible · ${scene ? scene + " · " : ""}meal size and logged dietary context` :
+    `可能 · ${scene ? scene + " · " : ""}份量及已记录饮食有明显变化`;
 }
 
 export function flexibleMealOverview(rows: Row[], today: string) {

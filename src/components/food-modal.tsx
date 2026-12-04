@@ -2,7 +2,7 @@
 
 import { useLanguage } from "./language";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { classifyMeal, foodTextWithoutIntent, mealIntent, recordedMealScene } from "../lib/meal-intent";
+import { classifyMeal, foodTextWithoutIntent, mealIntent, recordedMealScene, type FlexiblePolicy } from "../lib/meal-intent";
 import { CATALOG, searchCatalog } from "../lib/catalog";
 import { dateTitle, isDay } from "../lib/dates";
 import { type FoodDraft, type FoodPreset, type FoodSpec, type LogRow, type Meal, type Row, type FlexibleMealScene, type FlexibleMealSource, MEALS, MEAL_LABELS, makeId, recordsOf } from "../lib/model";
@@ -47,7 +47,7 @@ async function photoData(file: File) {
 export function FoodModal({ today, date, mealRows, smartFlexible, keepDay = false, allowReplace = false, initialMeal, initial, entryId, favorites, history, policy, providers, getToken, save, setFavorite, close }: {
   today: string; date: string; keepDay?: boolean; allowReplace?: boolean; initialMeal?: Meal; initial?: FoodDraft[]; entryId?: string;
   favorites: LogRow<"food_preset">[]; history: LogRow<"food">[]; providers: Providers;
-  mealRows: Row[]; smartFlexible: boolean; policy: { auto?: boolean; threshold?: number | null; target?: number | null };
+  mealRows: Row[]; smartFlexible: boolean; policy: FlexiblePolicy;
   getToken: () => Promise<string>;
   save: (foods: FoodDraft[], day: string, meal: Meal, mark?: boolean, scene?: FlexibleMealScene, source?: FlexibleMealSource) => Promise<void>;
   setFavorite: (entry: FoodDraft) => Promise<void>;
@@ -116,7 +116,7 @@ export function FoodModal({ today, date, mealRows, smartFlexible, keepDay = fals
   const en = language === "en";
   const target = recordsOf(mealRows, "food_day").find(({ id }) => id === day)?.payload.target?.kcal ?? policy.target;
   const mealScene = mealCues.scene ?? recordedMealScene(mealRows, day, meal);
-  const decision = !entryId ? classifyMeal(mealRows, items.map(({ food }) => food), day, meal, mealCues, smartFlexible, { ...policy, target }) : "none";
+  const decision = !entryId ? classifyMeal(mealRows, items.map(({ food }) => food), day, meal, mealCues, smartFlexible, { ...policy, target, today }) : "none";
   const tagValue = tagChoice ?? (decision === "explicit" || decision === "automatic");
   const unresolved = items.some(({ food }) => !foodTotals(food));
   const total = sum(items.flatMap(({ food }) => foodTotals(food)?.total ?? []));

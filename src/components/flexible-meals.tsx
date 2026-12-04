@@ -76,7 +76,7 @@ export function FlexibleMeals({ rows, profile, today, steps, nights, sleepCurren
   const entry = balance.days.find(({ day }) => day === detail);
   const allTags = useMemo(() => flexibleMeals(source, today), [source, today]);
   const candidates = useMemo(() => mealReviewCandidates(source, today, profile.smartFlexibleMeals !== false,
-    { threshold: profile.flexibleThresholdKcal, target: profile.calories.rest }), [source, today, profile]);
+    { threshold: profile.flexibleThresholdKcal, profile, steps }), [source, today, profile, steps]);
   const detailMeals = entry ? allTags.filter(({ day }) => day === entry.day) : [];
   const food = entry ? recordsOf(source, "food").filter(({ payload }) => payload.day === entry.day) : [];
   const workouts = entry ? recordsOf(source, "workout").filter(({ payload }) => payload.day === entry.day) : [];
@@ -93,14 +93,14 @@ export function FlexibleMeals({ rows, profile, today, steps, nights, sleepCurren
         <dd>{kcal(recent.total)} <small>{recent.estimated}/{recent.past}</small></dd></div>
     </dl>
     <p className="fine">{profile.smartFlexibleMeals === false ? (en ? "Meal recognition is off." : "餐食智能识别已关闭。") :
-      profile.flexibleAuto ? (en ? "Automatic possible labels are on." : "已开启自动标记可能的放纵餐。") :
+      profile.flexibleAuto !== false ? (en ? "Automatic possible labels are on." : "已开启自动标记可能的放纵餐。") :
       (en ? "Automatic labels are off. Meal logging can still offer a choice." : "自动标记未开启，记餐时仍可提示核对。")}
       {" "}<a className="text-link" href="#settings">{en ? "Meal settings" : "饮食设置"}</a></p>
     {candidates.length > 0 && <div className="flexible-review">
       <h3>{en ? "Meals to review" : "可核对的餐次"}</h3>
       <ul className="flexible-recent">{candidates.map((meal) => <li key={meal.day + meal.meal}>
         <button type="button" className="text-link" onClick={() => selectFood(meal.day)}>{dateTitle(meal.day, language)} · {t(MEAL_LABELS[meal.meal])}</button>
-        <span>{mealSceneCopy[meal.scene][en ? 1 : 0]}</span><strong>{number.format(meal.kcal)} kcal</strong>
+        <span>{meal.scene ? mealSceneCopy[meal.scene][en ? 1 : 0] : en ? "Unusual meal pattern" : "与平时餐食差异较大"}</span><strong>{number.format(meal.kcal)} kcal</strong>
       </li>)}</ul>
     </div>}
     <p className="fine">{flexibleAdviceCopy[advice.code][en ? 1 : 0]}</p>

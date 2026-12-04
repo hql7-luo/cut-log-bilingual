@@ -13,6 +13,7 @@ create table if not exists cut_log_private.agent_keys (
   requests integer not null default 0
 );
 alter table cut_log_private.agent_keys add column if not exists can_log_workouts boolean not null default false;
+alter table cut_log_private.agent_keys add column if not exists record_scopes text[] not null default '{}'::text[];
 
 create table if not exists cut_log_private.agent_requests (
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -281,48 +282,55 @@ end
 $$;
 revoke all on function cut_log_private.agent_workout(jsonb,text,bigint) from public, anon, authenticated;
 
--- This is the only anonymous RPC for agent records. The caller needs a 256-bit token.
--- Only the private preview transaction reads a bounded sample of this meal slot.
-create or replace function cut_log_private.agent_meal_context(p_owner uuid, p_day date, p_meal text, p_scene text, p_enabled boolean)
+-- Return bounded meal inputs within the existing food and energy scopes.
+create or replace function cut_log_private.agent_meal_context(p_owner uuid, p_day date, p_meal text, p_scene text, p_enabled boolean, p_energy boolean)
 returns jsonb language sql stable set search_path = '' as $$
-  select jsonb_build_object('enabled', p_enabled, 'scene', p_scene,
+  with settings as (
+    select payload from public.fitness_rows
+      where user_id = p_owner and kind = 'profile' and id = 'personal'
+  ), selected as (
+    (select * from public.fitness_rows r where p_enabled and r.user_id = p_owner and r.kind = 'food'
+      and r.payload is not null and (r.payload->>'day' = p_day::text or
+        (r.payload->>'meal' = p_meal and r.payload->>'day' between (p_day - 28)::text and (p_day - 1)::text))
+      order by (r.payload->>'day' = p_day::text) desc, r.change_id desc limit 1400)
+    union all
+    (select * from public.fitness_rows r where p_enabled and r.user_id = p_owner and r.kind = 'flexible_meal'
+      and r.payload->>'meal' = p_meal and r.payload->>'day' between (p_day - 28)::text and p_day::text
+      order by r.change_id desc limit 40)
+    union all
+    (select * from public.fitness_rows r where p_enabled and p_energy and r.user_id = p_owner and r.kind = 'workout'
+      and r.payload->>'day' = p_day::text order by r.change_id desc limit 100)
+    union all
+    (select * from public.fitness_rows r where p_enabled and p_energy and r.user_id = p_owner
+      and r.kind = 'weight' and r.payload is not null and r.id <= p_day::text
+      order by r.id desc limit 1)
+    union all
+    (select * from public.fitness_rows r where p_enabled and p_energy and r.user_id = p_owner
+      and r.kind = 'food_day' and r.id = p_day::text and r.payload is not null)
+  )
+  select jsonb_build_object(
+    'enabled', p_enabled, 'scene', p_scene, 'today', (now() at time zone 'America/Los_Angeles')::date,
+    'cursor', coalesce((select max(r.change_id) from public.fitness_rows r where r.user_id = p_owner), 0)::text,
     'policy', jsonb_build_object(
-      'auto', (settings.payload->'flexibleAuto') is not distinct from 'true'::jsonb,
-      'threshold', settings.payload->'flexibleThresholdKcal',
-      'target', coalesce((
-        select nullif(d.payload#>'{target,kcal}','null'::jsonb) from public.fitness_rows d
-          where d.user_id = p_owner and d.kind = 'food_day' and d.id = p_day::text
-      ), settings.payload#>'{calories,rest}')),
-    'rows', coalesce(jsonb_agg(
-    jsonb_build_object('kind', f.kind, 'id', f.id, 'revision', f.revision, 'cursor', f.change_id,
-      'payload', case f.kind
-        when 'food' then jsonb_build_object('day',f.payload->'day','meal',f.payload->'meal','spec',f.payload->'spec',
-          'amount',f.payload->'amount','unit',f.payload->'unit','grams',f.payload->'grams','mealScene',f.payload->'mealScene')
-        when 'workout' then jsonb_build_object('day',f.payload->'day','kind',f.payload->'kind')
-        else jsonb_build_object('day',f.payload->'day','meal',f.payload->'meal','scene',f.payload->'scene',
-          'marked',f.payload->'marked')
-      end)) filter (where f.kind is not null), '[]'::jsonb))
-  from (select (select profile.payload from public.fitness_rows profile
-    where profile.user_id = p_owner and profile.kind = 'profile' and profile.id = 'personal') as payload) settings
-  left join lateral (
-    (select * from public.fitness_rows r where p_enabled and p_scene is not null and r.user_id = p_owner
-      and r.kind = 'food' and r.payload->>'meal' = p_meal and r.payload->>'day' between (p_day - 28)::text and p_day::text
-      order by r.change_id desc limit 1200)
-    union all
-    (select * from public.fitness_rows r where p_enabled and p_scene is not null and r.user_id = p_owner
-      and r.kind = 'workout' and r.payload->>'day' = p_day::text and r.payload->>'kind' in ('strength','basketball')
-      limit 1)
-    union all
-    (select * from public.fitness_rows r where p_enabled and p_scene is not null and r.user_id = p_owner
-      and r.kind = 'flexible_meal' and r.payload->>'scene' = p_scene and r.payload->>'day' <= p_day::text
-      order by r.change_id desc limit 1)
-    union
-    (select * from public.fitness_rows r where p_enabled and p_scene is not null and r.user_id = p_owner
-      and r.kind = 'flexible_meal' and r.payload is not null and r.id = p_day::text || '-' || p_meal)
-  ) f on true
-  group by settings.payload
+      'auto', (select payload->'flexibleAuto' from settings) is distinct from 'false'::jsonb,
+      'threshold', (select payload->'flexibleThresholdKcal' from settings),
+      'target', (select payload#>'{target,kcal}' from selected where kind = 'food_day'),
+      'profile', case when p_energy then (
+        select jsonb_object_agg(key,value) from settings, lateral jsonb_each(payload)
+        where key in ('age','sex','height','weight','protein','fat','deficitLower','deficitUpper','energyCalibrations')
+      ) end),
+    'rows', coalesce((select jsonb_agg(jsonb_build_object(
+      'kind', r.kind, 'id', r.id, 'revision', r.revision, 'cursor', r.change_id,
+      'payload', (select jsonb_object_agg(key,value) from jsonb_each(r.payload)
+        where key = any(case r.kind
+          when 'food' then array['day','meal','name','amount','unit','grams','spec','mealScene']
+          when 'workout' then array['day','kind','minutes','intensity','speedKph','gradePercent','distanceKm','deviceCalories','activeCaloriesOverride']
+          when 'weight' then array['day','kg']
+          when 'food_day' then array['day','target']
+          else array['day','meal','scene','marked','source']
+        end)))) from selected r), '[]'::jsonb))
 $$;
-revoke all on function cut_log_private.agent_meal_context(uuid,date,text,text,boolean) from public, anon, authenticated;
+revoke all on function cut_log_private.agent_meal_context(uuid,date,text,text,boolean,boolean) from public, anon, authenticated;
 
 create or replace function public.fitness_agent_request(
   p_token text, p_action text, p_document jsonb, p_key text default null
@@ -333,6 +341,8 @@ declare
   owner_id uuid;
   bucket timestamptz := date_trunc('hour', now(), 'UTC');
   workout_allowed boolean;
+  energy_allowed boolean;
+  assessment_current boolean;
   current_day text := to_char(now() at time zone 'America/Los_Angeles', 'YYYY-MM-DD');
   food_day text;
   food_meal text;
@@ -369,7 +379,8 @@ begin
     set hour = bucket, requests = case when k.hour = bucket then k.requests + 1 else 1 end
     where k.token_hash = digest and k.revoked_at is null and (k.expires_at is null or k.expires_at > now())
       and (k.hour is distinct from bucket or k.requests < 160)
-    returning k.user_id, k.can_log_workouts into owner_id, workout_allowed;
+    returning k.user_id, k.can_log_workouts, coalesce('energy:query' = any(k.record_scopes), false)
+    into owner_id, workout_allowed, energy_allowed;
   if owner_id is null then
     if exists (select 1 from cut_log_private.agent_keys as k where k.token_hash = digest and k.revoked_at is null
       and (k.expires_at is null or k.expires_at > now())) then
@@ -459,7 +470,7 @@ begin
     if p_action = 'assess_food' then
       return jsonb_build_object('status',200,'rows',(select jsonb_agg(jsonb_build_object('payload', b))
         from jsonb_array_elements(built) as x(b)),
-        'meal_context',cut_log_private.agent_meal_context(owner_id,food_day::date,food_meal,meal_scene,flexible_enabled));
+        'meal_context',cut_log_private.agent_meal_context(owner_id,food_day::date,food_meal,meal_scene,flexible_enabled,energy_allowed));
     end if;
   end if;
   if p_action = 'create_workout' then
@@ -470,13 +481,13 @@ begin
   -- The same key is only reusable for the same normalized operation.
   fingerprint := encode(sha256(convert_to(
     (case when p_action = 'preview' then 'create' else p_action end) ||
-    ((p_document - 'confirmed' - 'preview' - 'allow_duplicate' - 'automatic_label') ||
+    ((p_document - 'confirmed' - 'preview' - 'allow_duplicate' - 'automatic_label' - 'automatic_cursor') ||
       case when p_action in ('preview','create','create_workout') then jsonb_build_object('date', food_day) else '{}'::jsonb end)::text,
     'UTF8')), 'hex');
   -- The confirmation choice may change on an unchanged photo preview.
   if p_action in ('preview','create') then
     preview_fingerprint := encode(sha256(convert_to('create' ||
-      ((p_document - 'confirmed' - 'preview' - 'allow_duplicate' - 'flexible_mark' - 'automatic_label')
+      ((p_document - 'confirmed' - 'preview' - 'allow_duplicate' - 'flexible_mark' - 'automatic_label' - 'automatic_cursor')
         || jsonb_build_object('date', food_day))::text, 'UTF8')), 'hex');
   end if;
   select * into existing from cut_log_private.agent_requests as r where r.user_id = owner_id and r.idem_key = p_key;
@@ -492,7 +503,7 @@ begin
     on conflict (token_hash,idem_key) do update set fingerprint = excluded.fingerprint, expires_at = excluded.expires_at;
     return jsonb_build_object('status',200,'preview',true,'rows',(select jsonb_agg(jsonb_build_object('payload', b))
       from jsonb_array_elements(built) as x(b)),
-      'meal_context', cut_log_private.agent_meal_context(owner_id,food_day::date,food_meal,meal_scene,flexible_enabled));
+      'meal_context', cut_log_private.agent_meal_context(owner_id,food_day::date,food_meal,meal_scene,flexible_enabled,energy_allowed));
   end if;
 
   if p_action = 'create_workout' then
@@ -523,6 +534,8 @@ begin
         and r.meal_fingerprint = request_state.meal_fingerprint and r.created_at > now() - interval '10 minutes'
     ) then return jsonb_build_object('status',409,'error','duplicate_meal'); end if;
 
+    assessment_current := p_document->>'automatic_cursor' is not null and p_document->>'automatic_cursor' =
+      coalesce((select max(r.change_id) from public.fitness_rows r where r.user_id = owner_id), 0)::text;
     for payload in select value from jsonb_array_elements(built) loop
       if flexible_enabled and p_document ? 'meal_scene' then payload := payload || jsonb_build_object('mealScene',meal_scene); end if;
       insert into public.fitness_rows(user_id,kind,id,payload,revision,change_id,last_mutation)
@@ -532,20 +545,21 @@ begin
     end loop;
     result := jsonb_build_object('status',201,'rows',items);
     selected_automatic := (p_document->'automatic_label') is not distinct from 'true'::jsonb
-      and flexible_enabled and meal_intent is null and meal_scene in ('occasion','social_meal','planned_treat')
+      and flexible_enabled and meal_intent is null
+      and (assessment_current or (not (p_document ? 'automatic_cursor') and meal_scene in ('occasion','social_meal','planned_treat')))
       and not (p_document ? 'flexible_mark')
-      and exists (select 1 from public.fitness_rows r where r.user_id = owner_id and r.kind = 'profile'
-        and r.id = 'personal' and r.payload->'flexibleAuto' = 'true'::jsonb)
+      and not exists (select 1 from public.fitness_rows r where r.user_id = owner_id and r.kind = 'profile'
+        and r.id = 'personal' and r.payload->'flexibleAuto' = 'false'::jsonb)
       and not exists (select 1 from public.fitness_rows r where r.user_id = owner_id
         and r.kind = 'flexible_meal' and r.id = food_day || '-' || food_meal and r.payload is not null)
-      and not exists (select 1 from public.fitness_rows r where r.user_id = owner_id and r.kind = 'workout'
-        and r.payload->>'day' = food_day and r.payload->>'kind' in ('strength','basketball'));
+      and (assessment_current or not exists (select 1 from public.fitness_rows r where r.user_id = owner_id and r.kind = 'workout'
+        and r.payload->>'day' = food_day and r.payload->>'kind' in ('strength','basketball')));
     selected_marker := case
       when p_document ? 'flexible_mark' then (p_document->>'flexible_mark')::boolean
       when selected_automatic or (flexible_enabled and meal_intent = 'flexible') then true
-      when flexible_enabled and meal_intent = 'regular' and meal_scene is not null then false
+      when flexible_enabled and meal_intent = 'regular' then false
     end;
-    if selected_marker is not null and (selected_marker or meal_scene is not null) then
+    if selected_marker is not null then
       tag_id := food_day || '-' || food_meal;
       select * into tag_row from public.fitness_rows r where r.user_id = owner_id and r.kind = 'flexible_meal' and r.id = tag_id;
       if selected_marker or tag_row.payload is null or tag_row.payload->'marked' = 'false'::jsonb then
