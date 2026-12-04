@@ -56,7 +56,7 @@ const healthCopy = {
 };
 
 type CalendarProps = { rows: Row[]; profile: Profile; today: string; addFood: (day: string) => void };
-export type CalendarCell = { day: string; label: string; value?: string; caption?: string; compactCaption?: string; foodSummary?: string; partial?: boolean; flexible?: FlexibleMealSource; event?: HealthEvent["category"]; tone?: "deficit" | "surplus" | "recorded" | "training" | "sleep" | "weight" | "steps" | "missing" };
+export type CalendarCell = { day: string; label: string; value?: string; caption?: string; compactCaption?: string; foodSummary?: string; partial?: boolean; flexible?: FlexibleMealSource; flexibleTitle?: string; event?: HealthEvent["category"]; tone?: "deficit" | "surplus" | "recorded" | "training" | "sleep" | "weight" | "steps" | "missing" };
 
 // Period totals label the dates used for each estimate.
 function EnergyFigures({ intake, target, expenditure, shortfall }: {
@@ -124,12 +124,13 @@ export function CalendarGrid({ days, selected, today, monthLabel, select, food =
     <div className={food ? "calendar-grid food-calendar" : "calendar-grid"}>
       {weekdays[language].map((weekday) => <span className="calendar-weekday" key={weekday}>{weekday}</span>)}
       {Array.from({ length: offset }, (_, index) => <span aria-hidden="true" key={`blank-${index}`}/>)}
-      {days.map(({ day, label, value, caption, compactCaption, partial, tone, event, flexible, foodSummary }) => {
+      {days.map(({ day, label, value, caption, compactCaption, partial, tone, event, flexible, flexibleTitle, foodSummary }) => {
         const future = day > today;
         return <button type="button" key={day} aria-pressed={day === selected} disabled={future}
           aria-current={day === today ? "date" : undefined}
           aria-label={future ? `${day} · ${healthCopy[language].future}` : `${day}${language === "zh" ? "，" : ", "}${label}`} className={`calendar-day ${tone ?? ""}`} data-partial={partial || undefined} onClick={() => select(day)}>
-          <strong>{Number(day.slice(8, 10))}{flexible && <i className="flexible-dot" data-source={flexible} aria-hidden="true"/>}{event && <i className="calendar-event-dot" data-category={event} aria-hidden="true"/>}</strong>
+          <strong>{Number(day.slice(8, 10))}{flexible && <i className="flexible-dot" data-source={flexible} title={flexibleTitle} aria-hidden="true"/>}{event && <i className="calendar-event-dot" data-category={event} aria-hidden="true"/>}</strong>
+          {flexible && <span className="calendar-flexible-day" aria-hidden="true">{language === "en" ? "Flexible Day" : "放纵日"}</span>}
           {value && <small>{value}</small>}
           {foodSummary && <span className="food-calendar-summary">{foodSummary}</span>}
           {caption && (compactCaption ? <>
@@ -304,10 +305,12 @@ export function CalendarPage({ rows, profile, today, now, auth, examples, stepHi
 
   function withEvent(stats: CalendarDayStats): CalendarCell {
     const cell = healthCell(stats);
-    cell.flexible = flexibleMarker(tags.filter(({ day }) => day === stats.day));
-    if (cell.flexible) cell.label += cell.flexible === "automatic" ?
-      (language === "en" ? " · Possible Flexible Meal" : " · 可能的放纵餐") :
-      (language === "en" ? " · Flexible Meal" : " · 放纵餐");
+    const meals = tags.filter(({ day }) => day === stats.day);
+    cell.flexible = flexibleMarker(meals);
+    if (cell.flexible) {
+      cell.flexibleTitle = meals.map((meal) => flexibleMarkerReason(meal, language === "en")).join(" · ");
+      cell.label += (language === "en" ? " · Flexible Day · " : " · 放纵日 · ") + cell.flexibleTitle;
+    }
     const entries = visibleEvents.filter(({ payload }) => payload.start <= stats.day && payload.end >= stats.day);
     if (!entries.length) return cell;
     const categories = [...new Set(entries.map(({ payload }) => eventLabels[payload.category][language === "en" ? 1 : 0]))];
@@ -400,8 +403,7 @@ function CalendarBalanceTrend({ days, today, selected, tags, open }: {
     <p className="fine flexible-legend">
       <i className="balance-key" data-tone="deficit"/>{en ? "Deficit" : "缺口"}
       <i className="balance-key" data-tone="surplus"/>{en ? "Surplus" : "盈余"}
-      <i className="flexible-dot"/>{en ? "Confirmed Flexible Meal" : "人工确认放纵餐"}
-      <i className="flexible-dot" data-source="automatic"/>{en ? "Possible Flexible Meal" : "可能的放纵餐"}
+      <i className="flexible-dot"/>{en ? "Flexible Meal" : "放纵餐"}
     </p>
     <p className="fine">{en ? "Solid points are manually complete; outlined points are smart-confirmed; faded points are incomplete. Dotted outlines mark live values." :
       "实心热量点为手动记全，空心为智能记全，浅色为未记全，虚线圈为实时估算。"}</p>

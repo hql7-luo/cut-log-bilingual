@@ -36,6 +36,15 @@ export function WorkoutAnalytics({ rows, today }: { rows: LogRow<"workout">[]; t
     const total = totalMinutes(bucket.minutes);
     const missingDuration = en ? `${bucket.untimed} sessions without duration` : `${bucket.untimed} 次运动未填时长`;
     const weekEnd = activeWeek ? today : shiftDay(bucket.day, 6);
+    const muscleLabel = (muscles: (typeof bucket.strength)[number]["muscles"]) =>
+      muscles.map((muscle) => t(MUSCLE_LABELS[muscle])).join(en ? " + " : "＋");
+    const strengthDetails = bucket.strength.map(({ muscles, accessory, minutes }) => {
+      const name = muscleLabel(muscles);
+      const label = accessory ? (en ? (name ? `Light ${name.toLowerCase()}` : "Accessory strength") : name ? `轻量${name}` : "辅助力量") :
+        (name ? en ? `Strength (${name})` : `力量训练（${name}）` : t("力量训练"));
+      return minutes === null ? `${label} · ${en ? "Duration unlogged" : "未填时长"}` : `${label} ${format(minutes)}`;
+    });
+    const timedMuscles = [...new Set(bucket.strength.flatMap(({ muscles, minutes }) => (minutes ?? 0) > 0 ? muscles : []))];
     return {
       day: bucket.day,
       label: dayView ? dateTitle(bucket.day, language)
@@ -44,9 +53,11 @@ export function WorkoutAnalytics({ rows, today }: { rows: LogRow<"workout">[]; t
       values: bucket.timed ? bucket.minutes : [null, null, null],
       state,
       barLabel: dayView ? future ? "○" : bucket.timed ? format(total, true) : "—" : undefined,
+      segmentLabel: dayView ? muscleLabel(timedMuscles) : undefined,
       details: future ? en ? "Future date" : "未来日期"
         : [bucket.timed ? `${en ? "Total" : "合计"} ${format(total)}` : "",
-          bucket.untimed ? missingDuration : "",
+          ...strengthDetails,
+          bucket.untimed && (!dayView || bucket.untimed > bucket.strength.filter(({ minutes }) => minutes === null).length) ? missingDuration : "",
           !bucket.timed && !bucket.untimed ? en ? "No workouts logged" : "暂无运动记录" : "",
         ].filter(Boolean).join(" · "),
     };

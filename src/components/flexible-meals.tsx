@@ -13,26 +13,30 @@ import { FoodList, WorkoutList } from "./dashboard";
 import { useLanguage } from "./language";
 import { Button, Modal } from "./ui";
 
-export function FlexibleMealEditor({ day, meal, marked, note, close, save }: {
-  day: string; meal: Meal; marked: boolean; note?: string; close: () => void;
-  save: (marked: boolean, note?: string) => Promise<void>;
+export function FlexibleMealEditor({ day, meal, marked, note, source, close, save }: {
+  day: string; meal: Meal; marked: boolean; note?: string; source?: "manual" | "automatic"; close: () => void;
+  save: (marked: boolean, note?: string, source?: "manual" | "automatic") => Promise<void>;
 }) {
   const { language, t } = useLanguage();
   const en = language === "en";
   const [value, setValue] = useState(note ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  async function apply(next: boolean) {
+  async function apply(next: boolean, nextSource = source ?? "manual") {
     setSaving(true);
     setError("");
-    try { await save(next, next ? value : undefined); close(); }
+    try { await save(next, next ? value : undefined, nextSource); close(); }
     catch (failure) { setError((failure as Error).message); setSaving(false); }
   }
   return <Modal close={close} title={en ? "Flexible Meal" : "放纵餐"} footer={<>
     {marked && <Button disabled={saving} onClick={() => apply(false)}>{en ? "Remove tag" : "取消标记"}</Button>}
+    {marked && source === "automatic" && <Button disabled={saving} onClick={() => apply(true, "manual")}>
+      {en ? "Confirm manually" : "人工确认"}
+    </Button>}
     <Button variant="primary" disabled={saving} onClick={() => apply(true)}>{en ? "Save tag" : "保存标记"}</Button>
   </>}>
-    <p>{dateTitle(day, language)} · {t(MEAL_LABELS[meal])}</p>
+    <p>{dateTitle(day, language)} · {t(MEAL_LABELS[meal])}{marked && (source === "automatic" ?
+      (en ? " · Automatically suggested" : " · 自动识别") : (en ? " · Manually confirmed" : " · 人工确认"))}</p>
     <label className="flexible-note">{en ? "Optional note" : "备注（选填）"}
       <textarea maxLength={500} value={value} onChange={(event) => setValue(event.target.value)} rows={3}/>
     </label>
@@ -163,7 +167,7 @@ export function FlexibleMeals({ rows, profile, today, steps, nights, sleepCurren
       <p className="fine">{en ?
         `Period goal ${kcal(balance.target.min)} to ${kcal(balance.target.max)} · ${balance.manualDays} manual and ${balance.smartDays} smart confirmations, ${balance.partial} partial estimates. Live totals are shown separately.` :
         `该周期计划 ${kcal(balance.target.min)} 至 ${kcal(balance.target.max)} · 手动确认 ${balance.manualDays} 天，智能确认 ${balance.smartDays} 天，部分估算 ${balance.partial} 天。今日实时估算单独展示。`}</p>
-      <p className="fine"><i className="flexible-dot"/> {tag} · <i className="flexible-dot" data-source="automatic"/> {en ? "Possible Flexible Meal" : "可能的放纵餐"} · {en ? "Faded bars indicate live or incomplete estimates. Burn is estimated throughout." : "浅色柱为实时或部分估算。所有消耗均为估算。"}</p>
+      <p className="fine"><i className="flexible-dot"/> {tag} · {en ? "Faded bars indicate live or incomplete estimates. Burn is estimated throughout." : "浅色柱为实时或部分估算。所有消耗均为估算。"}</p>
     </div>
     {entry && <Modal title={dateTitle(entry.day, language)} close={() => setDetail(null)} wide>
       <dl className="flexible-stats">

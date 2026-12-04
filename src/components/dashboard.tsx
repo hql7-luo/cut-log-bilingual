@@ -4,9 +4,12 @@ import { MEALS, MEAL_LABELS, MUSCLE_LABELS, WORKOUT_LABELS, workoutMuscles,
   type LogRow, type Meal, type Profile, type Row, type Workout } from "../lib/model";
 import { foodTotals, MACROS, NUTRIENT_LABEL, number, nutritionEvidence, nutritionOriginLabels, portionText, sourceLabel, sum, whole } from "../lib/nutrition";
 import type { CalendarDayStats } from "../lib/calendar";
-import { compactDay } from "../lib/dates";
+import { compactDay, dateTitle } from "../lib/dates";
 import { reviewYesterdayFood, wasFoodReviewHandled, type FoodReviewSnapshot } from "../lib/food-reminder";
 import { readLocalDraft, writeLocalDraft } from "../lib/local-draft";
+import { analyticsRows } from "../lib/analytics";
+import { flexibleAdvice, flexibleMealOverview, flexibleMealPlan, flexibleMeals, flexibleMarkerReason, flexiblePlanCopy } from "../lib/flexible-meals";
+import type { Night } from "../lib/sleep";
 import { estimateWorkoutEnergy, type WorkoutEnergy } from "../lib/energy";
 import { dualWeight, loadNames, workoutStrength } from "../lib/strength";
 import { translate, type Language } from "../lib/locale";
@@ -51,10 +54,11 @@ export const nutritionCopy = {
   },
 };
 
-export function FoodList({ rows, onEdit, onDelete, onCopy, mealAccessory, mealActions, mealHeading: MealHeading = "h3" }: {
+export function FoodList({ rows, onEdit, onDelete, onCopy, mealBadge, mealAccessory, mealActions, mealHeading: MealHeading = "h3" }: {
   rows: LogRow<"food">[]; onEdit?: (entry: LogRow<"food">) => void;
   onDelete?: (entry: LogRow<"food">) => void; onCopy?: (meal: Meal, items: LogRow<"food">[]) => void;
   mealHeading?: "h3" | "h4";
+  mealBadge?: (meal: Meal) => React.ReactNode;
   mealAccessory?: (meal: Meal) => React.ReactNode;
   mealActions?: (meal: Meal) => React.ReactNode;
 }) {
@@ -67,7 +71,7 @@ export function FoodList({ rows, onEdit, onDelete, onCopy, mealAccessory, mealAc
     return <section className="meal-group" key={meal}>
       <div className="meal-heading">
         <span className={`tile-icon meal-${meal}`}><Icon name={mealIcons[meal]} size={18}/></span>
-        <MealHeading>{t(MEAL_LABELS[meal])}</MealHeading>
+        <MealHeading>{t(MEAL_LABELS[meal])}{mealBadge?.(meal)}</MealHeading>
         <span className="meal-kcal" title={computed.length < items.length ? nutritionCopy[language].foodNeedsReview : undefined}>
           {total ? <>{whole.format(total.kcal)} <small>kcal</small>{computed.length < items.length ? " *" : ""}</> : "—"}
         </span>
@@ -212,8 +216,8 @@ export function TrainingEstimateNotes({ day, isToday, expanded = false, embedded
   </details>;
 }
 
-function Budget({ day, records, profile, today, onFoodComplete, steps }: {
-  day: CalendarDayStats; records: Row[]; profile: Profile; steps: StepIndex; today: string; onFoodComplete: (complete: boolean) => void;
+function Budget({ day, records, profile, today, onFoodComplete, steps, flexibleDay }: {
+  day: CalendarDayStats; records: Row[]; profile: Profile; steps: StepIndex; today: string; flexibleDay: boolean; onFoodComplete: (complete: boolean) => void;
 }) {
   const { language, t } = useLanguage();
   const copy = nutritionCopy[language];
@@ -234,7 +238,7 @@ function Budget({ day, records, profile, today, onFoodComplete, steps }: {
     { label: isToday ? copyEnergy.projectedBurn : copyEnergy.dailyBurn, value: day.expenditure },
   ];
   return <section className="card budget-card" aria-label={nutritionLabel} data-over={overBudget}>
-    <CardHead title={nutritionLabel}/>
+    <CardHead title={nutritionLabel}>{flexibleDay && <span className="flexible-day-badge"><i className="flexible-dot"/>{language === "en" ? "Flexible Day" : "放纵日"}</span>}</CardHead>
     <dl className="energy-summary">
       <div className="energy-primary energy-budget">
         <dt>{overBudget ? copy.overBudget : copy.budgetLeft}</dt>
@@ -322,8 +326,8 @@ function YesterdayFoodReminder({ records, profile, today, scope, complete, openD
 }
 
 export function Dashboard({ today, profile, dayStats, records, foods, workouts, weights, onFood, stepHistory, correctSteps,
-  onWeight, onFoodComplete, onFoodEdit, onFoodDelete, onWorkoutEdit, onWorkoutDelete, overviewHealth, accountScope, confirmYesterday, openDay }: {
-  today: string; profile: Profile; dayStats: CalendarDayStats; records: Row[];
+  onWeight, onFoodComplete, onFoodEdit, onFoodDelete, onWorkoutEdit, onWorkoutDelete, overviewHealth, accountScope, confirmYesterday, openDay, nights, sleepCurrent }: {
+  today: string; profile: Profile; dayStats: CalendarDayStats; records: Row[]; nights: Night[]; sleepCurrent: boolean;
   stepHistory: StepHistoryView; correctSteps: (row: StepDay, value: number | null) => Promise<void>;
   foods: LogRow<"food">[]; workouts: LogRow<"workout">[]; weights: LogRow<"weight">[];
   onFood: () => void; onWeight: () => void; onFoodComplete: (complete: boolean) => void;
@@ -342,18 +346,43 @@ export function Dashboard({ today, profile, dayStats, records, foods, workouts, 
   const copy = nutritionCopy[language];
   const { energy } = dayStats;
   const en = language === "en";
+  const mealRows = useMemo(() => analyticsRows(records), [records]);
+  const tags = useMemo(() => flexibleMeals(mealRows, day), [mealRows, day]);
+  const dailyTags = tags.filter((tag) => tag.day === day);
+  const overview = useMemo(() => flexibleMealOverview(mealRows, day, tags), [mealRows, day, tags]);
+  const steps = stepHistory.byDay;
+  const plan = useMemo(() => flexibleMealPlan(overview, day, overview.latest
+    ? flexibleAdvice(mealRows, profile, day, nights, sleepCurrent, steps, overview.latest) : undefined),
+  [overview, day, mealRows, profile, nights, sleepCurrent, steps]);
+  const lastDay = overview.latest ? dateTitle(overview.latest.day, language) : "—";
+  const elapsed = overview.daysSince == null ? "—" : overview.daysSince === 0 ? (en ? "Today" : "今天") :
+    en ? `${overview.daysSince} day${overview.daysSince === 1 ? "" : "s"} ago` : `${overview.daysSince} 天前`;
 
   return <div className="dashboard-overview">
-    <Budget day={dayStats} records={records} profile={profile} today={today} onFoodComplete={onFoodComplete} steps={stepHistory.byDay}/>
+    <Budget flexibleDay={dailyTags.length > 0} day={dayStats} records={records} profile={profile} today={today} onFoodComplete={onFoodComplete} steps={stepHistory.byDay}/>
     {isToday && <YesterdayFoodReminder key={accountScope} records={records} profile={profile} today={today} scope={accountScope} steps={stepHistory.byDay} complete={confirmYesterday} openDay={openDay}/>}
     {overviewHealth}
     <div className="dashboard-grid">
     <div className="dashboard-column">
       <section className="card meals-card">
         <CardHead title={t(isToday ? "今日饮食" : "当天饮食")} icon="food"><a className="text-link" href="#food">{t("饮食历史")}</a></CardHead>
-        {dailyFoods.length ? <FoodList rows={dailyFoods} onEdit={onFoodEdit} onDelete={onFoodDelete}/> :
+        {dailyFoods.length ? <FoodList rows={dailyFoods} onEdit={onFoodEdit} onDelete={onFoodDelete} mealBadge={(meal) => {
+          const tag = dailyTags.find((entry) => entry.meal === meal);
+          return tag && <span className="meal-flexible-inline" title={flexibleMarkerReason(tag, en)} role="img"
+            aria-label={`${en ? "Flexible Meal" : "放纵餐"} · ${flexibleMarkerReason(tag, en)}`}>
+            <span aria-hidden="true"> · {en ? "Flexible Meal" : "放纵餐"}</span>
+          </span>;
+        }}/> :
           <Empty icon="bowl" title={t(isToday ? "今天还没有饮食记录。" : "当天没有饮食记录。")}
             action={<Button onClick={onFood} icon="plus">{t("添加食物")}</Button>}/>}
+        <div className="meal-plan-reference">
+          <dl>
+            <div><dt>{en ? "Last flexible meal" : "上次放纵餐"}</dt><dd>{lastDay}{overview.latest && ` · ${elapsed}`}</dd></div>
+            <div><dt>{en ? "Next reference date" : "下次参考安排"}</dt><dd>{plan.referenceDate ? dateTitle(plan.referenceDate, language) : "—"}</dd></div>
+          </dl>
+          {plan.referenceDate && <p className="fine">{plan.referenceReached ? (en ? "The reference date is optional." : "已到参考日期，按自己的安排即可。") :
+            flexiblePlanCopy[plan.code][en ? 1 : 0]}</p>}
+        </div>
       </section>
     </div>
     <div className="dashboard-column">
