@@ -1,6 +1,6 @@
 import type { StepIndex } from "./steps.ts";
 import { calendarStats, type CalendarDayStats } from "./calendar.ts";
-import { shiftDay } from "./dates.ts";
+import { dayIndex, shiftDay } from "./dates.ts";
 import { recordsOf, type Nutrition, type Profile, type Row } from "./model.ts";
 import { foodTotals, normalize } from "./nutrition.ts";
 
@@ -47,4 +47,28 @@ export function nutritionSummary(days: CalendarDayStats[], metric: keyof Nutriti
   });
   return { recorded: recorded.length, average: mean(completed.map((day) => day.nutritionIntake![metric])),
     complete: eligible.length, met: met.length };
+}
+
+export type NutritionViewport = { end: string; days: number };
+
+// Keep short views readable while trimming empty edges of longer date ranges.
+export function defaultNutritionViewport(days: CalendarDayStats[]): NutritionViewport {
+  const full = { end: days.at(-1)!.day, days: days.length };
+  const first = days.findIndex(({ nutritionIntake }) => nutritionIntake !== null);
+  const last = days.findLastIndex(({ nutritionIntake }) => nutritionIntake !== null);
+  if (days.length <= 7 || first < 0) return full;
+  const end = Math.max(6, last);
+  return { end: days[end].day, days: Math.max(7, end - first + 1) };
+}
+
+export function moveNutritionViewport(view: NutritionViewport, delta: number, first: string, last: string): NutritionViewport {
+  const earliestEnd = shiftDay(first, view.days - 1);
+  const end = shiftDay(view.end, delta);
+  return { days: view.days, end: end < earliestEnd ? earliestEnd : end > last ? last : end };
+}
+
+export function zoomNutritionViewport(view: NutritionViewport, days: number, center: string, first: string, last: string): NutritionViewport {
+  const start = shiftDay(view.end, 1 - view.days);
+  const ratio = view.days > 1 ? Math.max(0, Math.min(1, (dayIndex(center) - dayIndex(start)) / (view.days - 1))) : .5;
+  return moveNutritionViewport({ days, end: shiftDay(center, Math.round((days - 1) * (1 - ratio))) }, 0, first, last);
 }
