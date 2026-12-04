@@ -1,3 +1,4 @@
+import { sleepQuality } from "./sleep-quality.ts";
 import type { StepIndex } from "./steps.ts";
 import { calendarStats } from "./calendar.ts";
 import { dayIndex, isDay, shiftDay } from "./dates.ts";
@@ -317,6 +318,7 @@ export function recommendTraining({ rows, profile, nights, day: selected, today,
   const workload = strengthEvidence(strengthForTrend, day, target, profile.strengthHistoryLinks);
   const exampleSleep = demoSleep && !source.personal;
   const sleep = sleepEvidence(sleepCurrent && (demoSleep ? exampleSleep : !source.example) ? nights : [], profile, day);
+  const continuityConcern = sleepCurrent && (!source.example || exampleSleep) && sleepQuality(nights, profile, source.rows, day).recoveryConcern;
   const nutrition = foodEvidence(source.rows, profile, day, today, steps);
   const checkIn = settings.checkIns?.[day] ?? {};
   const reasons: AdviceReason[] = [];
@@ -347,6 +349,7 @@ export function recommendTraining({ rows, profile, nights, day: selected, today,
   if (recentCardio) reasons.push("cardio");
   if (recentAccessoryLoad) reasons.push("accessory-load");
   if (frequent) reasons.push("frequency");
+  if (continuityConcern && (recentLoad || workload.volumeUp || consecutive >= 2) && !reasons.includes("sleep")) reasons.push("sleep");
   if (workload.volumeUp) reasons.push("workload");
   if (workload.weaker) reasons.push("performance");
   if (nutrition.earlierLow) reasons.push("nutrition");
@@ -356,7 +359,7 @@ export function recommendTraining({ rows, profile, nights, day: selected, today,
     workload.volumeUp || workload.weaker !== null || checkIn.condition === "sore" || checkIn.fatigue === "moderate");
   const rest = loadedStreak || (consecutive >= 2 && recoverySignal) || checkIn.minutes === 0 || checkIn.fatigue === "high" || checkIn.condition === "unwell" || sleep.veryShortNight || physiologicalSignals >= 2
     || ((recentLoad || frequent) && (recoverySignal || checkIn.fatigue === "moderate"));
-  const light = recoveryAfterTwo || recentLoad || frequent || workload.volumeUp || workload.weaker !== null || nutrition.earlierLow || recoverySignal
+  const light = recoveryAfterTwo || (continuityConcern && (recentLoad || workload.volumeUp || consecutive >= 2)) || recentLoad || frequent || workload.volumeUp || workload.weaker !== null || nutrition.earlierLow || recoverySignal
     || checkIn.fatigue === "moderate" || checkIn.condition === "sore" || (checkIn.minutes !== undefined && checkIn.minutes < 20);
   const unknown = checkIn.fatigue === undefined || checkIn.minutes === undefined;
   const advice: AdviceKind = todaysStrength.length ? "completed" : rest ? "rest" : light ? "light" : unknown ? "conditional" : "strength";

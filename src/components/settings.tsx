@@ -1,5 +1,6 @@
 "use client";
 
+import { flexibleThresholdReference } from "../lib/meal-intent";
 import type { StepIndex } from "../lib/steps";
 import { BackupPanel } from "./backup-panel";
 import { SleepConnection } from "./sleep-connection";
@@ -141,6 +142,15 @@ function ProfileForm({ profile, latest, records, today, save, steps }: {
         <summary>{en ? "Smart food logging" : "智能饮食记录"}</summary>
         <label className="inline-actions"><input type="checkbox" checked={draft.smartFlexibleMeals !== false}
           onChange={(event) => update({ smartFlexibleMeals: event.target.checked })}/>{en ? "Recognize Flexible Meal intent" : "识别放纵餐意图"}</label>
+        <label className="inline-actions"><input type="checkbox" checked={draft.flexibleAuto === true} disabled={draft.smartFlexibleMeals === false}
+          onChange={(event) => update({ flexibleAuto: event.target.checked })}/>{en ? "Automatically mark likely Flexible Meals" : "自动标记可能的放纵餐"}</label>
+        <Field label={en ? "Optional meal threshold (kcal)" : "可选单餐热量阈值（kcal）"}>
+          <input type="number" min="300" max="6000" step="1" value={draft.flexibleThresholdKcal ?? ""}
+            placeholder={String(flexibleThresholdReference(records, today))}
+            onChange={(event) => update({ flexibleThresholdKcal: event.target.value ? Number(event.target.value) : null })}/>
+        </Field>
+        <p className="fine">{en ? `Personal reference ${flexibleThresholdReference(records, today)} kcal. Context and usual portions also matter.` :
+          `近期饮食参考 ${flexibleThresholdReference(records, today)} kcal。还会参考用餐场景和同餐次份量。`}</p>
         <label className="inline-actions"><input type="checkbox" checked={draft.smartFoodCompletion !== false}
           onChange={(event) => update({ smartFoodCompletion: event.target.checked })}/>{en ? "Infer completeness for past days" : "智能确认饮食记全"}</label>
         <p className="fine">{en ? "Smart completion is inferred after the day ends. Burn calibration uses manually confirmed days." :

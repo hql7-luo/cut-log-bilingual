@@ -209,13 +209,25 @@ begin
     end loop;
   end if;
   if p_kind = 'profile' and p_payload is not null then
-    foreach measurement in array array['smartFlexibleMeals','smartFoodCompletion'] loop
+    foreach measurement in array array['smartFlexibleMeals','smartFoodCompletion','flexibleAuto'] loop
       if p_payload ? measurement and jsonb_typeof(p_payload->measurement) is distinct from 'boolean' then
         raise exception 'invalid food setting' using errcode = '22023';
       elsif not (p_payload ? measurement) and found_row.payload ? measurement then
         p_payload := jsonb_set(p_payload, array[measurement], found_row.payload->measurement);
       end if;
     end loop;
+    if not (p_payload ? 'flexibleThresholdKcal') and found_row.payload ? 'flexibleThresholdKcal' then
+      p_payload := jsonb_set(p_payload, '{flexibleThresholdKcal}', found_row.payload->'flexibleThresholdKcal');
+    end if;
+    if p_payload->>'flexibleThresholdKcal' is not null then
+      if jsonb_typeof(p_payload->'flexibleThresholdKcal') is distinct from 'number'
+        or p_payload->>'flexibleThresholdKcal' !~ '^\d{3,4}$' then
+        raise exception 'invalid flexible meal threshold' using errcode = '22023';
+      end if;
+      if (p_payload->>'flexibleThresholdKcal')::integer not between 300 and 6000 then
+        raise exception 'invalid flexible meal threshold' using errcode = '22023';
+      end if;
+    end if;
     if not (p_payload ? 'flexibleMealsPerWeek') and found_row.payload ? 'flexibleMealsPerWeek' then
       p_payload := jsonb_set(p_payload, '{flexibleMealsPerWeek}', found_row.payload->'flexibleMealsPerWeek');
     end if;
@@ -233,7 +245,8 @@ begin
         or jsonb_typeof(p_payload->'note') is distinct from 'string' or char_length(p_payload->>'note') > 500
         or jsonb_typeof(p_payload->'foodIds') is distinct from 'array'
         or (p_payload ? 'scene' and not coalesce(p_payload->>'scene' in ('occasion','social_meal','planned_treat','post_strength','post_basketball'), false))
-        or (p_payload ? 'marked' and (p_payload->'marked' is distinct from 'false'::jsonb or not (p_payload ? 'scene')))
+        or (p_payload ? 'marked' and p_payload->'marked' is distinct from 'false'::jsonb)
+        or (p_payload ? 'source' and not coalesce(p_payload->>'source' in ('manual','automatic'), false))
       then raise exception 'invalid meal tag' using errcode = '22023'; end if;
       if jsonb_array_length(p_payload->'foodIds') < 1 or exists (
         select 1 from jsonb_array_elements(p_payload->'foodIds') f(value)

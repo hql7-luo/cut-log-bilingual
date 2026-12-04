@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { analyticsRows } from "../lib/analytics";
 import { dateTitle, shiftDay, weekStart } from "../lib/dates";
-import { balanceDates, flexibleAdvice, flexibleAdviceCopy, flexibleBalance, flexibleMealOverview, type BalanceRange } from "../lib/flexible-meals";
+import { balanceDates, flexibleMeals, flexibleAdvice, flexibleAdviceCopy, flexibleBalance, flexibleMealOverview, type BalanceRange } from "../lib/flexible-meals";
 import { MEAL_LABELS, recordsOf, type Meal, type Profile, type Row } from "../lib/model";
 import type { Night } from "../lib/sleep";
 import type { StepIndex } from "../lib/steps";
@@ -73,7 +73,8 @@ export function FlexibleMeals({ rows, profile, today, steps, nights, sleepCurren
   const label = en ? "Calorie balance" : "热量平衡";
   const tag = en ? "Flexible Meal" : "放纵餐";
   const entry = balance.days.find(({ day }) => day === detail);
-  const detailMeals = entry ? overview.recent.filter(({ day }) => day === entry.day) : [];
+  const allTags = useMemo(() => flexibleMeals(source, today), [source, today]);
+  const detailMeals = entry ? allTags.filter(({ day }) => day === entry.day) : [];
   const food = entry ? recordsOf(source, "food").filter(({ payload }) => payload.day === entry.day) : [];
   const workouts = entry ? recordsOf(source, "workout").filter(({ payload }) => payload.day === entry.day) : [];
   const latest = overview.latest ? `${dateTitle(overview.latest.day, language)} · ${en ?
@@ -105,7 +106,8 @@ export function FlexibleMeals({ rows, profile, today, steps, nights, sleepCurren
     {overview.recent.length > 0 && <ul className="flexible-recent">
       {overview.recent.map((meal) => <li key={meal.id}>
         <button type="button" className="text-link" onClick={() => selectFood(meal.day)}>{dateTitle(meal.day, language)} · {t(MEAL_LABELS[meal.meal])}</button>
-        <span>{meal.foods.map((name) => t(name)).join(" · ")}{meal.note && ` · ${meal.note}`}</span>
+        <span><i className="flexible-dot" data-source={meal.source}/>
+          {meal.source === "automatic" ? (en ? "Possible" : "可能") + " · " : ""}{meal.foods.map((name) => t(name)).join(" · ")}{meal.note && ` · ${meal.note}`}</span>
         <strong>{meal.kcal === null ? "—" : `${meal.estimated ? "≈ " : ""}${number.format(meal.kcal)} kcal${meal.incomplete ? " *" : ""}`}</strong>
       </li>)}
     </ul>}
@@ -127,7 +129,9 @@ export function FlexibleMeals({ rows, profile, today, steps, nights, sleepCurren
           points={balance.days.map((day) => ({
             day: day.day, values: [day.kcal !== null && day.kcal <= 0 ? day.kcal : null, day.kcal !== null && day.kcal > 0 ? day.kcal : null],
             state: day.status === "future" || day.status === "missing" ? day.status : undefined,
-            details: (day.foodCompletion === "smart" ? (en ? "Smart confirmation · estimated burn" : "智能确认记全 · 消耗为估算") : status[day.status]) + (day.flexible ? ` · ${tag}` : ""), marker: day.flexible,
+            details: (day.foodCompletion === "smart" ? (en ? "Smart confirmation · estimated burn" : "智能确认记全 · 消耗为估算") : status[day.status]) + allTags.filter(({ day: date }) => date === day.day).map((entry) =>
+                ` · ${t(MEAL_LABELS[entry.meal])} ${entry.kcal === null ? "—" : number.format(entry.kcal) + " kcal"} · ${entry.source === "automatic" ? (en ? "Possible" : "自动") : (en ? "Confirmed" : "人工")}`).join(""),
+            marker: allTags.some((entry) => entry.day === day.day && entry.source === "manual") ? "manual" : day.flexible ? "automatic" : undefined,
             partial: day.status === "estimate" || day.status === "live",
             axisCaption: day.status === "live" ? (en ? "Live" : "实时") : undefined,
             barLabel: day.kcal === null ? undefined : signed.format(Math.round(day.kcal)),
@@ -144,7 +148,7 @@ export function FlexibleMeals({ rows, profile, today, steps, nights, sleepCurren
       <p className="fine">{en ?
         `Period goal ${kcal(balance.target.min)} to ${kcal(balance.target.max)} · ${balance.manualDays} manual and ${balance.smartDays} smart confirmations, ${balance.partial} partial estimates. Live totals are shown separately.` :
         `该周期计划 ${kcal(balance.target.min)} 至 ${kcal(balance.target.max)} · 手动确认 ${balance.manualDays} 天，智能确认 ${balance.smartDays} 天，部分估算 ${balance.partial} 天。今日实时估算单独展示。`}</p>
-      <p className="fine"><i className="flexible-dot"/> {tag} · {en ? "Faded bars indicate live or incomplete estimates. Burn is estimated throughout." : "浅色柱为实时或部分估算。所有消耗均为估算。"}</p>
+      <p className="fine"><i className="flexible-dot"/> {tag} · <i className="flexible-dot" data-source="automatic"/> {en ? "Possible Flexible Meal" : "可能的放纵餐"} · {en ? "Faded bars indicate live or incomplete estimates. Burn is estimated throughout." : "浅色柱为实时或部分估算。所有消耗均为估算。"}</p>
     </div>
     {entry && <Modal title={dateTitle(entry.day, language)} close={() => setDetail(null)} wide>
       <dl className="flexible-stats">

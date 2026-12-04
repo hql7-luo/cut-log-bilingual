@@ -12,6 +12,7 @@ import { HealthAdvice } from "./health-advice";
 import { SleepAnalytics } from "./sleep-analytics";
 import { SleepTrendPlot } from "./sleep-trend-plot";
 import type { SaveTrainingCycle } from "./training-cycle";
+import { sleepFindingCopy, sleepQuality } from "../lib/sleep-quality";
 import { useLanguage } from "./language";
 import { CardHead } from "./ui";
 
@@ -84,6 +85,47 @@ function SleepEmpty({ status }: Pick<SleepView, "status">) {
       (en ? "No synced sleep for this date yet." : "这一天暂无已同步睡眠。")}</p>;
 }
 
+// Use one assessment for the overview, the nightly report, and the Connector.
+function SleepFindings({ quality, detailed = false }: { quality: ReturnType<typeof sleepQuality>; detailed?: boolean }) {
+  const { language } = useLanguage();
+  const en = language === "en";
+  const minutes = (value: number | null) => value === null ? "—" : sleepDuration(Math.round(value), en);
+  const comparisons = [
+    [en ? "Core" : "核心", quality.measures.core, "minutes"],
+    [en ? "Deep" : "深睡", quality.measures.deep, "minutes"],
+    ["REM", quality.measures.rem, "minutes"],
+    [en ? "Awake" : "清醒", quality.measures.awake, "minutes"],
+    [en ? "Onset-to-wake asleep share" : "入睡至起床区间的睡眠占比", quality.measures.efficiency, "%"],
+    [en ? "Resting HR" : "静息心率", quality.measures.heart, "bpm"],
+    ["HRV", quality.measures.hrv, "ms"],
+  ] as const;
+  const display = (value: number | null, unit: string) => unit === "minutes" ? minutes(value) :
+    value === null ? "—" : `${Math.round(value * 10) / 10} ${unit}`;
+  return <>
+    <ul className="sleep-quality-points">{quality.findings.slice(0, detailed ? 3 : 2).map((finding) =>
+      <li key={finding}>{sleepFindingCopy[finding][en ? 1 : 0]}</li>)}</ul>
+    {detailed && <details className="energy-breakdown sleep-quality-details">
+      <summary>{en ? "Quality analysis & personal baseline" : "睡眠质量与个人基线"}</summary>
+      <dl className="sleep-metrics">{quality.windows.map((period) => <div key={period.days}>
+        <dt>{en ? `Last ${period.days} days` : `近 ${period.days} 天`} · {period.nights}/{period.days}</dt>
+        <dd>{minutes(period.average_minutes)}</dd>
+        {period.bedtime && period.wake && <small>{period.bedtime.typical} → {period.wake.typical}</small>}
+      </div>)}</dl>
+      <p className="fine">{en ? "Median from the last 7 days compared with the preceding 23 days. Counts show available readings." :
+        "比较近 7 天与之前 23 天的个人中位数，括号为可用记录数。"}</p>
+      <dl className="sleep-vitals">{comparisons.map(([label, metric, unit]) => <div key={label}>
+        <dt>{label}</dt><dd>{display(metric.recent, unit)} ({metric.recent_nights}) · {display(metric.baseline, unit)} ({metric.baseline_nights})</dd>
+      </div>)}</dl>
+      {(quality.context.loaded_sessions_7_days > 0 || quality.context.events.length > 0) && <p className="fine">
+        {en ? `Context over 7 days · ${quality.context.loaded_sessions_7_days} longer or vigorous workouts · ${quality.context.events.length} event types` :
+          `近 7 天背景 · 较长或高强度训练 ${quality.context.loaded_sessions_7_days} 次 · 健康事件 ${quality.context.events.length} 类`}
+      </p>}
+      <p className="fine">{en ? "Watch stages are estimates. The asleep share uses the onset-to-wake interval in place of time in bed." :
+        "手表阶段为估算。睡眠占比以入睡至起床区间为分母，实际卧床时段可能不同。"}</p>
+    </details>}
+  </>;
+}
+
 export function SleepOverview({ view, day, today, rows, profile, steps, saveTrainingCycle }: {
   view: SleepView; day: string; today: string; rows: Row[]; profile: Profile; steps: StepIndex; saveTrainingCycle?: SaveTrainingCycle;
 }) {
@@ -96,7 +138,7 @@ export function SleepOverview({ view, day, today, rows, profile, steps, saveTrai
       <CardHead title={day === today ? (en ? "Last night" : "昨夜睡眠") : (en ? "Sleep on this date" : "这一天的睡眠")} icon="moon">
         <a className="text-link" href="#sleep">{en ? "Sleep details" : "睡眠详情"}</a>
       </CardHead>
-      {night ? <><SleepDetails night={night} stages={false}/><SleepStageScale night={night}/></> : <SleepEmpty status={view.status}/>}
+      {night ? <><SleepDetails night={night} stages={false}/><SleepStageScale night={night}/><SleepFindings quality={sleepQuality(view.nights, profile, rows, day)}/></> : <SleepEmpty status={view.status}/>}
       {((night && recent.count > 1 && recent.average !== null) || view.status === "demo") && <div className="sleep-overview-foot">
         {night && recent.count > 1 && recent.average !== null && <dl>
           <dt>{en ? "Prior 7-night average" : "前 7 晚平均"} <span>· {recent.count}/7</span></dt>
@@ -144,12 +186,12 @@ function SleepSyncStatus({ sync, today }: { sync: NonNullable<SleepView["sync"]>
   </section>;
 }
 
-export function SleepPage({ view, day, today, select, rows, profile, steps }: {
+export function SleepPage({ view, day, today, select, rows, profile, steps, windowDays, setWindowDays }: {
+  windowDays: 7 | 30 | 90; setWindowDays: (days: 7 | 30 | 90) => void;
   view: SleepView; day: string; today: string; select: (value: string) => void; rows: Row[]; profile: Profile; steps: StepIndex;
 }) {
   const { language } = useLanguage();
   const en = language === "en";
-  const [windowDays, setWindowDays] = useState<7 | 30>(7);
   const trend = sleepTrend(view.nights, day, windowDays);
   const night = view.nights.find((item) => item.day === day);
   const daily = view.reports.find(({ kind, day: reportDay }) => kind === "daily" && reportDay === day);
@@ -182,13 +224,13 @@ export function SleepPage({ view, day, today, select, rows, profile, steps }: {
             if (isDay(value) && value <= today) select(value);
           }}/>
       </CardHead>
-      {night ? <SleepDetails night={night} stages/> : <SleepEmpty status={view.status}/>}
+      {night ? <><SleepDetails night={night} stages/><SleepFindings quality={sleepQuality(view.nights, profile, rows, day)} detailed/></> : <SleepEmpty status={view.status}/>}
       {view.status === "demo" && <p className="sleep-caption">{en ? "Sample data" : "模拟数据"}</p>}
     </section>
     <section className="card padded sleep-trend">
       <CardHead title={en ? "Sleep trends" : "睡眠趋势"} icon="chart">
         <div className="segments compact sleep-period" role="group" aria-label={en ? "Trend range" : "趋势范围"}>
-          {([7, 30] as const).map((days) => <button key={days} type="button" aria-pressed={days === windowDays}
+          {([7, 30, 90] as const).map((days) => <button key={days} type="button" aria-pressed={days === windowDays}
             onClick={() => setWindowDays(days)}>{en ? `${days} days` : `${days} 天`}</button>)}
         </div>
       </CardHead>

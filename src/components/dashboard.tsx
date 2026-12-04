@@ -51,11 +51,12 @@ export const nutritionCopy = {
   },
 };
 
-export function FoodList({ rows, onEdit, onDelete, onCopy, mealAccessory, mealHeading: MealHeading = "h3" }: {
+export function FoodList({ rows, onEdit, onDelete, onCopy, mealAccessory, mealActions, mealHeading: MealHeading = "h3" }: {
   rows: LogRow<"food">[]; onEdit?: (entry: LogRow<"food">) => void;
   onDelete?: (entry: LogRow<"food">) => void; onCopy?: (meal: Meal, items: LogRow<"food">[]) => void;
   mealHeading?: "h3" | "h4";
   mealAccessory?: (meal: Meal) => React.ReactNode;
+  mealActions?: (meal: Meal) => React.ReactNode;
 }) {
   const { language, t } = useLanguage();
   return <div className="meal-groups">{MEALS.map((meal) => {
@@ -70,6 +71,7 @@ export function FoodList({ rows, onEdit, onDelete, onCopy, mealAccessory, mealHe
         <span className="meal-kcal" title={computed.length < items.length ? nutritionCopy[language].foodNeedsReview : undefined}>
           {total ? <>{whole.format(total.kcal)} <small>kcal</small>{computed.length < items.length ? " *" : ""}</> : "—"}
         </span>
+        {mealActions?.(meal)}
         {onCopy && <IconButton icon="copy" label={t`复制${t(MEAL_LABELS[meal])}到今天`} onClick={() => onCopy(meal, items)}/>}
       </div>
       {mealAccessory?.(meal)}

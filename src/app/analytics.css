@@ -225,3 +225,54 @@ html[data-theme="dark"] .calendar-page {
 .flexible-chart-scroll > .analytics-chart { min-width: 360px; }
 .flexible-chart-scroll[data-long="true"] > .analytics-chart { min-width: 1260px; }
 .flexible-chart-scroll .analytics-mark-bar[data-partial="true"] { fill-opacity: .55; }
+
+/* Awake time lies outside the actual-sleep stack. */
+.sleep-chart-scroll { max-width: 100%; overflow-x: auto; overflow-y: hidden; padding-top: 24px; }
+.sleep-chart-heading { margin-bottom: 4px; }
+.sleep-stack, .sleep-awake-separate { position: absolute; left: 50%; transform: translateX(-50%); bottom: 0; width: 65%; max-width: 64px; }
+.sleep-stack { display: flex; flex-direction: column-reverse; overflow: hidden; border-radius: 3px 3px 0 0; }
+.sleep-stack i { display: block; width: 100%; flex: none; }
+.sleep-awake-separate { border-bottom: 2px solid var(--panel); }
+.sleep-stack [data-stage="core"], .sleep-plot-readout [data-stage="core"] { background: var(--sleep-core); }
+.sleep-stack [data-stage="deep"], .sleep-plot-readout [data-stage="deep"] { background: var(--sleep-deep); }
+.sleep-stack [data-stage="rem"], .sleep-plot-readout [data-stage="rem"] { background: var(--sleep-rem); }
+.sleep-awake-separate, .sleep-plot-readout [data-stage="awake"] { background: var(--sleep-awake); }
+.sleep-stack [data-stage="unknown"], .sleep-plot-readout [data-stage="unknown"] {
+  background: repeating-linear-gradient(135deg, var(--border) 0 2px, var(--inset) 2px 5px);
+}
+.sleep-chart .sleep-chart-value { transform: translate(-50%, calc(-100% - 3px)); font-variant-numeric: tabular-nums; }
+.sleep-chart[data-range="30"] .sleep-chart-value, .sleep-chart[data-range="90"] .sleep-chart-value { font-size: .61rem; }
+.sleep-plot-readout { display: flex; flex-wrap: wrap; gap: 6px 14px; padding-top: 6px; color: var(--muted); font-size: .77rem; }
+.sleep-plot-readout > span { display: inline-flex; align-items: baseline; gap: .35rem; }
+.sleep-plot-readout i { display: inline-block; width: .5rem; height: .5rem; border-radius: 50%; }
+.sleep-quality-points { padding-inline-start: 1.15rem; margin: 8px 0; font-size: .85rem; }
+.sleep-quality-details { margin-top: .65rem; }
+
+/* Compact food controls share the calendar and meal row patterns. */
+.food-period-select { justify-self: start; }
+.food-daily-layout { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 850px) {
+  .food-daily-layout { grid-template-columns: minmax(0, 1fr) minmax(175px, 28%); }
+}
+.food-completion-actions { margin-inline-start: auto; }
+.food-completion-actions summary { color: var(--muted); font-size: .77rem; cursor: pointer; }
+.food-completion-actions button { margin-inline: .15rem .6rem; }
+.food-meal-menu { position: relative; }
+.food-meal-menu summary { cursor: pointer; list-style: none; color: var(--muted); font-weight: 700; padding: .2rem .35rem; }
+.food-meal-menu summary::-webkit-details-marker { display: none; }
+.food-meal-menu button { position: absolute; right: 0; top: 100%; z-index: 4; white-space: nowrap; padding: .5rem .65rem;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 7px; }
+.food-flexible-badge { display: inline-flex; align-items: center; gap: 3px; font-size: .72rem; color: var(--amber); }
+.food-flexible-badge button { font-size: inherit; padding: 2px 4px; }
+.food-week { list-style: none; padding: 0; display: grid; gap: 4px; }
+.food-week-day { display: grid; width: 100%; grid-template-columns: minmax(85px, 1fr) minmax(0, 2.3fr) auto; gap: 4px 12px;
+  text-align: left; padding: .6rem; background: var(--inset); border-radius: 8px; align-items: baseline; }
+.food-week-day small { color: var(--muted); grid-column: 1 / -1; }
+.food-calendar-summary { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.food-calendar .calendar-day { min-height: 70px; }
+.flexible-dot { background: #d47839; }
+.flexible-dot[data-source="automatic"] { background: transparent; border: 1.5px solid #d47839; }
+.analytics-flexible-point { position: absolute; z-index: 2; width: .56rem; height: .56rem; margin: 0;
+  transform: translate(-50%, -50%); pointer-events: none; box-shadow: 0 0 0 1.5px var(--panel); }
+.analytics-flexible-point[data-source="automatic"] { background: var(--panel); }
+.flexible-legend { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }

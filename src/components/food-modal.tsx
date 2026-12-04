@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { classifyMeal, foodTextWithoutIntent, mealIntent } from "../lib/meal-intent";
 import { CATALOG, searchCatalog } from "../lib/catalog";
 import { dateTitle, isDay } from "../lib/dates";
-import { type FoodDraft, type FoodPreset, type FoodSpec, type LogRow, type Meal, type Row, type FlexibleMealScene, MEALS, MEAL_LABELS, makeId } from "../lib/model";
+import { type FoodDraft, type FoodPreset, type FoodSpec, type LogRow, type Meal, type Row, type FlexibleMealScene, type FlexibleMealSource, MEALS, MEAL_LABELS, makeId, recordsOf } from "../lib/model";
 import { fdcLink, foodTotals, fromSpec, normalize, number, portionText, sourceLabel, sum, whole } from "../lib/nutrition";
 import { applyFoodChoice, inferDay, inferMeal, parseLocal, resolveFood, type ParsedFood } from "../lib/parse-food";
 import { Button, ErrorText, Field, Icon, IconButton, Modal } from "./ui";
@@ -44,12 +44,12 @@ async function photoData(file: File) {
 }
 
 // This dialog keeps every text or photo result as a draft until the user saves.
-export function FoodModal({ today, date, mealRows, smartFlexible, keepDay = false, allowReplace = false, initialMeal, initial, entryId, favorites, history, providers, getToken, save, setFavorite, close }: {
+export function FoodModal({ today, date, mealRows, smartFlexible, keepDay = false, allowReplace = false, initialMeal, initial, entryId, favorites, history, policy, providers, getToken, save, setFavorite, close }: {
   today: string; date: string; keepDay?: boolean; allowReplace?: boolean; initialMeal?: Meal; initial?: FoodDraft[]; entryId?: string;
   favorites: LogRow<"food_preset">[]; history: LogRow<"food">[]; providers: Providers;
-  mealRows: Row[]; smartFlexible: boolean;
+  mealRows: Row[]; smartFlexible: boolean; policy: { auto?: boolean; threshold?: number | null; target?: number | null };
   getToken: () => Promise<string>;
-  save: (foods: FoodDraft[], day: string, meal: Meal, mark?: boolean, scene?: FlexibleMealScene) => Promise<void>;
+  save: (foods: FoodDraft[], day: string, meal: Meal, mark?: boolean, scene?: FlexibleMealScene, source?: FlexibleMealSource) => Promise<void>;
   setFavorite: (entry: FoodDraft) => Promise<void>;
   close: () => void;
 }) {
@@ -114,8 +114,9 @@ export function FoodModal({ today, date, mealRows, smartFlexible, keepDay = fals
     return [...counts.values()].sort((a, b) => b.count - a.count).slice(0, 6);
   }, [history]);
   const en = language === "en";
-  const decision = !entryId ? classifyMeal(mealRows, items.map(({ food }) => food), day, meal, mealCues, smartFlexible) : "none";
-  const tagValue = tagChoice ?? (decision === "explicit");
+  const target = recordsOf(mealRows, "food_day").find(({ id }) => id === day)?.payload.target?.kcal ?? policy.target;
+  const decision = !entryId ? classifyMeal(mealRows, items.map(({ food }) => food), day, meal, mealCues, smartFlexible, { ...policy, target }) : "none";
+  const tagValue = tagChoice ?? (decision === "explicit" || decision === "automatic");
   const unresolved = items.some(({ food }) => !foodTotals(food));
   const total = sum(items.flatMap(({ food }) => foodTotals(food)?.total ?? []));
 
@@ -234,7 +235,7 @@ export function FoodModal({ today, date, mealRows, smartFlexible, keepDay = fals
     setLoading(true);
     setError("");
     try { await save(items.map(({ food: { reportedNutrition, ...food } }) => food), day, meal,
-      tagValue ? true : tagChoice === false || (smartFlexible && mealCues.intent === "regular") ? false : undefined, mealCues.scene); }
+      tagValue ? true : tagChoice === false || (smartFlexible && mealCues.intent === "regular") ? false : undefined, mealCues.scene, decision === "automatic" && tagChoice === undefined ? "automatic" : "manual"); }
     catch (failure) { setError((failure as Error).message); }
     finally { saving.current = false; setLoading(false); }
   }
@@ -263,7 +264,7 @@ export function FoodModal({ today, date, mealRows, smartFlexible, keepDay = fals
     footer={!editor && items.length > 0 && <>
       {(decision !== "none" || tagChoice !== undefined) && <label className="fine inline-actions">
         <input type="checkbox" checked={tagValue} onChange={(event) => setTagChoice(event.target.checked)}/>
-        {en ? "Mark as Flexible Meal" : "标记为放纵餐"}
+        {decision === "automatic" ? (en ? "Possible Flexible Meal" : "可能的放纵餐") : (en ? "Mark as Flexible Meal" : "标记为放纵餐")}
       </label>}
       <div className="footer-total"><strong>{whole.format(total.kcal)} kcal</strong><span>{t("蛋白质")} {number.format(total.protein)} g</span></div>
       <Button variant="primary" icon="check" disabled={!items.length || unresolved || loading || !day || day > today} onClick={saveAll}>

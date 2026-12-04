@@ -19,7 +19,7 @@ test("sleep charts preserve missing nights and compute bedtime correctly across 
 
 test("demo sleep has gaps and recomputes dates without account data", () => {
   const demo = sampleSleep("2026-01-15");
-  assert.equal(demo.nights.length, 27);
+  assert.equal(demo.nights.length, 81);
   assert.equal(demo.nights.at(-1).day, "2026-01-15");
   for (const night of demo.nights) {
     assert.equal(night.core_minutes + night.deep_minutes + night.rem_minutes, night.asleep_minutes);

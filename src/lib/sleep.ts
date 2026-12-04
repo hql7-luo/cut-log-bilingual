@@ -130,8 +130,8 @@ export function loggedContext(rows: Row[], profile: Profile, day: string) {
 // Synthetic examples are independent of all account data and never enter the sync API.
 export function sampleSleep(today: string): SleepData {
   const nights: Night[] = [];
-  for (let i = 29; i >= 0; i--) {
-    if (i === 5 || i === 14 || i === 23) continue;
+  for (let i = 89; i >= 0; i--) {
+    if (i === 5 || i === 14 || i === 23 || (i > 29 && i % 9 === 0)) continue;
     const day = shiftDay(today, -i);
     const end = new Date(day + "T15:10:00Z");
     end.setUTCMinutes(end.getUTCMinutes() + (i * 17) % 94);

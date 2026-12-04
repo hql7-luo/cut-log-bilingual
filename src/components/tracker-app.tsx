@@ -33,6 +33,7 @@ import { BodyMetrics, ProgressAnalytics, type SaveMeasurement } from "./progress
 import { NutritionAnalytics } from "./nutrition-analytics";
 import { ProgressPage, WeightModal } from "./progress";
 import { SettingsPage, type Theme } from "./settings";
+import { FoodPeriod } from "./food-period";
 import { SleepOverview, SleepPage } from "./sleep";
 import { useSleep, useStepHistory } from "../lib/use-sleep";
 import { TrainingPlanPanel } from "./training-plan";
@@ -78,57 +79,64 @@ function LanguageSwitch() {
 }
 
 // Only the chosen day is rendered, regardless of how many dates have records.
-function FoodHistory({ today, day, stats, onFoodComplete, rows, presets, open, edit, remove, copy, deletePreset, showToday, tags, editTag }: {
+function FoodHistory({ today, day, stats, onFoodComplete, rows, presets, open, edit, remove, copy, deletePreset, tags, editTag, removeTag }: {
   today: string; day: string; rows: LogRow<"food">[]; presets: LogRow<"food_preset">[];
   tags: ReturnType<typeof flexibleMeals>; editTag: (meal: Meal, tag?: ReturnType<typeof flexibleMeals>[number]) => void;
   stats: CalendarDayStats; onFoodComplete: (complete: boolean) => void;
   open: (date: string) => void; edit: (row: LogRow<"food">) => void; remove: (row: LogRow<"food">) => void;
-  copy: (meal: Meal, rows: LogRow<"food">[]) => void; deletePreset: (row: LogRow<"food_preset">) => void; showToday: () => void;
+  copy: (meal: Meal, rows: LogRow<"food">[]) => void; deletePreset: (row: LogRow<"food_preset">) => void; removeTag: (meal: Meal) => void;
 }) {
   const { language, t } = useLanguage();
   const label = day === today ? t("今天") : day === shiftDay(today, -1) ? t("昨天") : compactDay(day);
   const entries = rows.filter(({ payload }) => payload.day === day);
   const total = sum(entries.flatMap(({ payload }) => foodTotals(payload)?.total ?? []));
-  return <div className="subpage-grid">
+  return <div className={presets.length ? "subpage-grid food-daily-layout" : "dashboard-column"}>
     <section className="card padded">
-      <CardHead title={t`${label}的饮食`} icon="bowl">
-        {day !== today && <button type="button" className="text-link return-today" onClick={showToday}>{t("回到今天")}</button>}
-      </CardHead>
+      <CardHead title={t`${label}的饮食`} icon="bowl"/>
       {entries.length ? <>
         <div className="history-totals"><strong>{whole.format(total.kcal)} kcal</strong>
           <span>{t("蛋白质")} {whole.format(total.protein)} {t("g · 碳水")} {whole.format(total.carbs)} {t("g · 脂肪")} {whole.format(total.fat)} g</span></div>
         <div className="inline-actions wrap food-day-review">
           <span className="fine">{intakeStatus(stats, language)}</span>
-          {(stats.foodMarked || (stats.kcal !== null && stats.uncomputedFood === 0)) &&
+          {(stats.foodMarked || (stats.kcal !== null && stats.uncomputedFood === 0)) && <details className="food-completion-actions">
+            <summary>{language === "en" ? "Completeness options" : "完整性选项"}</summary>
             <button type="button" className="text-link" onClick={() => onFoodComplete(!stats.foodMarked)}>
-              {stats.foodMarked ? language === "en" ? "Reopen day" : "取消记全"
-                : language === "en" ? "Mark day complete" : "确认全天记全"}
-            </button>}
-          {stats.foodCompletion === "smart" && <button type="button" className="text-link" onClick={() => onFoodComplete(false)}>
-            {language === "en" ? "Reopen smart confirmation" : "取消智能确认"}
-          </button>}
-        </div>
-        <FoodList rows={entries} onEdit={edit} onDelete={remove} onCopy={day === today ? undefined : copy} mealAccessory={(meal) => {
-          const tag = tags.find((entry) => entry.meal === meal);
-          return <div className="flexible-tag">
-            <button className="text-link" type="button" onClick={() => editTag(meal, tag)}>
-              {tag && <i className="flexible-dot" aria-hidden="true"/>}
-              {tag ? language === "en" ? "Flexible Meal · Edit tag" : "放纵餐 · 编辑标记" :
-                language === "en" ? "Mark as Flexible Meal" : "标记为放纵餐"}
+              {stats.foodMarked ? (language === "en" ? "Reopen day" : "取消记全") : (language === "en" ? "Mark day complete" : "确认全天记全")}
             </button>
-            {tag?.note && <span className="fine"> · {tag.note}</span>}
-          </div>;
+            {stats.foodCompletion === "smart" && <button type="button" className="text-link" onClick={() => onFoodComplete(false)}>
+              {language === "en" ? "Reopen smart confirmation" : "取消智能确认"}
+            </button>}
+          </details>}
+        </div>
+        <FoodList rows={entries} onEdit={edit} onDelete={remove} onCopy={day === today ? undefined : copy} mealActions={(meal) => {
+          const tag = tags.find((entry) => entry.meal === meal);
+          const en = language === "en";
+          return <>
+            {tag && <span className="food-flexible-badge" data-source={tag.source}>
+              <i className="flexible-dot" data-source={tag.source}/>
+              {tag.source === "automatic" ? (en ? "Possible flexible meal" : "可能的放纵餐") : (en ? "Flexible Meal" : "放纵餐")}
+              {tag.source === "automatic" && <button type="button" aria-label={en ? "Remove automatic tag" : "取消自动标记"}
+                onClick={() => removeTag(meal)}>×</button>}
+            </span>}
+            <details className="food-meal-menu">
+              <summary aria-label={en ? "Meal options" : "餐食更多操作"}>⋯</summary>
+              <button className="text-link" type="button" onClick={(event) => {
+                event.currentTarget.closest("details")?.removeAttribute("open");
+                editTag(meal, tag);
+              }}>{tag ? (en ? "Edit tag" : "编辑放纵餐标记") : (en ? "Mark as Flexible Meal" : "标记为放纵餐")}</button>
+            </details>
+          </>;
         }}/>
       </> : <Empty title={t("这一天还没有记录。")} icon="bowl"/>}
       <Button icon="plus" onClick={() => open(day)}>{t`添加到${label}`}</Button>
     </section>
-    <section className="card padded">
+    {presets.length > 0 && <section className="card padded">
       <CardHead title={t("常吃食物")} icon="star"/>
-      {presets.length ? presets.map((preset) => <div key={preset.id} className="history-row">
+      {presets.map((preset) => <div key={preset.id} className="history-row">
         <span>{t(preset.payload.spec.name)}</span>
         <IconButton icon="trash" label={t`删除常吃 ${t(preset.payload.spec.name)}`} onClick={() => deletePreset(preset)}/>
-      </div>) : <p className="muted">{t("编辑食物时可保存为常吃，之后快速添加。")}</p>}
-    </section>
+      </div>)}
+    </section>}
   </div>;
 }
 
@@ -143,6 +151,8 @@ function Tracker() {
   const store = useTracker(today, auth);
   const [page, setPage] = useState<Page>("today");
   const [recordDay, setRecordDay] = useState<string | null>(null);
+  const [foodView, setFoodView] = useState<"day" | "week" | "month">("day");
+  const [sleepRange, setSleepRange] = useState<7 | 30 | 90>(7);
   const [theme, setTheme] = useState<Theme>("light");
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: Change[] } | null>(null);
@@ -154,7 +164,7 @@ function Tracker() {
   // Use the same date selection for the overview and both record pages.
   const datePickerMode = page === "today" ? "balance" : page === "food" || page === "training" ? page : null;
   const viewedDay = recordDay ?? today;
-  const sleep = useSleep(auth, today, (page === "progress" || page === "training" || page === "food") ? today : viewedDay, page === "today" || page === "sleep" || page === "progress" || page === "training" || page === "food");
+  const sleep = useSleep(auth, today, (page === "progress" || page === "training" || page === "food") ? today : viewedDay, page === "today" || page === "sleep" || page === "progress" || page === "training" || page === "food", page === "sleep" && sleepRange === 90 ? 90 : 30);
   const historicalOverview = page === "today" && viewedDay !== today;
   const pageTitle = historicalOverview ? t`${compactDay(viewedDay)} 总览` : page === "sleep" && language === "en" ? "Sleep" : t(nav.find(({ id }) => id === page)!.title);
   const selectDay = (day: string) => setRecordDay(day);
@@ -171,6 +181,7 @@ function Tracker() {
     const change = () => {
       const destination = mountName();
       setPage(destination);
+      if (destination === "food") setFoodView("day");
       if (calendarJump.current?.page === destination) {
         setRecordDay(calendarJump.current.day);
         calendarJump.current = null;
@@ -447,16 +458,16 @@ function Tracker() {
         <div>
           {datePickerMode && <div className="inline-actions wrap">
             <div className="inline-actions">
-              {page === "today" && <IconButton icon="arrow" className="date-step date-step-back" label={t("前一天")}
+              {(page === "today" || page === "food") && <IconButton icon="arrow" className="date-step date-step-back" label={t("前一天")}
                 disabled={!store.ready} onClick={() => stepOverviewDay(-1)}/>}
               <button type="button" className="date-label" aria-label={t("选择日期")} aria-haspopup="dialog"
                 disabled={!store.ready} onClick={() => setDialog({ kind: "date-picker" })}>
                 <Icon name="calendar" size={17}/><span suppressHydrationWarning>{dateTitle(viewedDay, language)}</span><Icon name="down" size={15}/>
               </button>
-              {page === "today" && <IconButton icon="arrow" className="date-step" label={t("后一天")}
+              {(page === "today" || page === "food") && <IconButton icon="arrow" className="date-step" label={t("后一天")}
                 disabled={!store.ready || viewedDay >= today} onClick={() => stepOverviewDay(1)}/>}
             </div>
-            {historicalOverview && <button type="button" className="text-link return-today" onClick={() => setRecordDay(null)}>{t("回到今天")}</button>}
+            {(historicalOverview || (page === "food" && viewedDay !== today)) && <button type="button" className="text-link return-today" onClick={() => setRecordDay(null)}>{t("回到今天")}</button>}
           </div>}
           <div className="page-title"><h1>{pageTitle}</h1>
             <a className={`state-chip ${hasSamples ? "sample-chip" : ""}`} href="#settings"><span/>{t(status)}</a></div>
@@ -471,7 +482,7 @@ function Tracker() {
       </div>
       {store.volatile && <p className="notice storage-notice">{t("浏览器仅允许临时保存。关闭页面前可在设置中导出 CSV。")}</p>}
       {!store.ready ? <div className="card loading-card" role="status">{t(store.problem || "正在载入记录…")}</div> : <>
-        {page === "sleep" && <SleepPage steps={steps} view={sleep} rows={store.rows} profile={profile} day={viewedDay} today={today} select={selectDay}/>}
+        {page === "sleep" && <SleepPage windowDays={sleepRange} setWindowDays={setSleepRange} steps={steps} view={sleep} rows={store.rows} profile={profile} day={viewedDay} today={today} select={selectDay}/>}
         {page === "today" && <Dashboard today={today} profile={profile} dayStats={dayStats} stepHistory={stepHistory} correctSteps={correctSteps}
           records={store.rows} foods={foods} workouts={workouts} weights={weights}
           accountScope={session?.user.id ?? "guest"} confirmYesterday={(day) => markFoodComplete(day, true)} openDay={selectDay}
@@ -480,13 +491,22 @@ function Tracker() {
           onFoodComplete={(complete) => markFoodComplete(viewedDay, complete)}
           onFood={() => openFood(viewedDay, { keepDay: Boolean(recordDay) })} onWeight={addWeight}
           onFoodEdit={editFood} onFoodDelete={remove} onWorkoutEdit={editWorkout} onWorkoutDelete={remove}/>}
-        {page === "food" && <div className="dashboard-column"><FoodHistory today={today} day={viewedDay} stats={dayStats}
-          onFoodComplete={(complete) => markFoodComplete(viewedDay, complete)} showToday={() => selectDay(today)}
+        {page === "food" && <div className="dashboard-column">
+          <div className="segments compact food-period-select" role="group" aria-label={language === "en" ? "Food view" : "饮食视图"}>
+            {(["day", "week", "month"] as const).map((view, index) => <button type="button" aria-pressed={foodView === view}
+              key={view} onClick={() => setFoodView(view)}>{(language === "en" ? ["Day", "Week", "Month"] : ["日", "周", "月"])[index]}</button>)}
+          </div>
+          {foodView === "day" ? <FoodHistory today={today} day={viewedDay} stats={dayStats}
+          onFoodComplete={(complete) => markFoodComplete(viewedDay, complete)}
           tags={tags.filter(({ day }) => day === viewedDay)} editTag={(meal, tag) =>
             setDialog({ kind: "flexible", day: viewedDay, meal, marked: Boolean(tag), note: tag?.note })}
+          removeTag={(meal) => { void store.save((rows) => flexibleMealChange(rows, viewedDay, meal, false))
+            .catch((error) => notify((error as Error).message)); }}
           rows={foods} presets={presets} open={addFoodOnDate} edit={editFood} remove={remove}
-          copy={(meal, items) => openFood(today, { meal, items: items.map(({ payload }) => payload), keepDay: true })} deletePreset={remove}/>
-          {viewedDay === today && <NextMeal rows={store.rows} today={today} stats={dayStats}
+          copy={(meal, items) => openFood(today, { meal, items: items.map(({ payload }) => payload), keepDay: true })} deletePreset={remove}/> :
+            <FoodPeriod rows={store.rows} profile={profile} steps={steps} day={viewedDay} today={today} view={foodView}
+              browse={selectDay} select={(day) => { selectDay(day); setFoodView("day"); }}/>}
+          {foodView === "day" && viewedDay === today && <NextMeal rows={store.rows} today={today} stats={dayStats}
             open={(items) => openFood(today, { items, keepDay: true })}/>}
           <MealShortcuts rows={foods} saved={recordsOf(store.rows, "meal_combo")} today={today} selected={viewedDay}
             preview={(meal, items) => openFood(today, { meal, items, keepDay: true, shortcut: true })}
@@ -560,10 +580,11 @@ function Tracker() {
           if (marked && !recordsOf(rows, "food").some(({ payload }) => payload.day === dialog.day && payload.meal === dialog.meal)) {
             throw new Error(language === "en" ? "This meal has no food records." : "该餐次没有饮食记录。");
           }
-          return flexibleMealChange(rows, dialog.day, dialog.meal, marked, note);
+          return flexibleMealChange(rows, dialog.day, dialog.meal, marked, note, undefined, "manual");
         });
       }}/>}
-    {dialog?.kind === "food" && <FoodModal mealRows={analyticsRows(store.rows)} smartFlexible={profile.smartFlexibleMeals !== false} today={today} date={dialog.day} keepDay={dialog.keepDay} allowReplace={dialog.shortcut} initialMeal={dialog.meal} initial={dialog.items}
+    {dialog?.kind === "food" && <FoodModal mealRows={analyticsRows(store.rows)} smartFlexible={profile.smartFlexibleMeals !== false}
+      policy={{ auto: profile.flexibleAuto, threshold: profile.flexibleThresholdKcal, target: profile.calories.rest }} today={today} date={dialog.day} keepDay={dialog.keepDay} allowReplace={dialog.shortcut} initialMeal={dialog.meal} initial={dialog.items}
       entryId={dialog.row?.id} favorites={presets} history={foods.slice(0, 90)} providers={providers} getToken={auth.token} close={close}
       setFavorite={async (food) => {
         if (!food.spec) return;
@@ -572,7 +593,7 @@ function Tracker() {
           payload: { spec: { ...food.spec, name: food.name }, amount: food.amount, unit: food.unit, grams: food.grams } }]);
         notify("已保存常吃食物。");
       }}
-      save={async (entries, day, meal, mark, scene) => {
+      save={async (entries, day, meal, mark, scene, markerSource) => {
         if (!isDay(day) || day > today || !entries.length || entries.some((entry) => !foodTotals(entry))) throw new Error("请检查日期和营养信息。");
         const old = dialog.row;
         const changes = entries.map((entry, index): Change<"food"> => ({ kind: "food", id: old?.id ?? makeId(),
@@ -580,8 +601,9 @@ function Tracker() {
         const undo: Change[] = old ? [old] : changes.map(({ kind, id }) => ({ kind, id, payload: null }));
         await store.save((rows) => {
           if (old || mark === undefined) return changes;
+          if (markerSource === "automatic" && recordsOf(rows, "flexible_meal").some(({ id }) => id === flexibleMealId(day, meal))) return changes;
           const combined = [...rows, ...changes.map((change) => ({ ...change, revision: 0, cursor: 0 }))];
-          const tags = mark ? flexibleMealChange(combined, day, meal, true, undefined, scene)
+          const tags = mark ? flexibleMealChange(combined, day, meal, true, undefined, scene, markerSource)
             : scene ? recordMealPreference(combined, day, meal, scene) : [];
           if (tags.length) {
             const id = flexibleMealId(day, meal);

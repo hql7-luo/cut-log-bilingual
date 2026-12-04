@@ -30,7 +30,15 @@ export function foodTextWithoutIntent(text: string) {
     .replace(/^[\s,，。;；?？]+|[\s,，。;；?？]+$/g, "");
 }
 
-export function classifyMeal(rows: Row[], foods: FoodDraft[], day: string, meal: Meal, cues: MealIntentDecision, enabled: boolean) {
+type FlexiblePolicy = { auto?: boolean; threshold?: number | null; target?: number | null };
+
+export function flexibleThresholdReference(rows: Row[], day: string) {
+  const history = foodHistory(rows, shiftDay(day, -FOOD_HISTORY_DAYS), shiftDay(day, -1));
+  const meals = [...history.values()].flatMap((log) => log.uncomputed ? [] : Object.values(log.meals).filter((kcal) => kcal >= 150));
+  return meals.length < 4 ? 900 : Math.max(700, Math.ceil(median(meals) * 1.45 / 50) * 50);
+}
+
+export function classifyMeal(rows: Row[], foods: FoodDraft[], day: string, meal: Meal, cues: MealIntentDecision, enabled: boolean, policy: FlexiblePolicy = {}) {
   const scene = cues.scene;
   if (!enabled || cues.intent === "regular") return "none";
   if (cues.intent === "flexible") return "explicit";
@@ -52,7 +60,12 @@ export function classifyMeal(rows: Row[], foods: FoodDraft[], day: string, meal:
   const size = totals.reduce((sum, value) => sum + (value?.total.kcal ?? 0), 0);
   const dayEntry = foodHistory(rows, day, day, meal).get(day);
   const candidate = size + (dayEntry?.kcal ?? 0);
-  return candidate >= baseline * 1.3 && candidate - baseline >= 150 ? "choice" : "none";
+  const notable = candidate >= baseline * 1.3 && candidate - baseline >= 150;
+  if (!notable) return "none";
+  const threshold = policy.threshold ?? Math.max(700, Math.ceil(baseline * 1.45 / 50) * 50);
+  const alreadyHandled = recordsOf(rows, "flexible_meal").some(({ id }) => id === day + "-" + meal);
+  const targetFloor = policy.target && policy.target > 0 ? policy.target * .45 : 0;
+  return policy.auto && !alreadyHandled && candidate >= Math.max(threshold, targetFloor) ? "automatic" : "choice";
 }
 
 // A correction can be backed up and synced without becoming an active tag or another food.

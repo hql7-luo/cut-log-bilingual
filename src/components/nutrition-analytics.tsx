@@ -3,9 +3,11 @@
 import type { StepIndex } from "../lib/steps";
 import { useMemo, useState, type ReactNode } from "react";
 import { nutritionSummary, nutritionTrend } from "../lib/analytics";
+import { flexibleMeals } from "../lib/flexible-meals";
+import { MEAL_LABELS } from "../lib/model";
 import type { Nutrition, Profile, Row } from "../lib/model";
 import { number } from "../lib/nutrition";
-import { AnalyticsPlot, AnalyticsSelect } from "./analytics-plot";
+import { AnalyticsPlot, AnalyticsSelect, type PlotPoint } from "./analytics-plot";
 import { useLanguage } from "./language";
 import { CardHead } from "./ui";
 
@@ -18,12 +20,19 @@ export function NutritionAnalytics({ records, profile, day, today, steps, flexib
   const stats = nutritionSummary(days, metric, today);
   const unit = metric === "kcal" ? "kcal" : "g";
   const hasFood = stats.recorded > 0;
-  const targets = days.map((date) => ({ day: date.day, values: [date.nutritionIntake?.[metric] ?? null, date.nutritionTarget?.[metric] ?? null],
+  const tags = useMemo(() => flexibleMeals(records, today), [records, today]);
+  const source = (isAuto: boolean) => isAuto ? (en ? "Possible · automatic" : "可能 · 自动识别") : (en ? "Manually confirmed" : "人工确认");
+  const targets = days.map((date): PlotPoint => {
+    const meals = tags.filter(({ day }) => day === date.day);
+    const marker = meals.some(({ source }) => source === "manual") ? "manual" : meals.length ? "automatic" : undefined;
+    return { day: date.day, marker: date.nutritionIntake ? marker : undefined, values: [date.nutritionIntake?.[metric] ?? null, date.nutritionTarget?.[metric] ?? null],
     details: [
+      ...meals.map((meal) => `${t(MEAL_LABELS[meal.meal])} · ${meal.kcal === null ? "—" : Math.round(meal.kcal) + " kcal"} · ${source(meal.source === "automatic")}`),
       date.nutritionIntake && (!date.foodComplete || date.day === today) ? (en ? "Partial-day log" : "当天记录可能未齐") : "",
       date.nutritionTarget ? date.targetSaved ? (en ? "Saved daily target" : "当日保存目标")
         : date.day === today ? (en ? "Current target" : "当前目标") : (en ? "Retrospective estimate" : "回算目标") : "",
-    ].filter(Boolean).join(" · ") }));
+    ].filter(Boolean).join(" · ") };
+  });
   const rankings = [
     { title: en ? "Most frequent" : "近期常吃", key: "frequency", unit: en ? "days" : "天" },
     { title: en ? "Top calorie sources" : "主要热量来源", key: "kcal", unit: "kcal" },
@@ -46,6 +55,10 @@ export function NutritionAnalytics({ records, profile, day, today, steps, flexib
       { label: en ? "Logged intake" : "实际记录", color: metric === "kcal" ? "var(--accent)" : `var(--nutrition-${metric})` },
       { label: en ? "Daily target" : "每日目标", color: "var(--muted)", dashed: true },
     ]}/> : <p className="analytics-empty">{en ? "Add a food entry to see intake against your targets." : "添加饮食记录后即可比较实际摄入与目标。"}</p>}
+    {tags.length > 0 && <p className="fine flexible-legend">
+      <i className="flexible-dot" aria-hidden="true"/> {en ? "Flexible Meal · confirmed" : "放纵餐 · 人工确认"}
+      <i className="flexible-dot" data-source="automatic" aria-hidden="true"/> {en ? "Possible · automatic" : "可能的放纵餐 · 自动识别"}
+    </p>}
     <details className="analytics-food-sources">
       <summary>{en ? "How targets are compared" : "目标对比口径"}</summary>
       <p className="fine">{en ? "Saved targets take priority. Other historical targets are estimates. Only completed past days count: calories at or below target, protein at or above, carbs and fat within ±10%."
