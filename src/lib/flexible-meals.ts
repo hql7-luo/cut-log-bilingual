@@ -2,7 +2,7 @@ import { analyticsRows } from "./analytics.ts";
 import { calendarStats } from "./calendar.ts";
 import { dayIndex, shiftDay, weekStart } from "./dates.ts";
 import { deficitGoal } from "./energy.ts";
-import { recordsOf, type Change, type FlexibleMealScene, type Meal, type Profile, type Row } from "./model.ts";
+import { recordsOf, type Change, type FlexibleMealScene, type FlexibleMealSource, type Meal, type Profile, type Row } from "./model.ts";
 import { foodTotals } from "./nutrition.ts";
 import type { Night } from "./sleep.ts";
 import type { StepIndex } from "./steps.ts";
@@ -27,7 +27,7 @@ export function flexibleMeals(rows: Row[], through: string) {
     const totals = foods.map(({ payload }) => foodTotals(payload));
     const known = totals.filter((total) => total !== null);
     return [{
-      ...tag.payload, id: tag.id, revision: tag.revision,
+      ...tag.payload, source: tag.payload.source ?? "manual", id: tag.id, revision: tag.revision,
       foods: foods.map(({ payload }) => payload.name).filter(Boolean),
       kcal: known.length ? known.reduce((total, item) => total + item.total.kcal, 0) : null,
       estimated: foods.some(({ payload }, index) => payload.estimatedPortion || !!payload.photoRange ||
@@ -38,22 +38,22 @@ export function flexibleMeals(rows: Row[], through: string) {
 }
 
 // A tag can be saved only against an existing date and meal slot.
-export function flexibleMealChange(rows: Row[], day: string, meal: Meal, marked: boolean, note?: string, scene?: FlexibleMealScene): Change<"flexible_meal">[] {
+export function flexibleMealChange(rows: Row[], day: string, meal: Meal, marked: boolean, note?: string, scene?: FlexibleMealScene, source?: FlexibleMealSource): Change<"flexible_meal">[] {
   const id = flexibleMealId(day, meal);
   const previous = recordsOf(rows, "flexible_meal").find((row) => row.id === id);
   if (!marked) {
     if (!previous || previous.payload.marked === false) return [];
-    return [{ kind: "flexible_meal", id, sample: previous.sample, payload: previous.payload.scene ?
-      { ...previous.payload, marked: false, note: "" } : null }];
+    return [{ kind: "flexible_meal", id, sample: previous.sample, payload: { ...previous.payload, marked: false, note: "" } }];
   }
   const foods = recordsOf(rows, "food").filter(({ payload }) => payload.day === day && payload.meal === meal);
   if (!foods.length) return [];
   const foodIds = foods.map((food) => food.id).sort();
   const active = previous?.payload.marked === false ? undefined : previous?.payload;
   const nextNote = note?.trim().slice(0, 500) ?? active?.note ?? "";
+  const savedSource = source ?? active?.source ?? "manual";
   const savedScene = scene ?? previous?.payload.scene;
-  if (active && active.note === nextNote && active.scene === savedScene && JSON.stringify(active.foodIds) === JSON.stringify(foodIds)) return [];
-  return [{ kind: "flexible_meal", id, payload: { day, meal, foodIds, note: nextNote, ...(savedScene ? { scene: savedScene } : {}) }, sample: foods.every(({ sample }) => sample) }];
+  if (active && active.note === nextNote && active.scene === savedScene && (active.source ?? "manual") === savedSource && JSON.stringify(active.foodIds) === JSON.stringify(foodIds)) return [];
+  return [{ kind: "flexible_meal", id, payload: { day, meal, foodIds, note: nextNote, ...(savedSource === "automatic" ? { source: savedSource } : {}), ...(savedScene ? { scene: savedScene } : {}) }, sample: foods.every(({ sample }) => sample) }];
 }
 
 export function flexibleMealOverview(rows: Row[], today: string) {

@@ -53,12 +53,12 @@ function useAccountRead<T>(key: string | undefined, enabled: boolean, token: () 
   return result?.key === key ? result : null;
 }
 
-export function useSleep(auth: ReturnType<typeof useCloudAuth>, today: string, day: string, enabled: boolean): SleepView {
+export function useSleep(auth: ReturnType<typeof useCloudAuth>, today: string, day: string, enabled: boolean, days = 30): SleepView {
   const user = auth.session?.user.id;
   const examples = useMemo(() => DEMO_EDITION ? sampleSleep(today) : EMPTY_SLEEP, [today]);
   const readWindow = useCallback((access: string, signal: AbortSignal) =>
-    pullSleep(access, shiftDay(day, -29), day, signal), [day]);
-  const windowRead = useAccountRead(user ? user + ":" + day : undefined, enabled && !DEMO_EDITION, auth.token, readWindow);
+    pullSleep(access, shiftDay(day, 1 - days), day, signal), [day, days]);
+  const windowRead = useAccountRead(user ? user + ":" + day + ":" + days : undefined, enabled && !DEMO_EDITION, auth.token, readWindow);
   const syncRead = useAccountRead(user, enabled && !DEMO_EDITION, auth.token, pullSleepStatus);
   if (DEMO_EDITION) return { ...examples, status: "demo" };
   if (!user) return { ...EMPTY_SLEEP, status: auth.ready ? "signed-out" : "loading" };

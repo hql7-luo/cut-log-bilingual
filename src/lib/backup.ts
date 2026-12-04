@@ -52,6 +52,9 @@ function normalizedRecord(entry: unknown, scope: BackupScope): SavedRecord {
       && (p.strengthHistoryLinks === undefined || Array.isArray(p.strengthHistoryLinks))
       && (p.flexibleMealsPerWeek == null || (typeof p.flexibleMealsPerWeek === "number" &&
         Number.isInteger(p.flexibleMealsPerWeek) && p.flexibleMealsPerWeek >= 1 && p.flexibleMealsPerWeek <= 7))
+      && (p.flexibleAuto === undefined || typeof p.flexibleAuto === "boolean")
+      && (p.flexibleThresholdKcal == null || (typeof p.flexibleThresholdKcal === "number" && Number.isInteger(p.flexibleThresholdKcal) &&
+        p.flexibleThresholdKcal >= 300 && p.flexibleThresholdKcal <= 6000))
       && (p.smartFlexibleMeals === undefined || typeof p.smartFlexibleMeals === "boolean")
       && (p.smartFoodCompletion === undefined || typeof p.smartFoodCompletion === "boolean")
       && (p.trainingCycle === undefined || object(p.trainingCycle)),
@@ -60,7 +63,8 @@ function normalizedRecord(entry: unknown, scope: BackupScope): SavedRecord {
     flexible_meal: () => day(p.day) && MEALS.some((meal) => meal === p.meal)
       && entry.id === [p.day, p.meal].join("-") && typeof p.note === "string" && p.note.length <= 500
       && (p.scene === undefined || FLEXIBLE_MEAL_SCENES.some((scene) => scene === p.scene))
-      && (p.marked === undefined || (p.marked === false && p.scene !== undefined))
+      && (p.marked === undefined || p.marked === false)
+      && (p.source === undefined || p.source === "manual" || p.source === "automatic")
       && Array.isArray(p.foodIds) && p.foodIds.length > 0 && p.foodIds.every((id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(id)),
     food_day: () => day(p.day) && p.day === entry.id && (p.complete === undefined || typeof p.complete === "boolean") && (p.target == null || nutrition(p.target)),
     workout: () => day(p.day) && workout(),
