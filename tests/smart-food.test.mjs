@@ -78,3 +78,23 @@ test("surplus and a flexible tag leave completeness intact and large deficits st
   assert.equal(before.smartFoodDays, 1);
   assert.equal(before.reason, "food-coverage");
 });
+
+
+test("possible auto tags require opt-in, material portions, history and context", () => {
+  const candidate = [meal(today, "dinner", 1700).payload];
+  const cues = mealIntent("和朋友吃晚餐");
+  const policy = { auto: true, threshold: 1500, target: 2200 };
+  assert.equal(classifyMeal(comfort, candidate, today, "dinner", cues, true, policy), "automatic");
+  assert.equal(classifyMeal(comfort, candidate, today, "dinner", cues, true, { ...policy, threshold: 1800 }), "choice");
+  assert.equal(classifyMeal(comfort, candidate, today, "dinner", {}, true, policy), "none");
+  assert.equal(classifyMeal([], candidate, today, "dinner", cues, true, policy), "none");
+  assert.equal(classifyMeal(comfort, candidate, today, "dinner", mealIntent("打球后一起吃晚餐"), true, policy), "none");
+  const current = [...comfort, meal(today, "dinner", 1700)];
+  const [tag] = flexibleMealChange(current, today, "dinner", true, "", undefined, "automatic");
+  const tagged = [...current, row(tag.kind, tag.id, tag.payload)];
+  assert.equal(flexibleMeals(tagged, today)[0].source, "automatic");
+  const [canceled] = flexibleMealChange(tagged, today, "dinner", false);
+  const corrected = [...current, row(canceled.kind, canceled.id, canceled.payload)];
+  assert.deepEqual(flexibleMeals(corrected, today), []);
+  assert.notEqual(classifyMeal(corrected, candidate, today, "dinner", cues, true, policy), "automatic");
+});
