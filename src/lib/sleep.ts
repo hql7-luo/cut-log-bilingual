@@ -7,6 +7,7 @@ export type Night = {
   start_at: string;
   end_at: string;
   asleep_minutes: number;
+  in_bed_minutes?: number | null;
   core_minutes: number | null;
   deep_minutes: number | null;
   rem_minutes: number | null;

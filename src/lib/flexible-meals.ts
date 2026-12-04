@@ -56,6 +56,26 @@ export function flexibleMealChange(rows: Row[], day: string, meal: Meal, marked:
   return [{ kind: "flexible_meal", id, payload: { day, meal, foodIds, note: nextNote, ...(savedSource === "automatic" ? { source: savedSource } : {}), ...(savedScene ? { scene: savedScene } : {}) }, sample: foods.every(({ sample }) => sample) }];
 }
 
+// Use the same primary marker and label on every view of a meal date.
+export function flexibleMarker(meals: ReturnType<typeof flexibleMeals>) {
+  return meals.some(({ source }) => source === "manual") ? "manual" as const : meals.length ? "automatic" as const : undefined;
+}
+
+export const mealSceneCopy: Record<FlexibleMealScene, readonly [string, string]> = {
+  occasion: ["庆祝或特殊场合", "occasion or celebration"],
+  social_meal: ["聚餐或外出用餐", "social meal or eating out"],
+  planned_treat: ["计划享受的一餐", "planned treat"],
+  post_strength: ["力量训练后", "after strength training"],
+  post_basketball: ["篮球后", "after basketball"],
+};
+
+export function flexibleMarkerReason(meal: ReturnType<typeof flexibleMeals>[number], en: boolean) {
+  if (meal.source === "manual") return en ? "Manually confirmed" : "人工确认";
+  const scene = meal.scene && mealSceneCopy[meal.scene][en ? 1 : 0];
+  return en ? `Possible · ${scene ? scene + " · " : ""}above the usual meal size and reference threshold` :
+    `可能 · ${scene ? scene + " · " : ""}超过同餐次通常份量及参考阈值`;
+}
+
 export function flexibleMealOverview(rows: Row[], today: string) {
   const meals = flexibleMeals(rows, today);
   const latest = meals[0] ?? null;

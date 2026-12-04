@@ -3,7 +3,8 @@
 import { useMemo, useState } from "react";
 import { analyticsRows } from "../lib/analytics";
 import { dateTitle, shiftDay, weekStart } from "../lib/dates";
-import { balanceDates, flexibleMeals, flexibleAdvice, flexibleAdviceCopy, flexibleBalance, flexibleMealOverview, type BalanceRange } from "../lib/flexible-meals";
+import { balanceDates, flexibleMeals, flexibleAdvice, flexibleAdviceCopy, flexibleBalance, flexibleMealOverview, flexibleMarkerReason, mealSceneCopy, type BalanceRange } from "../lib/flexible-meals";
+import { mealReviewCandidates } from "../lib/meal-intent";
 import { MEAL_LABELS, recordsOf, type Meal, type Profile, type Row } from "../lib/model";
 import type { Night } from "../lib/sleep";
 import type { StepIndex } from "../lib/steps";
@@ -74,6 +75,8 @@ export function FlexibleMeals({ rows, profile, today, steps, nights, sleepCurren
   const tag = en ? "Flexible Meal" : "放纵餐";
   const entry = balance.days.find(({ day }) => day === detail);
   const allTags = useMemo(() => flexibleMeals(source, today), [source, today]);
+  const candidates = useMemo(() => mealReviewCandidates(source, today, profile.smartFlexibleMeals !== false,
+    { threshold: profile.flexibleThresholdKcal, target: profile.calories.rest }), [source, today, profile]);
   const detailMeals = entry ? allTags.filter(({ day }) => day === entry.day) : [];
   const food = entry ? recordsOf(source, "food").filter(({ payload }) => payload.day === entry.day) : [];
   const workouts = entry ? recordsOf(source, "workout").filter(({ payload }) => payload.day === entry.day) : [];
@@ -81,13 +84,25 @@ export function FlexibleMeals({ rows, profile, today, steps, nights, sleepCurren
     overview.daysSince === 0 ? "today" : `${overview.daysSince} days ago` : overview.daysSince === 0 ? "今天" : `${overview.daysSince} 天前`}` : "—";
 
   return <details className="flexible-section">
-    <summary><strong>{en ? "Flexible eating" : "灵活饮食"}</strong><span>{en ? `This week · ${overview.thisWeek} logged` : `本周已记录 ${overview.thisWeek} 次`}</span></summary>
+    <summary><strong>{en ? "Flexible eating" : "灵活饮食"}</strong>
+      <span>{en ? `Last meal ${latest} · This week ${overview.thisWeek}` : `上次 ${latest} · 本周 ${overview.thisWeek} 次`}</span></summary>
     <dl className="flexible-stats">
       <div><dt>{en ? "Last flexible meal" : "上次放纵餐"}</dt><dd>{latest}</dd></div>
       <div><dt>{en ? "Last 30 days" : "近 30 天放纵餐"}</dt><dd>{overview.last30}</dd></div>
       <div><dt>{en ? "Last 7 days · logged balance" : "近 7 天 · 已记录热量平衡"}</dt>
         <dd>{kcal(recent.total)} <small>{recent.estimated}/{recent.past}</small></dd></div>
     </dl>
+    <p className="fine">{profile.smartFlexibleMeals === false ? (en ? "Meal recognition is off." : "餐食智能识别已关闭。") :
+      profile.flexibleAuto ? (en ? "Automatic possible labels are on." : "已开启自动标记可能的放纵餐。") :
+      (en ? "Automatic labels are off. Meal logging can still offer a choice." : "自动标记未开启，记餐时仍可提示核对。")}
+      {" "}<a className="text-link" href="#settings">{en ? "Meal settings" : "饮食设置"}</a></p>
+    {candidates.length > 0 && <div className="flexible-review">
+      <h3>{en ? "Meals to review" : "可核对的餐次"}</h3>
+      <ul className="flexible-recent">{candidates.map((meal) => <li key={meal.day + meal.meal}>
+        <button type="button" className="text-link" onClick={() => selectFood(meal.day)}>{dateTitle(meal.day, language)} · {t(MEAL_LABELS[meal.meal])}</button>
+        <span>{mealSceneCopy[meal.scene][en ? 1 : 0]}</span><strong>{number.format(meal.kcal)} kcal</strong>
+      </li>)}</ul>
+    </div>}
     <p className="fine">{flexibleAdviceCopy[advice.code][en ? 1 : 0]}</p>
     {advice.fluctuation && <p className="fine">{flexibleAdviceCopy.fluctuation[en ? 1 : 0]}</p>}
     <div className="flexible-reference">
@@ -130,7 +145,7 @@ export function FlexibleMeals({ rows, profile, today, steps, nights, sleepCurren
             day: day.day, values: [day.kcal !== null && day.kcal <= 0 ? day.kcal : null, day.kcal !== null && day.kcal > 0 ? day.kcal : null],
             state: day.status === "future" || day.status === "missing" ? day.status : undefined,
             details: (day.foodCompletion === "smart" ? (en ? "Smart confirmation · estimated burn" : "智能确认记全 · 消耗为估算") : status[day.status]) + allTags.filter(({ day: date }) => date === day.day).map((entry) =>
-                ` · ${t(MEAL_LABELS[entry.meal])} ${entry.kcal === null ? "—" : number.format(entry.kcal) + " kcal"} · ${entry.source === "automatic" ? (en ? "Possible" : "自动") : (en ? "Confirmed" : "人工")}`).join(""),
+                ` · ${t(MEAL_LABELS[entry.meal])} ${entry.kcal === null ? "—" : number.format(entry.kcal) + " kcal"} · ${flexibleMarkerReason(entry, en)}`).join(""),
             marker: allTags.some((entry) => entry.day === day.day && entry.source === "manual") ? "manual" : day.flexible ? "automatic" : undefined,
             partial: day.status === "estimate" || day.status === "live",
             axisCaption: day.status === "live" ? (en ? "Live" : "实时") : undefined,

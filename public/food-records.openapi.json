@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Cut Log · Food and Workouts",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "description": "Read and write nutrition totals and append authorized workouts. Store the bearer token in secure connector credentials."
   },
   "servers": [
@@ -105,7 +105,7 @@
       "post": {
         "operationId": "saveFoodBatch",
         "summary": "Preview or save a meal with 1–24 foods",
-        "description": "For a photo first submit preview=true. Show the user, then send confirmed=true with the same items, date, meal and key. Retain the same idempotency key on retries. For new explicit Flexible Meals set meal_intent=flexible. The tag is saved with the food when recognition is on. For context-driven suggestions send the user-supported meal_scene and omit meal_intent unless the user expressed one. The server can attach a possible tag when the user's automatic mode is enabled. Preview responses distinguish automatic from choice. Do not send flexible_mark for untouched choices. Never set intent from calories or meal type alone.",
+        "description": "For a photo first submit preview=true. Show the user, then send confirmed=true with the same items, date, meal and key. Retain the same idempotency key on retries. For new explicit Flexible Meals set meal_intent=flexible. The tag is saved with the food when recognition is on. For context-driven suggestions send the user-supported meal_scene and omit meal_intent unless the user expressed one. For a same-meal addition set meal_addition=true, keep the original date and meal slot, and send only new items. The server retains documented meal context and re-evaluates the whole meal when automatic mode is enabled. Preview responses distinguish automatic from choice. Do not send flexible_mark for untouched choices. Never set intent from calories or meal type alone.",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -813,6 +813,7 @@
             "description": "Set only after the user explicitly confirmed the exact photo preview."
           },
           "meal_intent": { "enum": ["flexible", "regular", "uncertain"], "description": "Optional user intent. Flexible is explicit. Uncertain requests only a preview choice. Omit when the user gave no intent." },
+          "meal_addition": { "type": "boolean", "description": "True when adding to the same saved meal slot; submit only the new items." },
           "meal_scene": { "enum": ["occasion", "social_meal", "planned_treat", "post_strength", "post_basketball"], "description": "Optional scene when supported by the user's words. Used with personal portions and correction preferences." },
           "flexible_mark": { "type": "boolean", "description": "Set only when the user explicitly chooses or clears the optional tag in the existing preview. Omit for ambiguous or untouched choices. This field may change between the same photo preview and save." },
           "allow_duplicate": {

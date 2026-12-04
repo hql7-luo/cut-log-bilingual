@@ -8,6 +8,7 @@ import { useLanguage } from "./language";
 export type PlotPoint = {
   day: string; values: (number | null)[]; details?: string; label?: string;
   marker?: boolean | "manual" | "automatic";
+  pointColor?: string; pointStatus?: "manual" | "smart" | "review" | "live";
   axisCaption?: string; barLabel?: string; partial?: boolean; state?: "missing" | "future";
 };
 export type PlotKey = { label: string; color: string; dashed?: boolean };
@@ -95,8 +96,8 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
             return <g key={key.label}>
               <path className="analytics-series-line" d={path} stroke={key.color} strokeDasharray={key.dashed ? "4 5" : undefined}/>
               {points.map((point, i) => point.values[j] !== null && (!key.dashed && points.length <= 32 ||
-                i === index || (points[i - 1]?.values[j] == null && points[i + 1]?.values[j] == null))
-                ? <circle key={point.day} className="analytics-mark-point" data-selected={i === index} cx={x(i)} cy={y(point.values[j]!)} r={i === index ? 4.5 : 2.7} fill={key.color}/> : null)}
+                i === index || point.pointStatus || (points[i - 1]?.values[j] == null && points[i + 1]?.values[j] == null))
+                ? <circle key={point.day} className="analytics-mark-point" data-selected={i === index} cx={x(i)} cy={y(point.values[j]!)} r={i === index ? 4.5 : 2.7} fill={point.pointColor ?? key.color} style={point.pointStatus ? { stroke: point.pointColor ?? key.color } : undefined} data-point-status={point.pointStatus}/> : null)}
             </g>;
           })}
         </svg>
@@ -104,7 +105,7 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
           const value = point.values.find((entry) => entry !== null);
           return point.marker && value != null && <i key={point.day} aria-hidden="true" className="flexible-dot analytics-flexible-point"
             data-source={point.marker === "automatic" ? "automatic" : "manual"}
-            style={{ left: `${x(i) / width * 100}%`, top: `${y(value) / height * 100}%` }}/>;
+            style={{ left: `${x(i) / width * 100}%`, top: `${y(value) / height * 100}%`, ...(point.pointColor ? { marginBlockStart: "-9px" } : {}) }}/>;
         })}
         {(duration || barLabels) && <div className="analytics-bar-labels" aria-hidden="true">{points.map((point, i) => {
           if (!point.barLabel) return null;

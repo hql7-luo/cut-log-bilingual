@@ -38,8 +38,14 @@ export function flexibleThresholdReference(rows: Row[], day: string) {
   return meals.length < 4 ? 900 : Math.max(700, Math.ceil(median(meals) * 1.45 / 50) * 50);
 }
 
+// Carry an observed scene across additions to that meal slot, never across dates or meals.
+export function recordedMealScene(rows: Row[], day: string, meal: Meal) {
+  return recordsOf(rows, "food").filter(({ payload }) => payload.day === day && payload.meal === meal && payload.mealScene)
+    .sort((a, b) => b.cursor - a.cursor)[0]?.payload.mealScene;
+}
+
 export function classifyMeal(rows: Row[], foods: FoodDraft[], day: string, meal: Meal, cues: MealIntentDecision, enabled: boolean, policy: FlexiblePolicy = {}) {
-  const scene = cues.scene;
+  const scene = cues.scene ?? recordedMealScene(rows, day, meal);
   if (!enabled || cues.intent === "regular") return "none";
   if (cues.intent === "flexible") return "explicit";
   if (scene === "post_strength" || scene === "post_basketball" || (!scene && cues.intent !== "uncertain")) return "none";
@@ -59,13 +65,15 @@ export function classifyMeal(rows: Row[], foods: FoodDraft[], day: string, meal:
   const baseline = median(usual);
   const size = totals.reduce((sum, value) => sum + (value?.total.kcal ?? 0), 0);
   const dayEntry = foodHistory(rows, day, day, meal).get(day);
+  if (dayEntry?.uncomputed) return "none";
   const candidate = size + (dayEntry?.kcal ?? 0);
   const notable = candidate >= baseline * 1.3 && candidate - baseline >= 150;
   if (!notable) return "none";
   const threshold = policy.threshold ?? Math.max(700, Math.ceil(baseline * 1.45 / 50) * 50);
   const alreadyHandled = recordsOf(rows, "flexible_meal").some(({ id }) => id === day + "-" + meal);
+  if (alreadyHandled) return "none";
   const targetFloor = policy.target && policy.target > 0 ? policy.target * .45 : 0;
-  return policy.auto && !alreadyHandled && candidate >= Math.max(threshold, targetFloor) ? "automatic" : "choice";
+  return policy.auto && candidate >= Math.max(threshold, targetFloor) ? "automatic" : "choice";
 }
 
 // A correction can be backed up and synced without becoming an active tag or another food.
@@ -78,4 +86,37 @@ export function recordMealPreference(rows: Row[], day: string, meal: Meal, scene
   if (prior?.payload.scene === scene) return [];
   return [{ kind: "flexible_meal", id, payload: { day, meal, scene, marked: false, foodIds: foods.map(({ id }) => id).sort(), note: "" },
     sample: foods.every(({ sample }) => sample) }];
+}
+
+
+// Review existing records without adding tags. Older entries may contain an explicit scene in an existing note.
+export function mealReviewCandidates(rows: Row[], through: string, enabled: boolean, policy: FlexiblePolicy) {
+  if (!enabled) return [];
+  const since = shiftDay(through, -29);
+  const bySlot = new Map<string, ReturnType<typeof recordsOf<"food">>>();
+  for (const entry of recordsOf(rows, "food")) {
+    const { day, meal } = entry.payload;
+    if (day < since || day > through) continue;
+    const id = day + "-" + meal;
+    const group = bySlot.get(id) ?? [];
+    group.push(entry);
+    bySlot.set(id, group);
+  }
+  const tags = new Set(recordsOf(rows, "flexible_meal").map(({ id }) => id));
+  return [...bySlot].sort(([a], [b]) => b.localeCompare(a)).flatMap(([id, foods]) => {
+    if (tags.has(id)) return [];
+    const { day, meal } = foods[0].payload;
+    const recorded = recordedMealScene(foods, day, meal);
+    const notes = foods.map(({ payload }) => mealIntent(payload.note ?? ""));
+    if (notes.some(({ intent, scene }) => intent === "regular" || scene === "post_strength" || scene === "post_basketball")) return [];
+    const scene = recorded ?? notes.find((entry) => entry.scene)?.scene;
+    if (!scene) return [];
+    const total = foodHistory(foods, day, day, meal).get(day);
+    if (!total || total.uncomputed) return [];
+    const target = recordsOf(rows, "food_day").find(({ id }) => id === day)?.payload.target?.kcal ?? policy.target;
+    const draft = foods.map(({ payload }) => payload);
+    const decision = classifyMeal(rows.filter((row) => !foods.some(({ id }) => row.kind === "food" && row.id === id)),
+      draft, day, meal, { scene }, true, { ...policy, target, auto: true });
+    return decision === "automatic" ? [{ day, meal, scene, kcal: Math.round(total.kcal) }] : [];
+  }).slice(0, 4);
 }

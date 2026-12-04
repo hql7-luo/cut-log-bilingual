@@ -59,7 +59,7 @@ function normalizedRecord(entry: unknown, scope: BackupScope): SavedRecord {
       && (p.smartFoodCompletion === undefined || typeof p.smartFoodCompletion === "boolean")
       && (p.trainingCycle === undefined || object(p.trainingCycle)),
     food: () => day(p.day) && text(p.name) && finite(p.amount) && text(p.unit) && MEALS.some((meal) => meal === p.meal)
-      && (p.spec == null || foodSpec(p.spec)),
+      && (p.spec == null || foodSpec(p.spec)) && (p.mealScene === undefined || FLEXIBLE_MEAL_SCENES.some((scene) => scene === p.mealScene)),
     flexible_meal: () => day(p.day) && MEALS.some((meal) => meal === p.meal)
       && entry.id === [p.day, p.meal].join("-") && typeof p.note === "string" && p.note.length <= 500
       && (p.scene === undefined || FLEXIBLE_MEAL_SCENES.some((scene) => scene === p.scene))

@@ -2,7 +2,7 @@
 
 import { useLanguage } from "./language";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { classifyMeal, foodTextWithoutIntent, mealIntent } from "../lib/meal-intent";
+import { classifyMeal, foodTextWithoutIntent, mealIntent, recordedMealScene } from "../lib/meal-intent";
 import { CATALOG, searchCatalog } from "../lib/catalog";
 import { dateTitle, isDay } from "../lib/dates";
 import { type FoodDraft, type FoodPreset, type FoodSpec, type LogRow, type Meal, type Row, type FlexibleMealScene, type FlexibleMealSource, MEALS, MEAL_LABELS, makeId, recordsOf } from "../lib/model";
@@ -115,6 +115,7 @@ export function FoodModal({ today, date, mealRows, smartFlexible, keepDay = fals
   }, [history]);
   const en = language === "en";
   const target = recordsOf(mealRows, "food_day").find(({ id }) => id === day)?.payload.target?.kcal ?? policy.target;
+  const mealScene = mealCues.scene ?? recordedMealScene(mealRows, day, meal);
   const decision = !entryId ? classifyMeal(mealRows, items.map(({ food }) => food), day, meal, mealCues, smartFlexible, { ...policy, target }) : "none";
   const tagValue = tagChoice ?? (decision === "explicit" || decision === "automatic");
   const unresolved = items.some(({ food }) => !foodTotals(food));
@@ -235,7 +236,7 @@ export function FoodModal({ today, date, mealRows, smartFlexible, keepDay = fals
     setLoading(true);
     setError("");
     try { await save(items.map(({ food: { reportedNutrition, ...food } }) => food), day, meal,
-      tagValue ? true : tagChoice === false || (smartFlexible && mealCues.intent === "regular") ? false : undefined, mealCues.scene, decision === "automatic" && tagChoice === undefined ? "automatic" : "manual"); }
+      tagValue ? true : tagChoice === false || (smartFlexible && mealCues.intent === "regular") ? false : undefined, mealScene, decision === "automatic" && tagChoice === undefined ? "automatic" : "manual"); }
     catch (failure) { setError((failure as Error).message); }
     finally { saving.current = false; setLoading(false); }
   }
