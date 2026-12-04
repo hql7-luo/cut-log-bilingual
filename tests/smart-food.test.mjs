@@ -23,7 +23,7 @@ const comfort = Array.from({ length: 7 }, (_, i) => {
 }).flat();
 const stats = (rows, day = yesterday, settings = profile) => calendarStats(rows, settings, day, day, today).days[0];
 
-test("literal intent outranks food type, while ambiguous recovery meals stay regular", () => {
+test("literal intent outranks food type and training is not a blanket veto", () => {
   const items = [meal(today, "dinner", 1550).payload];
   assert.equal(classifyMeal(comfort, items, today, "dinner", mealIntent("今天庆祝一下，这顿算放纵餐"), true), "explicit");
   assert.equal(classifyMeal(comfort, items, today, "dinner", mealIntent("不是放纵餐，正常补给"), true), "none");
@@ -32,7 +32,7 @@ test("literal intent outranks food type, while ambiguous recovery meals stay reg
   assert.equal(classifyMeal(comfort, items, today, "dinner", mealIntent("打球后两份披萨"), true), "none");
   assert.equal(classifyMeal(comfort, items, today, "dinner", mealIntent("这是放纵餐"), false), "none");
   assert.equal(classifyMeal([...comfort, row("workout", "ball", { day: today, kind: "basketball" })],
-    items, today, "dinner", mealIntent("和朋友吃晚餐"), true), "none");
+    items, today, "dinner", mealIntent("和朋友吃晚餐"), true), "choice");
   assert.equal(foodTextWithoutIntent("这顿记为放纵餐：牛肉拉面一碗"), "牛肉拉面一碗");
   assert.equal(foodTextWithoutIntent("这算不算放纵餐？鸡蛋两个"), "鸡蛋两个");
   assert.equal(foodTextWithoutIntent("Could this be a Flexible Meal? 2 eggs"), "2 eggs");
@@ -80,15 +80,16 @@ test("surplus and a flexible tag leave completeness intact and large deficits st
 });
 
 
-test("possible auto tags require opt-in, material portions, history and context", () => {
+test("automatic tags use evidence beyond calories and honor an explicit opt-out", () => {
   const candidate = [meal(today, "dinner", 1700).payload];
   const cues = mealIntent("和朋友吃晚餐");
   const policy = { auto: true, threshold: 1500, target: 2200 };
   assert.equal(classifyMeal(comfort, candidate, today, "dinner", cues, true, policy), "automatic");
   assert.equal(classifyMeal(comfort, candidate, today, "dinner", cues, true, { ...policy, threshold: 1800 }), "choice");
   assert.equal(classifyMeal(comfort, candidate, today, "dinner", {}, true, policy), "none");
-  assert.equal(classifyMeal([], candidate, today, "dinner", cues, true, policy), "none");
+  assert.equal(classifyMeal([], candidate, today, "dinner", cues, true, policy), "automatic");
   assert.equal(classifyMeal(comfort, candidate, today, "dinner", mealIntent("打球后一起吃晚餐"), true, policy), "none");
+  assert.equal(classifyMeal(comfort, candidate, today, "dinner", cues, true, { ...policy, auto: false }), "choice");
   const current = [...comfort, meal(today, "dinner", 1700)];
   const [tag] = flexibleMealChange(current, today, "dinner", true, "", undefined, "automatic");
   const tagged = [...current, row(tag.kind, tag.id, tag.payload)];
@@ -107,6 +108,28 @@ test("saved meal scenes carry across additions, while historical suggestions nev
   assert.equal(classifyMeal([...comfort, starter], [extra.payload], yesterday, "dinner", {}, true, policy), "automatic");
   const rows = [...comfort, starter, extra, meal(yesterday, "lunch", 1800)];
   const candidates = mealReviewCandidates(rows, today, true, policy);
-  assert.deepEqual(candidates, [{ day: yesterday, meal: "dinner", scene: "social_meal", kcal: 1650 }]);
+  assert.deepEqual(candidates, [{ day: yesterday, meal: "lunch", scene: undefined, kcal: 1800 }, { day: yesterday, meal: "dinner", scene: "social_meal", kcal: 1650 }]);
   assert.deepEqual(flexibleMeals(rows, today), []);
+});
+
+
+test("a meal-sized snack can qualify with two earlier snacks and a small workout", () => {
+  const history = [meal(shiftDay(today, -2), "snack", 85), meal(shiftDay(today, -1), "snack", 150)];
+  const other = [meal(today, "breakfast", 180), meal(today, "lunch", 1100), meal(today, "dinner", 460)];
+  const workout = row("workout", "short-session", { day: today, kind: "strength", activeCaloriesOverride: 45 });
+  const foods = [240, 380, 470, 190].map((amount, index) => ({
+    ...meal(today, "snack", amount).payload, name: "Dish " + index,
+  }));
+  assert.equal(classifyMeal([...history, ...other, workout], foods, today, "snack", {}, true, { profile }), "automatic");
+  assert.equal(classifyMeal([...history, ...other, workout], foods, today, "snack", {}, true, { auto: false, profile }), "choice");
+});
+
+test("a surplus alone does not tag an ordinary meal, and recovery uses the actual workout estimate", () => {
+  const bigLunch = meal(today, "lunch", 3100);
+  const dinner = meal(today, "dinner", 980).payload;
+  assert.equal(classifyMeal([...comfort, bigLunch], [dinner], today, "dinner", {}, true, { profile }), "none");
+  const bigWorkout = row("workout", "ball", { day: today, kind: "basketball", activeCaloriesOverride: 1050 });
+  const largerDinner = meal(today, "dinner", 1260).payload;
+  assert.equal(classifyMeal([...comfort, bigWorkout], [largerDinner], today, "dinner",
+    { scene: "post_basketball" }, true, { profile }), "none");
 });
