@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { TZ } from "../lib/dates";
 import { SLEEP_SEGMENT_KINDS, type SleepSegment, type SleepSegments } from "../lib/model";
 import { normalizedSleepSegments, sleepClock, sleepDuration, type sleepDay } from "../lib/sleep";
@@ -29,6 +29,14 @@ export function SleepSegmentEditor({ day, current, save }: {
   const [splitTime, setSplitTime] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const panel = useRef<HTMLDetailsElement>(null);
+  function readDraft() {
+    return Array.from(panel.current?.querySelectorAll<HTMLFieldSetElement>("fieldset[data-interval]") ?? []).map((field) => ({
+      kind: field.querySelector("select")!.value as SleepSegment["kind"],
+      startAt: field.querySelector<HTMLInputElement>('[name="start"]')!.value,
+      endAt: field.querySelector<HTMLInputElement>('[name="end"]')!.value,
+    }));
+  }
   const edit = () => setDraft(current.map((item) => ({ ...item, startAt: timeInput(item.startAt), endAt: timeInput(item.endAt) })));
   const update = (index: number, patch: Partial<SleepSegment>) => setDraft((items) =>
     items?.map((item, i) => i === index ? { ...item, ...patch } : item) ?? null);
@@ -36,7 +44,7 @@ export function SleepSegmentEditor({ day, current, save }: {
   const invalid = en ? "Check the Pacific times and wake date. Repeated or skipped DST times need an explicit offset through Muse." :
     "请核对太平洋时间和醒来日期。夏令时重复或跳过的时间需要通过 Muse 提供明确的时区偏移。";
   async function apply() {
-    const record = normalizedSleepSegments(day, draft?.map(convert));
+    const record = normalizedSleepSegments(day, readDraft().map(convert));
     if (!record || record.segments.some(({ endAt }) => Date.parse(endAt) > Date.now())) return setError(invalid);
     setPending(true);
     try { await save(record); setDraft(null); setError(""); }
@@ -46,7 +54,7 @@ export function SleepSegmentEditor({ day, current, save }: {
   function mergeAdjacent() {
     if (!draft) return;
     const merged: SleepSegment[] = [];
-    for (const item of [...draft].sort((a, b) => a.startAt.localeCompare(b.startAt))) {
+    for (const item of readDraft().sort((a, b) => a.startAt.localeCompare(b.startAt))) {
       const last = merged.at(-1);
       if (last && last.kind === item.kind && item.startAt && item.endAt && item.startAt <= last.endAt) {
         if (item.endAt > last.endAt) last.endAt = item.endAt;
@@ -54,7 +62,7 @@ export function SleepSegmentEditor({ day, current, save }: {
     }
     setDraft(merged);
   }
-  return <details className="energy-breakdown">
+  return <details className="energy-breakdown" ref={panel}>
     <summary>{en ? "Sleep segments and naps" : "多段睡眠与午睡"}</summary>
     <p className="fine">{en ? "Enter periods you actually slept, in Pacific time. Keep waking gaps between periods." :
       "填写实际睡着的区间，时间按太平洋时间。起床活动的间隔单独保留。"}</p>
@@ -62,22 +70,25 @@ export function SleepSegmentEditor({ day, current, save }: {
       {current.map((item) => <p className="fine" key={item.startAt + item.kind}>{names[item.kind]} · {sleepClock(item.startAt)}–{sleepClock(item.endAt)}</p>)}
       <Button variant="quiet" onClick={edit}>{en ? "Edit intervals" : "编辑睡眠区间"}</Button>
     </> : <>
-      {draft.map((item, index) => <fieldset key={index} className="sleep-segment-fields">
+      {draft.map((item, index) => <fieldset key={index} className="sleep-segment-fields" data-interval>
         <legend>{en ? `Segment ${index + 1}` : `第 ${index + 1} 段`}</legend>
         <label>{en ? "Type" : "类型"}<select value={item.kind} onChange={(event) => update(index, { kind: event.currentTarget.value as SleepSegment["kind"] })}>
           {SLEEP_SEGMENT_KINDS.map((kind) => <option key={kind} value={kind}>{names[kind]}</option>)}
         </select></label>
-        <label>{en ? "Start (PT)" : "开始（太平洋时间）"}<input type="datetime-local" value={item.startAt} onChange={(event) => update(index, { startAt: event.currentTarget.value })}/></label>
-        <label>{en ? "End (PT)" : "结束（太平洋时间）"}<input type="datetime-local" value={item.endAt} onChange={(event) => update(index, { endAt: event.currentTarget.value })}/></label>
-        <Button variant="quiet" onClick={() => setDraft(draft.filter((_, i) => i !== index))}>{en ? "Remove" : "移除"}</Button>
-        <Button variant="quiet" disabled={draft.length >= 24} onClick={() => { setSplit(index); setSplitTime(""); }}>{en ? "Split" : "拆分"}</Button>
-        {split === index && <><label>{en ? "Split at" : "拆分时间"}<input type="datetime-local" value={splitTime} onChange={(event) => setSplitTime(event.currentTarget.value)}/></label>
+        <label>{en ? "Start (PT)" : "开始（太平洋时间）"}<input type="datetime-local" name="start" value={item.startAt} onInput={(event) => update(index, { startAt: event.currentTarget.value })}/></label>
+        <label>{en ? "End (PT)" : "结束（太平洋时间）"}<input type="datetime-local" name="end" value={item.endAt} onInput={(event) => update(index, { endAt: event.currentTarget.value })}/></label>
+        <Button variant="quiet" onClick={() => setDraft(readDraft().filter((_, i) => i !== index))}>{en ? "Remove" : "移除"}</Button>
+        <Button variant="quiet" disabled={draft.length >= 24} onClick={() => { setDraft(readDraft()); setSplit(index); setSplitTime(""); }}>{en ? "Split" : "拆分"}</Button>
+        {split === index && <><label>{en ? "Split at" : "拆分时间"}<input type="datetime-local" value={splitTime} onInput={(event) => setSplitTime(event.currentTarget.value)}/></label>
           <Button variant="quiet" disabled={splitTime <= item.startAt || splitTime >= item.endAt} onClick={() => {
-            setDraft([...draft.slice(0, index), { ...item, endAt: splitTime }, { ...item, startAt: splitTime }, ...draft.slice(index + 1)]);
+            const typed = readDraft();
+            const entry = typed[index];
+            if (splitTime <= entry.startAt || splitTime >= entry.endAt) return;
+            setDraft([...typed.slice(0, index), { ...entry, endAt: splitTime }, { ...entry, startAt: splitTime }, ...typed.slice(index + 1)]);
             setSplit(null);
           }}>{en ? "Apply split" : "确认拆分"}</Button></>}
       </fieldset>)}
-      <Button variant="quiet" disabled={draft.length >= 24} onClick={() => setDraft([...draft, { kind: "nap", startAt: "", endAt: "" }])}>
+      <Button variant="quiet" disabled={draft.length >= 24} onClick={() => setDraft([...readDraft(), { kind: "nap", startAt: "", endAt: "" }])}>
         {en ? "Add interval" : "添加区间"}
       </Button>
       <Button variant="quiet" disabled={draft.length < 2} onClick={mergeAdjacent}>{en ? "Merge touching intervals" : "合并相接的同类区间"}</Button>
