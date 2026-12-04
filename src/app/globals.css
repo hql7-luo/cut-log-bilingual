@@ -650,7 +650,7 @@ html[lang="en"] .training-dates .calendar-day span { white-space: nowrap; overfl
   .sleep-page { align-items: start; }
   .sleep-page > :not(.sleep-card, .health-advice) { grid-column: 1 / -1; }
   .sleep-page > .health-advice { grid-area: 1 / 2; }
-  .overview-health { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+  .overview-health { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); align-items: stretch; }
   .sleep-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 /* On wide screens, put the two short recommendations on one row. */

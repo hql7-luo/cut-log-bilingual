@@ -276,3 +276,20 @@ html[data-theme="dark"] .calendar-page {
   transform: translate(-50%, -50%); pointer-events: none; box-shadow: 0 0 0 1.5px var(--panel); }
 .analytics-flexible-point[data-source="automatic"] { background: var(--panel); }
 .flexible-legend { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+
+/* Share the balance colors and flexible-meal markers across calendar and food charts. */
+.calendar-balance-trend, .flexible-section { --flexible-deficit: #2f8d61; --flexible-surplus: #b76134; }
+:root[data-theme="dark"] :is(.calendar-balance-trend, .flexible-section) { --flexible-deficit: #75c59a; --flexible-surplus: #f0ab7c; }
+.flexible-dot { background: #c75327; }
+.flexible-dot[data-source="automatic"] { border-color: #c75327; }
+:root[data-theme="dark"] .flexible-dot { background: #f18455; }
+:root[data-theme="dark"] .flexible-dot[data-source="automatic"] { background: var(--panel); border-color: #f18455; }
+.calendar-balance-trend .analytics-mark-point[data-point-status="smart"],
+.calendar-balance-trend .analytics-mark-point[data-point-status="live"] { stroke-width: 1.4px; fill: var(--panel); }
+.calendar-balance-trend .analytics-mark-point[data-point-status="live"] { stroke-dasharray: 2 1; }
+.calendar-balance-trend .analytics-mark-point[data-point-status="review"] { opacity: .43; }
+.balance-key { width: .5rem; height: .5rem; border-radius: 50%; }
+.balance-key[data-tone="deficit"] { background: var(--flexible-deficit); }
+.balance-key[data-tone="surplus"] { background: var(--flexible-surplus); }
+.nutrition-chart + .nutrition-chart { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.nutrition-chart h3 { margin: 0 0 8px; }
