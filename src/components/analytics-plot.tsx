@@ -7,7 +7,7 @@ import { useLanguage } from "./language";
 
 export type PlotPoint = {
   day: string; values: (number | null)[]; details?: string; label?: string;
-  marker?: boolean;
+  marker?: boolean | "manual" | "automatic";
   axisCaption?: string; barLabel?: string; partial?: boolean; state?: "missing" | "future";
 };
 export type PlotKey = { label: string; color: string; dashed?: boolean };
@@ -100,6 +100,12 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
             </g>;
           })}
         </svg>
+        {points.map((point, i) => {
+          const value = point.values.find((entry) => entry !== null);
+          return point.marker && value != null && <i key={point.day} aria-hidden="true" className="flexible-dot analytics-flexible-point"
+            data-source={point.marker === "automatic" ? "automatic" : "manual"}
+            style={{ left: `${x(i) / width * 100}%`, top: `${y(value) / height * 100}%` }}/>;
+        })}
         {(duration || barLabels) && <div className="analytics-bar-labels" aria-hidden="true">{points.map((point, i) => {
           if (!point.barLabel) return null;
           const total = point.values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
@@ -134,7 +140,7 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
           }}/>
         {(duration || barLabels) ? <div className="analytics-slot-labels" aria-hidden="true">{points.map((point, i) =>
           <span key={point.day} data-state={point.state} style={{ left: `${x(i) / width * 100}%` }}>
-            {compactDay(point.day)}{point.marker && <i className="flexible-dot"/>}{point.axisCaption && <small>{point.axisCaption}</small>}
+            {compactDay(point.day)}{point.marker && <i className="flexible-dot" data-source={point.marker === "automatic" ? "automatic" : "manual"}/>}{point.axisCaption && <small>{point.axisCaption}</small>}
           </span>)}</div> : <div className="analytics-x" aria-hidden="true">{dateTicks.map((i) =>
           <span key={i} data-edge={i === dateTicks[0] || i === dateTicks.at(-1)} style={{ left: `${x(i) / width * 100}%` }}>{compactDay(points[i].day)}</span>)}</div>}
       </div>

@@ -55,7 +55,7 @@ const healthCopy = {
 };
 
 type CalendarProps = { rows: Row[]; profile: Profile; today: string; addFood: (day: string) => void };
-type CalendarCell = { day: string; label: string; value?: string; caption?: string; compactCaption?: string; partial?: boolean; flexible?: boolean; event?: HealthEvent["category"]; tone?: "deficit" | "surplus" | "recorded" | "training" | "sleep" | "weight" | "steps" | "missing" };
+export type CalendarCell = { day: string; label: string; value?: string; caption?: string; compactCaption?: string; foodSummary?: string; partial?: boolean; flexible?: boolean; event?: HealthEvent["category"]; tone?: "deficit" | "surplus" | "recorded" | "training" | "sleep" | "weight" | "steps" | "missing" };
 
 // Period totals label the dates used for each estimate.
 function EnergyFigures({ intake, target, expenditure, shortfall }: {
@@ -76,7 +76,7 @@ function EnergyFigures({ intake, target, expenditure, shortfall }: {
   </dl>;
 }
 
-function PeriodHeading({ label, canAdvance, move, insideDialog = false }: {
+export function PeriodHeading({ label, canAdvance, move, insideDialog = false }: {
   label: string; canAdvance: boolean; move: (amount: number) => void; insideDialog?: boolean;
 }) {
   const { t } = useLanguage();
@@ -112,24 +112,25 @@ function balanceCell(stats: CalendarDayStats, today: string, language: Language,
     tone: kind === "持平" ? "recorded" : kind === "缺口" ? "deficit" : "surplus" };
 }
 
-function CalendarGrid({ days, selected, today, monthLabel, select }: {
-  days: CalendarCell[]; selected: string; today: string; monthLabel?: string; select: (day: string) => void;
+export function CalendarGrid({ days, selected, today, monthLabel, select, food = false }: {
+  days: CalendarCell[]; selected: string; today: string; monthLabel?: string; food?: boolean; select: (day: string) => void;
 }) {
   const { language, t } = useLanguage();
   const first = days[0].day;
   const offset = dayIndex(first) - dayIndex(weekStart(first));
   return <section className="calendar-month" aria-label={monthLabel ?? t("日期")}>
     {monthLabel && <h3>{monthLabel}</h3>}
-    <div className="calendar-grid">
+    <div className={food ? "calendar-grid food-calendar" : "calendar-grid"}>
       {weekdays[language].map((weekday) => <span className="calendar-weekday" key={weekday}>{weekday}</span>)}
       {Array.from({ length: offset }, (_, index) => <span aria-hidden="true" key={`blank-${index}`}/>)}
-      {days.map(({ day, label, value, caption, compactCaption, partial, tone, event, flexible }) => {
+      {days.map(({ day, label, value, caption, compactCaption, partial, tone, event, flexible, foodSummary }) => {
         const future = day > today;
         return <button type="button" key={day} aria-pressed={day === selected} disabled={future}
           aria-current={day === today ? "date" : undefined}
           aria-label={future ? `${day} · ${healthCopy[language].future}` : `${day}${language === "zh" ? "，" : ", "}${label}`} className={`calendar-day ${tone ?? ""}`} data-partial={partial || undefined} onClick={() => select(day)}>
           <strong>{Number(day.slice(8, 10))}{flexible && <i className="flexible-dot" aria-hidden="true"/>}{event && <i className="calendar-event-dot" data-category={event} aria-hidden="true"/>}</strong>
           {value && <small>{value}</small>}
+          {foodSummary && <span className="food-calendar-summary">{foodSummary}</span>}
           {caption && (compactCaption ? <>
             <span className="calendar-training-full">{caption}</span>
             <span className="calendar-training-short">{compactCaption}</span>
