@@ -14,7 +14,7 @@ function pacificTime(value: string) {
   if (!value) return "";
   const utc = Date.parse(value + "Z");
   if (!Number.isFinite(utc)) return "";
-  const matches = [7, 8].map((h) => new Date(utc + h * 3600_000).toISOString()).filter((time) => timeInput(time) === value);
+  const matches = [7, 8].map((h) => new Date(utc + h * 3600_000).toISOString()).filter((time) => timeInput(time) === value.slice(0, 16));
   return matches.length === 1 ? matches[0] : "";
 }
 
@@ -102,12 +102,13 @@ export function SleepSegmentEditor({ day, current, save }: {
 export function AdditionalSleep({ data, details = false }: { data: ReturnType<typeof sleepDay>; details?: boolean }) {
   const { language } = useLanguage();
   const en = language === "en";
-  if (!data.recordedSegments || (!details && !data.extraMinutes)) return null;
+  if ((!data.recordedSegments && !data.overlappingSource) || (!details && !data.extraMinutes)) return null;
   if (data.ambiguous && data.extraMinutes === null) return <p className="fine">{en ?
     "The imported total may already include these intervals. Additional sleep cannot be separated yet." :
     "来源总时长可能已包含这些分段，暂时无法单独累计补觉。"}</p>;
   return <p className="sleep-caption">
     {details && data.mainMinutes !== null && <>{en ? "Main sleep" : "主要睡眠"} {sleepDuration(data.mainMinutes, en)} · </>}
     {en ? "Additional sleep" : "额外睡眠"} {sleepDuration(data.extraMinutes ?? 0, en)} · {en ? "Daily total" : "全天合计"} {sleepDuration(data.totalMinutes ?? 0, en)}
+    {details && data.overlappingSource && <> · {en ? "Some overlapping source time could not be counted" : "部分重叠的来源睡眠时段待核对"}</>}
   </p>;
 }
