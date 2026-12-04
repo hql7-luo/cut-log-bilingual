@@ -102,8 +102,10 @@ export function normalizeAgentBatch(value: unknown, today = todayLA()) {
   const intent = body.meal_intent;
   const scene = body.meal_scene;
   const mark = body.flexible_mark;
+  const addition = body.meal_addition;
   if ((intent !== undefined && intent !== "flexible" && intent !== "regular" && intent !== "uncertain") ||
     (scene !== undefined && !FLEXIBLE_MEAL_SCENES.some((value) => value === scene)) ||
+    (addition !== undefined && typeof addition !== "boolean") ||
     (mark !== undefined && typeof mark !== "boolean") || (mark === true && intent === "regular")) {
     throw new AgentInputError("invalid_meal_intent", "Use supported meal intent and scene fields.");
   }
@@ -115,6 +117,7 @@ export function normalizeAgentBatch(value: unknown, today = todayLA()) {
     ...(intent === undefined ? {} : { meal_intent: intent as MealIntent }),
     ...(scene === undefined ? {} : { meal_scene: scene as FlexibleMealScene }),
     ...(mark === undefined ? {} : { flexible_mark: mark }),
+    ...(addition === true ? { meal_addition: true } : {}),
     preview: body.preview === true, confirmed: body.confirmed === true, allow_duplicate: body.allow_duplicate === true,
   };
 }

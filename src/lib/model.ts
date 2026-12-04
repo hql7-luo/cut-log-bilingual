@@ -66,7 +66,7 @@ export type FoodDraft = {
   note: string;
   lookup: string;
 };
-export type FoodLog = FoodDraft & { day: string; meal: Meal; time: number };
+export type FoodLog = FoodDraft & { day: string; meal: Meal; time: number; mealScene?: FlexibleMealScene };
 export const FLEXIBLE_MEAL_SCENES = ["occasion", "social_meal", "planned_treat", "post_strength", "post_basketball"] as const;
 export type FlexibleMealScene = typeof FLEXIBLE_MEAL_SCENES[number];
 export type FlexibleMealSource = "manual" | "automatic";
