@@ -15,6 +15,16 @@ export function deficitGoal(profile: Profile) {
   return max !== undefined && validDeficit(min, max) ? { min, max } : DEFAULT_DEFICIT;
 }
 
+// Compare the displayed whole-kcal average once the full window has estimates.
+export function deficitAverageStatus(value: number | null, estimatedDays: number, window: number, goal: { min: number; max: number }) {
+  if (value === null) return "insufficient";
+  if (estimatedDays < window) return "provisional";
+  const displayedDeficit = Math.sign(value) * Math.round(Math.abs(value));
+  if (displayedDeficit < goal.min) return "below";
+  if (displayedDeficit > goal.max) return "above";
+  return "met";
+}
+
 // One approximate conversion for displaying the goal and interpreting changes over time.
 export const KCAL_PER_KG = 7700;
 

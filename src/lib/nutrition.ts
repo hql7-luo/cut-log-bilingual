@@ -4,6 +4,7 @@ import { translate, type Language } from "./locale.ts";
 // Nutrition always scales from a known reference or the user's confirmed totals.
 export const ZERO: Nutrition = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
 export const MACROS = ["protein", "carbs", "fat"] as const;
+export type Macro = typeof MACROS[number];
 export const NUTRIENTS = ["kcal", ...MACROS] as const;
 export const NUTRIENT_LABEL = { kcal: "热量", protein: "蛋白质", carbs: "碳水", fat: "脂肪" };
 
@@ -78,6 +79,20 @@ export function foodTotals(entry: FoodDraft): { total: Nutrition; bounds?: Bound
         high: scale(spec.bounds?.high ?? spec.base, photo.high / spec.basisGrams) }
     : spec.bounds && { low: scale(spec.bounds.low, multiplier), high: scale(spec.bounds.high, multiplier) };
   return { total, bounds };
+}
+
+// Group repeated food names without treating entries with missing nutrition as zero.
+export function nutritionSources(entries: FoodDraft[], macro: Macro) {
+  const sources = new Map<string, { name: string; grams: number | null; missing: boolean }>();
+  for (const entry of entries) {
+    const key = normalize(entry.name);
+    const source = sources.get(key) ?? { name: entry.name, grams: null, missing: false };
+    const grams = foodTotals(entry)?.total[macro] ?? null;
+    if (grams === null) source.missing = true;
+    else source.grams = (source.grams ?? 0) + grams;
+    sources.set(key, source);
+  }
+  return Array.from(sources.values()).sort((a, b) => (b.grams ?? -1) - (a.grams ?? -1));
 }
 
 export function portionText(entry: FoodDraft, language: Language = "zh") {
