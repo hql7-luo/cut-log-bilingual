@@ -68,20 +68,26 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
   const top = duration ? 24 : barLabels ? 28 : valueLabels ? 23 : 4;
   const y = (value: number) => top + (height - top - 4) * (max - value) / (max - min);
   const index = points.indexOf(selected);
-  const formatter = new Intl.NumberFormat(en ? "en-US" : "zh-CN", { maximumFractionDigits: 1 });
+  const formatter = new Intl.NumberFormat(en ? "en-US" : "zh-CN", { maximumFractionDigits: ["kcal", "steps", "步"].includes(unit) ? 0 : 1 });
   const fmt = (value: number) => formatter.format(value);
   const noData = en ? "No record" : "暂无记录";
   const describe = (point: PlotPoint) => point.state ? point.details : point.values.map((value, i) =>
     `${series[i].label} ${value === null ? noData : duration ? duration.format(value) : `${fmt(value)} ${unit}`}`).join(" · ");
-  const rawDates = points.length <= 7 ? points.map((_, i) => i) : [0, 1, 2, 3, 4].map((i) => Math.round(i * (points.length - 1) / 4));
+  const dateText = (point: PlotPoint) => compactDay(point.day, language);
+  const slotWidth = plotWidth / points.length;
+  const minimumDateWidth = 49;
+  // Keep labels large and omit some ticks when the chart cannot fit them all.
+  const rawDates = points.length <= 7 && (!plotWidth || slotWidth >= minimumDateWidth)
+    ? points.map((_, i) => i)
+    : [...new Set([0, 1, 2, 3, 4].map((i) => Math.round(i * (points.length - 1) / 4)))];
   const labelCandidates = valueLabels && plotWidth > 0
     ? points.flatMap((point, i) => point.values[0] === null ? [] : [{ i, label: fmt(point.values[0]), position: x(i) / width * plotWidth }]) : [];
   const packedLabels: typeof labelCandidates = [];
   for (const item of [...labelCandidates].sort((a, b) => Number(b.i === index) - Number(a.i === index))) {
-    const room = item.label.length * 2.6 + 2;
+    const room = item.label.length * 3.2 + 2;
     if (item.position < room || item.position > plotWidth - room) continue;
     const gap = points.length <= 7 ? 2 : 19;
-    if (packedLabels.every((placed) => Math.abs(item.position - placed.position) >= room + placed.label.length * 2.6 + gap)) packedLabels.push(item);
+    if (packedLabels.every((placed) => Math.abs(item.position - placed.position) >= room + placed.label.length * 3.2 + gap)) packedLabels.push(item);
   }
 
   function beginPointer(event: PointerEvent<HTMLButtonElement>) {
@@ -115,8 +121,13 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
     if (!onOpenDay) onSelectDay?.(points[i].day);
   }
 
-  const dateTicks = calendar ? rawDates.filter((i, j) => j === 0 || j === rawDates.length - 1 ||
-    x(i) - x(rawDates[j - 1]) > 100 && x(rawDates.at(-1)!) - x(i) > 100) : rawDates;
+  const dateTicks: number[] = [];
+  for (const i of rawDates) {
+    const spacing = (x(i) - x(dateTicks.at(-1) ?? 0)) / width * plotWidth;
+    const beforeEnd = (x(points.length - 1) - x(i)) / width * plotWidth;
+    if (i === 0 || i === points.length - 1 || spacing >= minimumDateWidth && beforeEnd >= minimumDateWidth) dateTicks.push(i);
+  }
+  const sparseSlots = plotWidth > 0 && slotWidth < minimumDateWidth;
   return <div className="analytics-chart">
     <div className="analytics-readout" aria-live="polite">
       <strong>{selected.label ?? dateTitle(selected.day, language)}</strong>
@@ -181,7 +192,7 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
         {kind === "stack" && points.map((point, i) => {
           const value = point.values[0];
           if (!point.segmentLabel || value === null || y(0) - y(value) < 27 ||
-            plotWidth * Math.min(.068, .68 / points.length) < point.segmentLabel.length * 6 + 7) return null;
+            plotWidth * Math.min(.068, .68 / points.length) < point.segmentLabel.length * (en ? 6.7 : 12) + 7) return null;
           return <span className="analytics-segment-label" key={point.day} aria-hidden="true"
             style={{ left: `${x(i) / width * 100}%`, top: `${y(value / 2) / height * 100}%` }}>{point.segmentLabel}</span>;
         })}
@@ -222,12 +233,14 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
           }}/>
         {(duration || barLabels) ? <div className="analytics-slot-labels" aria-hidden="true">{points.map((point, i) =>
           <span key={point.day} data-state={point.state} style={{ left: `${x(i) / width * 100}%` }}>
-            {compactDay(point.day)}{point.marker && <i className="flexible-dot" data-source={point.marker === "automatic" ? "automatic" : "manual"}/>}{point.axisCaption && <small>{point.axisCaption}</small>}
+            {(!sparseSlots || i % 2 === 0 || i === points.length - 1 && points.length % 2 === 1) && dateText(point)}
+            {point.marker && <i className="flexible-dot" data-source={point.marker === "automatic" ? "automatic" : "manual"}/>}
+            {point.axisCaption && <small>{point.axisCaption}</small>}
           </span>)}</div> : <div className="analytics-x" aria-hidden="true">{dateTicks.map((i) =>
-          <span key={i} data-edge={i === dateTicks[0] || i === dateTicks.at(-1)} style={{ left: `${x(i) / width * 100}%` }}>{compactDay(points[i].day)}</span>)}</div>}
+          <span key={i} data-edge={i === dateTicks[0] || i === dateTicks.at(-1)} style={{ left: `${x(i) / width * 100}%` }}>{dateText(points[i])}</span>)}</div>}
       </div>
     </div>
-    <div className="analytics-plot-foot" id={id}>
+    <div className={showLegend ? "analytics-plot-foot" : "analytics-a11y"} id={id}>
       {showLegend && series.map((key) => <span key={key.label}><i data-dashed={key.dashed} style={{ "--series-color": key.color } as CSSProperties}/>{key.label}</span>)}
       <span className="analytics-a11y">{en ? "Use left and right arrows to browse dates." : "用左右方向键逐日查看。"}</span>
     </div>

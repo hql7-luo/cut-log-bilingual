@@ -70,7 +70,7 @@ export function CardHead({ title, icon, children }: { title: string; icon?: Icon
 
 export function Empty({ icon, title, action }: { icon: IconName; title: string; action?: ReactNode }) {
   return <div className="empty">
-    <span className="tile-icon"><Icon name={icon}/></span>
+    <span className="tile-icon" aria-hidden="true"><Icon name={icon} size={16}/></span>
     <p>{title}</p>
     {action}
   </div>;

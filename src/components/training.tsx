@@ -6,7 +6,7 @@ import { useLanguage } from "./language";
 import { useEffect, useMemo, useState } from "react";
 import { calendarDays } from "../lib/calendar";
 import { clearLocalDraft, readLocalDraft, writeLocalDraft } from "../lib/local-draft";
-import { compactDay, isDay, shiftDay } from "../lib/dates";
+import { compactDay, dateRangeLabel, dateTitle, isDay, shiftDay } from "../lib/dates";
 import { MUSCLES, MUSCLE_LABELS, WORKOUT_KINDS, WORKOUT_LABELS, workoutMuscles, type Exercise, type LogRow,
   type Muscle, type StrengthFavorite, type StrengthHistoryLink, type StrengthMove, type StrengthRole, type Workout, type WorkoutKind, type WorkoutPreset } from "../lib/model";
 import { dualWeight, strengthCatalog, type StrengthEntry } from "../lib/strength";
@@ -273,7 +273,7 @@ export function WorkoutModal({ today, date, initial, plan, presets, draftKey, hi
         {detailed && priorWorkout && !copiedDay && !activeMoves.length && !strength.legacy.length &&
           <div className="strength-copy-session">
             <Button icon="copy" onClick={copyPreviousSession}>{copy("复制上次力量训练", "Copy last strength session")}</Button>
-            <time className="fine" dateTime={priorWorkout.day}>{priorWorkout.day}</time>
+            <time className="fine" dateTime={priorWorkout.day}>{compactDay(priorWorkout.day, language, true)}</time>
           </div>}
         {copiedDay && <p className="fine" role="status">{copy(`已将 ${copiedDay} 的力量训练复制到草稿。`, `Copied the ${copiedDay} strength session into this draft.`)}</p>}
         {showLegacy && <div className="strength-legacy">
@@ -345,7 +345,7 @@ export function TrainingPage({ today, day, selectDay, rows, presets, edit, remov
     tags.add(trainingTag(payload));
     recent.set(payload.day, tags);
   }
-  const dateLabel = (date: string) => date === today ? t("今天") : date === yesterday ? t("昨天") : compactDay(date);
+  const dateLabel = (date: string) => date === today ? t("今天") : date === yesterday ? t("昨天") : compactDay(date, language);
   const dateSeparator = language === "en" ? ", " : "，";
   const stats = weeklyWorkouts(rows.map(({ payload }) => payload), today);
 
@@ -363,7 +363,7 @@ export function TrainingPage({ today, day, selectDay, rows, presets, edit, remov
             const shown = tags.length > 2 ? [tags[0], `+${tags.length - 1}`] : tags;
             return <button key={date} type="button" className={`calendar-day${tags.length ? " recorded" : ""}`}
               aria-pressed={date === day} aria-current={date === today ? "date" : undefined}
-              aria-label={[dateLabel(date), date, tags.length ? tags.map((tag) => t(tag)).join(language === "en" ? ", " : "、") : t("未记训练")].join(dateSeparator)}
+              aria-label={[dateTitle(date, language), tags.length ? tags.map((tag) => t(tag)).join(language === "en" ? ", " : "、") : t("未记训练")].join(dateSeparator)}
               onClick={() => selectDay(date)}>
               <strong>{date === yesterday && language === "en" ? "Yday" : dateLabel(date)}</strong>
               {shown.length ? shown.map((tag) => <span key={tag}>{t(tag)}</span>) : <span>—</span>}
@@ -377,7 +377,7 @@ export function TrainingPage({ today, day, selectDay, rows, presets, edit, remov
         </section>
       </section>
       <section className="card padded">
-        <CardHead title={t("本周训练")} icon="lift"><span className="fine">{compactDay(stats.start)} – {compactDay(stats.end)}</span></CardHead>
+        <CardHead title={t("本周训练")} icon="lift"><span className="fine">{dateRangeLabel(stats.start, stats.end, language)}</span></CardHead>
         <div className="training-stats">
           <div><span>{language === "en" ? "Main strength" : "主要力量训练"}</span><strong>{stats.strength} <small>{t("/ 4–5 天")}</small></strong><progress aria-label={language === "en" ? "Main strength days this week" : "本周主要力量训练天数"} max={5} value={Math.min(5, stats.strength)}/></div>
           <div><span>{t("篮球")}</span><strong>{stats.basketball} <small>{t("/ 2 天")}</small></strong><progress aria-label={t("本周篮球天数")} max={2} value={Math.min(2, stats.basketball)}/></div>

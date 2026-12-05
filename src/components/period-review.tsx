@@ -111,7 +111,7 @@ export function MonthlyReview({ rows, profile, today, auth, examples, stepHistor
       <EventContext rows={rows} from={prior.from} through={current.end}/>
       <div className="review-table-scroll">
         <table className="review-table monthly-review">
-          <thead><tr><th scope="col">{en ? "Metric" : "指标"}</th><th scope="col">{current.from.slice(0, 7)}</th><th scope="col">{prior.from.slice(0, 7)}</th></tr></thead>
+          <thead><tr><th scope="col">{en ? "Metric" : "指标"}</th><th scope="col">{calendarPeriod(current.from, "month", language).label}</th><th scope="col">{calendarPeriod(prior.from, "month", language).label}</th></tr></thead>
           <tbody>
             <tr><th scope="row">{en ? "Average weight" : "平均体重"}</th>{[current, prior].map((entry) => <td key={entry.from}>{show(entry.kg, " kg")}<small>{entry.weighIns}/{entry.elapsed}</small></td>)}</tr>
             <tr><th scope="row">{en ? "Difference from current weight goal" : "与当前目标体重之差"}</th>{[current, prior].map((entry) => <td key={entry.from}>{show(entry.toGoal, " kg")}</td>)}</tr>
@@ -119,7 +119,7 @@ export function MonthlyReview({ rows, profile, today, auth, examples, stepHistor
             <tr><th scope="row">{en ? "Deficit on comparable days" : "可比较日平均缺口"}</th>{[current, prior].map((entry) => <td key={entry.from}>{show(entry.confirmedDeficit, " kcal", true)}<small>{entry.comparable}/{entry.elapsed}</small></td>)}</tr>
             <tr><th scope="row">{en ? "Food coverage" : "饮食记录覆盖"}</th>{[current, prior].map((entry) => <td key={entry.from}>{entry.foodDays}/{entry.elapsed}</td>)}</tr>
             {reviewNutrients.map((key, index) => <tr key={key}><th scope="row">{t(["热量", "蛋白质", "碳水", "脂肪"][index])}</th>
-              {[current, prior].map((entry) => { const metric = entry.averages[key]; return <td key={entry.from}>{show(metric.average, key === "kcal" ? " kcal" : " g", true)}
+              {[current, prior].map((entry) => { const metric = entry.averages[key]; return <td key={entry.from}>{show(metric.average, key === "kcal" ? " kcal" : " g", key === "kcal")}
                 <small>{metric.complete ? (en ? `${metric.met}/${metric.complete} at goal` : `${metric.met}/${metric.complete} 达标`) : "—"}</small></td>; })}</tr>)}
             {(["strength", "basketball", "cardio"] as const).map((key, index) => <tr key={key}><th scope="row">
               {(en ? ["Strength", "Basketball", "Other cardio"] : ["力量训练", "篮球", "其他有氧"])[index]}</th>

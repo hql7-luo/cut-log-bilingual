@@ -4,10 +4,10 @@ import type { StepIndex } from "../lib/steps";
 import { useMemo, useState, type ReactNode } from "react";
 import { analyticsRows, defaultNutritionViewport, moveNutritionViewport, nutritionSummary, nutritionTrend, zoomNutritionViewport, type NutritionViewport } from "../lib/analytics";
 import { flexibleMarker, flexibleMarkerReason, flexibleMeals } from "../lib/flexible-meals";
-import { compactDay, shiftDay } from "../lib/dates";
+import { dateRangeLabel, shiftDay } from "../lib/dates";
 import { MEAL_LABELS, recordsOf } from "../lib/model";
 import type { Nutrition, Profile, Row } from "../lib/model";
-import { foodTotals, number } from "../lib/nutrition";
+import { foodTotals, number, whole } from "../lib/nutrition";
 import { AnalyticsPlot, AnalyticsSelect, type PlotPoint } from "./analytics-plot";
 import { useLanguage } from "./language";
 import { CardHead, IconButton } from "./ui";
@@ -50,7 +50,9 @@ export function NutritionAnalytics({ records, profile, day, today, steps, flexib
 
   function chart(metric: keyof Nutrition) {
     const stats = nutritionSummary(period.days, metric, today);
-    const unit = metric === "kcal" ? "kcal" : "g";
+    const calories = metric === "kcal";
+    const unit = calories ? "kcal" : "g";
+    const format = calories ? whole : number;
     const title = {
       kcal: en ? "Calorie intake" : "热量摄入趋势", protein: en ? "Protein intake" : "蛋白质摄入趋势",
       carbs: en ? "Carbohydrate intake" : "碳水摄入趋势", fat: en ? "Fat intake" : "脂肪摄入趋势",
@@ -65,9 +67,9 @@ export function NutritionAnalytics({ records, profile, day, today, steps, flexib
       return { day: date.day, marker: actual !== null ? flexibleMarker(meals) : undefined,
         values: [actual, target], partial: live, pointStatus: live ? "live" : undefined,
         details: [
-          ...meals.map((meal) => `${t(MEAL_LABELS[meal.meal])} · ${meal.kcal === null ? "—" : Math.round(meal.kcal) + " kcal"} · ${flexibleMarkerReason(meal, en)}`),
-          delta === null ? "" : en ? `Difference from target ${delta > 0 ? "+" : ""}${number.format(delta)} ${unit}` :
-            `距当日目标 ${delta > 0 ? "+" : ""}${number.format(delta)} ${unit}`,
+          ...meals.map((meal) => `${t(MEAL_LABELS[meal.meal])} · ${meal.kcal === null ? "—" : whole.format(meal.kcal) + " kcal"} · ${flexibleMarkerReason(meal, en)}`),
+          delta === null ? "" : en ? `Difference from target ${delta > 0 ? "+" : ""}${format.format(delta)} ${unit}` :
+            `距当日目标 ${delta > 0 ? "+" : ""}${format.format(delta)} ${unit}`,
           live ? (en ? "Today so far" : "今日截至目前") :
             date.nutritionIntake && !date.foodComplete ? (en ? "Partial log" : "当天记录可能未齐") : "",
           date.nutritionTarget ? date.targetSaved ? (en ? "Saved daily target" : "当日保存目标")
@@ -78,18 +80,18 @@ export function NutritionAnalytics({ records, profile, day, today, steps, flexib
     return <section className="nutrition-chart">
       <h3>{title}</h3>
       <div className="analytics-stats">
-        <div><span>{en ? "Past-day average" : "过去日期日均摄入"}</span><strong>{stats.average === null ? "—" : `${number.format(stats.average)} ${unit}`}</strong></div>
+        <div><span>{en ? "Past-day average" : "过去日期日均摄入"}</span><strong>{stats.average === null ? "—" : `${format.format(stats.average)} ${unit}`}</strong></div>
         <div><span>{en ? "Days with intake" : "摄入记录覆盖"}</span><strong>{stats.recorded}/{range}</strong>
-          <span>{compactDay(period.days[0].day)}–{compactDay(coverageEnd)}{coverageEnd === today ? (en ? " · includes today" : " · 含今天") : ""}</span></div>
+          <span>{dateRangeLabel(period.days[0].day, coverageEnd, language)}{coverageEnd === today ? (en ? " · includes today" : " · 含今天") : ""}</span></div>
         <div><span>{en ? "Target met · complete days" : "目标达成 · 记全的日期"}</span><strong>{stats.complete ? `${stats.met}/${stats.complete}` : "—"}</strong></div>
       </div>
-      <AnalyticsPlot points={points} unit={unit} label={title} zero axisUnit valueLabels showEmptyAxis selectedDay={selected}
+      {points.some((point) => point.values[0] !== null) ? <AnalyticsPlot points={points} unit={unit} label={title} zero axisUnit valueLabels showEmptyAxis selectedDay={selected}
         onSelectDay={setSelected} onPan={pan} series={[
         { label: en ? "Logged intake" : "实际记录", color: metric === "kcal" ? "var(--accent)" : `var(--nutrition-${metric})` },
         { label: en ? "Daily target" : "每日目标", color: "var(--muted)", dashed: true,
           endLabel: metric === "protein" && lastGoal != null ? (en ? `Target ${number.format(lastGoal)} g` : `目标 ${number.format(lastGoal)} g`) : undefined },
-      ]}/>
-      {metric === "kcal" && <p className="fine flexible-legend">
+      ]}/> : <p className="analytics-empty">{en ? "No intake logged in these dates." : "所选日期暂无摄入记录。"}</p>}
+      {calories && <p className="fine flexible-legend">
         <i className="flexible-dot" aria-hidden="true"/> {en ? "Flexible Meal" : "放纵餐"}
       </p>}
     </section>;
@@ -108,7 +110,7 @@ export function NutritionAnalytics({ records, profile, day, today, steps, flexib
       <div className="nutrition-navigation" role="group" aria-label={en ? "Browse and zoom nutrition dates" : "浏览和缩放营养日期"}>
         <IconButton icon="arrow" className="date-step-back" label={en ? "Earlier dates" : "更早日期"} disabled={!canGoEarlier}
           onClick={() => pan(-Math.max(1, Math.floor(view.days / 3)))}/>
-        <strong>{compactDay(visibleStart)}–{compactDay(view.end)}</strong>
+        <strong>{dateRangeLabel(visibleStart, view.end, language)}</strong>
         <IconButton icon="arrow" label={en ? "Later dates" : "稍后日期"} disabled={!canGoLater}
           onClick={() => pan(Math.max(1, Math.floor(view.days / 3)))}/>
         <button type="button" className="button quiet" aria-label={en ? "Zoom in" : "放大时段"} disabled={view.days <= 3}
@@ -137,7 +139,7 @@ export function NutritionAnalytics({ records, profile, day, today, steps, flexib
       <div className="analytics-breakdown">{rankings.map(({ title, key, unit }) => {
         const ranked = [...period.foods].filter((food) => (food[key] ?? 0) > 0).sort((a, b) => b[key]! - a[key]!).slice(0, 4);
         return <div key={key}><h3>{title}</h3>{ranked.length ? <ul>{ranked.map((food) => <li key={food.name}>
-          <span>{t(food.name)}</span><strong>{number.format(food[key]!)} {unit}</strong>
+          <span>{t(food.name)}</span><strong>{(key === "kcal" ? whole : number).format(food[key]!)} {unit}</strong>
         </li>)}</ul> : <p className="fine">{en ? "No entries yet" : "暂无可统计记录"}</p>}</div>;
       })}</div>
     </details>

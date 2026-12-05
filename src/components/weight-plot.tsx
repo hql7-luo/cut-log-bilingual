@@ -6,7 +6,7 @@ import { rollingWeights, type WeighIn } from "../lib/trends";
 import { Empty } from "./ui";
 
 export function WeightPlot({ rows, today, days, large = false }: { rows: WeighIn[]; today: string; days: number; large?: boolean }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const id = useId().replace(/:/g, "");
   const first = shiftDay(today, -(days - 1));
   const points = rows.filter(({ day }) => day >= first && day <= today);
@@ -35,9 +35,10 @@ export function WeightPlot({ rows, today, days, large = false }: { rows: WeighIn
       <path className="plot-actual" d={line(points)}/>
       {smooth.length > 1 && <path className="plot-average" d={line(smooth)}/>}
       {points.map(({ day, kg }) => <circle className="weight-plot-point" data-selected={day === latest.day} key={day} cx={x(day)} cy={y(kg)} r={day === latest.day ? 4.3 : 2.5} fill="var(--accent)">
-        <title>{compactDay(day)} · {kg} kg</title>
+        <title>{compactDay(day, language)} · {kg} kg</title>
       </circle>)}
     </svg>
-    <div className="weight-plot-dates" aria-hidden="true">{dateMarks.map((day) => <span key={day}>{compactDay(day)}</span>)}</div>
+    <div className="weight-plot-dates" aria-hidden="true">{dateMarks.map((day) => <span key={day}>{compactDay(day, language)}</span>)}</div>
+    {smooth.length > 1 && <div className="chart-legend weight-plot-legend"><span>{t("实际体重")}</span><span>{t("7 日滚动平均")}</span></div>}
   </div>;
 }

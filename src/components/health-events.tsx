@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { compactDay, dateRangeLabel } from "../lib/dates";
+import type { Language } from "../lib/locale";
 import { eventLabels, eventsInRange, validHealthEvent } from "../lib/health-events";
 import { HEALTH_EVENT_KINDS, type HealthEvent, type LogRow, type Row } from "../lib/model";
 import { useLanguage } from "./language";
@@ -8,19 +10,20 @@ import { Button, ErrorText, Field } from "./ui";
 
 export type SaveHealthEvent = (event: HealthEvent, before?: LogRow<"health_event">) => Promise<void>;
 
-function eventDates({ start, end }: HealthEvent) {
-  return start === end ? start : `${start} – ${end}`;
+function eventDates({ start, end }: HealthEvent, language: Language) {
+  return start === end ? compactDay(start, language, true) : dateRangeLabel(start, end, language);
 }
 
 export function EventContext({ rows, from, through }: { rows: Row[]; from: string; through: string }) {
-  const en = useLanguage().language === "en";
+  const { language } = useLanguage();
+  const en = language === "en";
   const personal = rows.some(({ sample, kind }) => !sample && ["health_event", "food", "weight", "workout"].includes(kind));
   const events = eventsInRange(rows, from, through, personal);
   if (!events.length) return null;
   return <details className="analytics-food-sources event-context">
     <summary>{en ? "Health events" : "同期健康事件"} · {events.length}</summary>
     <ul className="feature-entry-list">{events.map(({ id, payload }) => <li key={id}>
-      <strong>{payload.title || eventLabels[payload.category][en ? 1 : 0]}</strong> <span className="fine">{eventDates(payload)}</span>
+      <strong>{payload.title || eventLabels[payload.category][en ? 1 : 0]}</strong> <span className="fine">{eventDates(payload, language)}</span>
     </li>)}</ul>
     <p className="fine">{en ? "These events provide date context. They do not establish a cause." : "事件仅提供日期背景，不能据此判断因果。"}</p>
   </details>;
@@ -29,7 +32,8 @@ export function EventContext({ rows, from, through }: { rows: Row[]; from: strin
 export function DayEvents({ rows, day, today, save, remove }: {
   rows: Row[]; day: string; today: string; save: SaveHealthEvent; remove: (row: LogRow<"health_event">) => Promise<void> | void;
 }) {
-  const en = useLanguage().language === "en";
+  const { language } = useLanguage();
+  const en = language === "en";
   const [item, setItem] = useState<LogRow<"health_event">>();
   const [draft, setDraft] = useState<HealthEvent>();
   const [sameDay, setSameDay] = useState(true);
@@ -60,7 +64,7 @@ export function DayEvents({ rows, day, today, save, remove }: {
     <summary>{en ? "Health events" : "健康事件"}{entries.length ? ` · ${entries.length}` : ""}</summary>
     {entries.length > 0 && <ul className="feature-entry-list">{entries.map((row) => <li key={row.id}>
       <strong>{row.payload.title || eventLabels[row.payload.category][en ? 1 : 0]}</strong>
-      <p className="fine">{eventDates(row.payload)}{row.payload.note && ` · ${row.payload.note}`}</p>
+      <p className="fine">{eventDates(row.payload, language)}{row.payload.note && ` · ${row.payload.note}`}</p>
       <div className="inline-actions wrap">
         <button type="button" className="text-link" onClick={() => edit(row)}>{en ? "Edit event" : "编辑事件"}</button>
         <button type="button" className="text-link" onClick={() => { if (window.confirm(en ? "Delete this health event?" : "删除这个健康事件？")) void remove(row); }}>

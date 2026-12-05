@@ -8,6 +8,7 @@ import { sleepDuration, type Night } from "../lib/sleep";
 import { MAX_CHECK_IN_MINUTES, normalizeTrainingCycleSettings, recommendTraining, trainingCycle,
   type SaveTrainingCycle, type TrainingAdvice, type TrainingCheckIn, type TrainingCycle, type TrainingCycleAction,
   type TrainingCycleSettings, type TrainingCycleSlot } from "../lib/training-cycle";
+import { compactDay } from "../lib/dates";
 import { useLanguage } from "./language";
 import { Button, CardHead, ErrorText, Field, Icon, Modal } from "./ui";
 
@@ -100,6 +101,7 @@ export function TrainingCyclePanel({ rows, today, settings, onSave }: {
   rows: Row[]; today: string; settings?: TrainingCycleSettings; onSave?: SaveTrainingCycle;
 }) {
   const { copy, label, muscles } = useCycleLabels();
+  const { language } = useLanguage();
   const save = DEMO_EDITION ? undefined : onSave;
   const cycle = useMemo(() => trainingCycle(rows, today, DEMO_EDITION ? undefined : settings), [rows, settings, today]);
   const [dialog, setDialog] = useState<"edit" | "reset" | null>(null);
@@ -137,7 +139,7 @@ export function TrainingCyclePanel({ rows, today, settings, onSave }: {
           : current ? copy("下一项", "Next") : copy("待练", "Pending");
         return <li key={slot} aria-current={current && !cycle.roundComplete ? "step" : undefined}>
           <strong>{label(slot, cycle.extraLabel)}</strong>
-          <small>{status}{progress && <> · <time dateTime={progress.day}>{progress.day.slice(5)}</time></>}</small>
+          <small>{status}{progress && <> · <time dateTime={progress.day}>{compactDay(progress.day, language)}</time></>}</small>
         </li>;
       })}
     </ol>
@@ -271,6 +273,7 @@ export function TrainingRecommendation({ steps, rows, profile, nights, day, toda
   rows: Row[]; profile: Profile; nights: Night[]; day: string; today: string; demoSleep?: boolean; sleepCurrent?: boolean; onSave?: SaveTrainingCycle;
 }) {
   const { copy, label, muscles } = useCycleLabels();
+  const { language } = useLanguage();
   const checkInId = useId();
   const [editing, setEditing] = useState(false);
   const result = useMemo(() => recommendTraining({ steps, rows, profile, nights, day, today, demoSleep, sleepCurrent }),
@@ -310,7 +313,7 @@ export function TrainingRecommendation({ steps, rows, profile, nights, day, toda
   return <section className="cycle-recommendation">
     <div className="cycle-recommendation-head">
       <div><h3>{result.day === today ? copy("今日训练建议", "Today’s training advice") : copy("当日训练建议", "Training advice for this day")}</h3>
-        {result.day !== today && <time className="fine" dateTime={result.day}>{result.day}</time>}</div>
+        {result.day !== today && <time className="fine" dateTime={result.day}>{compactDay(result.day, language, true)}</time>}</div>
       {checkInAvailable && <Button variant="quiet" className="cycle-check-in-toggle" aria-expanded={editing} aria-controls={checkInId}
         onClick={() => setEditing((open) => !open)}>{copy("更新状态", "Update check-in")}</Button>}
     </div>

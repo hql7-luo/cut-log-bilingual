@@ -2,7 +2,7 @@
 
 import type { StepIndex } from "../lib/steps";
 import { useMemo, useState } from "react";
-import { compactDay, shiftDay } from "../lib/dates";
+import { compactDay, dateRangeLabel, shiftDay } from "../lib/dates";
 import { makeId, type BodyMeasurement, type Profile, type Row } from "../lib/model";
 import { number } from "../lib/nutrition";
 import { BODY_SOURCES, measuredTrend, validBodyMeasurement, weeklyProgress, type ProgressRange } from "../lib/progress-analytics";
@@ -19,7 +19,7 @@ export function ProgressAnalytics({ rows, profile, today, steps }: { rows: Row[]
   const deficitLabel = en ? "Estimated daily deficit" : "日均估算缺口";
   const weightLabel = en ? "Average weight" : "周平均体重";
   const points = data.weeks.map((week) => ({
-    day: week.start, label: `${week.start} – ${week.end}`, details: en
+    day: week.start, label: dateRangeLabel(week.start, week.end, language), details: en
       ? `Intake ${week.foodDays}/${week.days} · complete ${week.completeFood}/${week.days} · balance ${week.balanceDays}/${week.days} · weight ${week.weightDays}/${week.days}`
       : `饮食 ${week.foodDays}/${week.days} · 记全 ${week.completeFood}/${week.days} · 缺口 ${week.balanceDays}/${week.days} · 称重 ${week.weightDays}/${week.days}`,
   }));
@@ -37,8 +37,13 @@ export function ProgressAnalytics({ rows, profile, today, steps }: { rows: Row[]
         `${data.change > 0 ? "+" : ""}${number.format(data.change)} kg`}</strong></div>
     </div>
     <div className="analytics-group"><h3>{deficitLabel} · kcal</h3>
-      <AnalyticsPlot unit="kcal" label={deficitLabel} kind="bars" zero showLegend={false} selectedDay={selectedWeek} onSelectDay={setSelected}
-        series={[{ label: deficitLabel, color: "var(--accent)" }]} points={points.map((point, i) => ({ ...point, values: [data.weeks[i].deficit] }))}/>
+      <AnalyticsPlot unit="kcal" label={deficitLabel} kind="bars" zero selectedDay={selectedWeek} onSelectDay={setSelected}
+        series={[{ label: en ? "Deficit" : "缺口", color: "var(--flexible-deficit)" },
+          { label: en ? "Surplus" : "盈余", color: "var(--flexible-surplus)" }]}
+        points={points.map((point, i) => {
+          const value = data.weeks[i].deficit;
+          return { ...point, values: [value != null && value >= 0 ? value : null, value != null && value < 0 ? value : null] };
+        })}/>
     </div>
     <div className="analytics-group"><h3>{weightLabel} · kg</h3>
       <AnalyticsPlot unit="kg" label={weightLabel} showLegend={false} selectedDay={selectedWeek} onSelectDay={setSelected}
@@ -101,12 +106,12 @@ export function BodyMetrics({ items, today, demo, save }: {
     </div>
     {points.length > 1 ? <AnalyticsPlot label={metricLabel} unit={unit} series={[{ label: metricLabel, color: "var(--blue)" }]}
       calendar connect points={points.map(({ day, value }) => ({ day, values: [value] }))}/> :
-      <p className="analytics-empty">{points.length ? `${number.format(points[0].value)} ${unit} · ${compactDay(points[0].day)}. ` : ""}
+      <p className="analytics-empty">{points.length ? `${number.format(points[0].value)} ${unit} · ${compactDay(points[0].day, language)}. ` : ""}
         {en ? "A trend appears after two measured dates from the same source." : "同一来源至少记录两个测量日后显示趋势。"}</p>}
     {!example && values.length > 0 && <details className="analytics-food-sources" open={history} onToggle={(event) => setHistory(event.currentTarget.open)}>
       <summary>{en ? "Measurement history" : "测量历史"}</summary>
       {history && [...values].sort((a, b) => b.day.localeCompare(a.day)).map((item) => <div className="history-row body-history" key={item.id}>
-        <span>{compactDay(item.day)} · {sources[item.source]}</span>
+        <span>{compactDay(item.day, language, true)} · {sources[item.source]}</span>
         <strong>{[item.waist === undefined ? "" : `${number.format(item.waist)} cm`, item.fat === undefined ? "" : `${number.format(item.fat)}%`].filter(Boolean).join(" · ")}</strong>
         <button className="text-link" onClick={() => setEditor(item)}>{en ? "Edit" : "编辑"}</button>
       </div>)}</details>}

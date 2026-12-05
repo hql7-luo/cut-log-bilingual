@@ -11,7 +11,7 @@ import { FlexibleMealEditor, FlexibleMeals } from "./flexible-meals";
 import { downloadCsv } from "../lib/export";
 import { DEFAULT_PROFILE, makeId, recordsOf, type Change,
   type FoodDraft, type LogRow, type Meal, type Profile, type Row } from "../lib/model";
-import { foodTotals, normalize, sum, whole } from "../lib/nutrition";
+import { foodTotals, normalize, number, sum, whole } from "../lib/nutrition";
 import { CLOUD_ENABLED, DEMO_EDITION } from "../lib/public-config";
 import { linkedExerciseId, matchingStrengthHistories, strengthEntries, strengthHistorySetup } from "../lib/strength";
 import { readLocalDraft } from "../lib/local-draft";
@@ -87,7 +87,7 @@ function FoodHistory({ today, day, stats, onFoodComplete, rows, presets, open, e
   copy: (meal: Meal, rows: LogRow<"food">[]) => void; deletePreset: (row: LogRow<"food_preset">) => void; removeTag: (meal: Meal) => void;
 }) {
   const { language, t } = useLanguage();
-  const label = day === today ? t("今天") : day === shiftDay(today, -1) ? t("昨天") : compactDay(day);
+  const label = day === today ? t("今天") : day === shiftDay(today, -1) ? t("昨天") : compactDay(day, language);
   const entries = rows.filter(({ payload }) => payload.day === day);
   const total = sum(entries.flatMap(({ payload }) => foodTotals(payload)?.total ?? []));
   return <div className={presets.length ? "subpage-grid food-daily-layout" : "dashboard-column"}>
@@ -95,7 +95,7 @@ function FoodHistory({ today, day, stats, onFoodComplete, rows, presets, open, e
       <CardHead title={t`${label}的饮食`} icon="bowl"/>
       {entries.length ? <>
         <div className="history-totals"><strong>{whole.format(total.kcal)} kcal</strong>
-          <span>{t("蛋白质")} {whole.format(total.protein)} {t("g · 碳水")} {whole.format(total.carbs)} {t("g · 脂肪")} {whole.format(total.fat)} g</span></div>
+          <span>{t("蛋白质")} {number.format(total.protein)} {t("g · 碳水")} {number.format(total.carbs)} {t("g · 脂肪")} {number.format(total.fat)} g</span></div>
         <div className="inline-actions wrap food-day-review">
           <span className="fine">{intakeStatus(stats, language)}</span>
           {(stats.foodMarked || (stats.kcal !== null && stats.uncomputedFood === 0)) && <details className="food-completion-actions">
@@ -166,7 +166,7 @@ function Tracker() {
   const viewedDay = recordDay ?? today;
   const sleep = useSleep(auth, today, (page === "progress" || page === "training" || page === "food") ? today : viewedDay, page === "today" || page === "sleep" || page === "progress" || page === "training" || page === "food", page === "sleep" && sleepRange === 90 ? 90 : 30);
   const historicalOverview = page === "today" && viewedDay !== today;
-  const pageTitle = historicalOverview ? t`${compactDay(viewedDay)} 总览` : page === "sleep" && language === "en" ? "Sleep" : t(nav.find(({ id }) => id === page)!.title);
+  const pageTitle = historicalOverview ? t`${compactDay(viewedDay, language)} 总览` : page === "sleep" && language === "en" ? "Sleep" : t(nav.find(({ id }) => id === page)!.title);
   const selectDay = (day: string) => setRecordDay(day);
 
   // Step through calendar days and resume the live overview on today's date.

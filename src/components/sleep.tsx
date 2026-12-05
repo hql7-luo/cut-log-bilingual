@@ -4,7 +4,7 @@ import { EventContext } from "./health-events";
 
 import type { StepIndex } from "../lib/steps";
 import { useState } from "react";
-import { dateTitle, isDay, shiftDay } from "../lib/dates";
+import { compactDay, dateTitle, isDay, shiftDay } from "../lib/dates";
 import { sleepDay, sleepClock, sleepDuration, sleepStamp, sleepSyncFreshness, sleepTrend, type Night } from "../lib/sleep";
 import { recordsOf, type Profile, type Row, type SleepSegments } from "../lib/model";
 import type { SleepView } from "../lib/use-sleep";
@@ -197,7 +197,7 @@ function SleepSyncStatus({ sync, today }: { sync: NonNullable<SleepView["sync"]>
         {summary.latest_observed_at ? <time dateTime={summary.latest_observed_at}>{sleepStamp(summary.latest_observed_at)} PT</time> : "—"}
       </dd></div>
       <div><dt>{en ? "Latest wake date" : "最近醒来日期"}</dt><dd>
-        {summary.latest_wake_day ? <time dateTime={summary.latest_wake_day}>{summary.latest_wake_day}</time> : "—"}
+        {summary.latest_wake_day ? <time dateTime={summary.latest_wake_day}>{compactDay(summary.latest_wake_day, language, true)}</time> : "—"}
       </dd></div>
       <div><dt>{en ? "Last 7 / 30 days" : "近 7 / 30 天记录"}</dt><dd>{summary.coverage_7}/7 · {summary.coverage_30}/30</dd></div>
     </dl>}

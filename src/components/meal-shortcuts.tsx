@@ -47,8 +47,8 @@ export function MealShortcuts({ rows, saved, today, selected, preview, save, rem
     {expanded && <div className="analytics-group">
       <div className="form-grid">
         <Field label={en ? "Copy from" : "餐食来源"}><select value={source} onChange={(event) => setSource(event.target.value as typeof source)}>
-          <option value="selected">{en ? "Selected date" : "所选日期"} · {compactDay(selected)}</option>
-          <option value="yesterday">{en ? "Yesterday" : "昨天"} · {compactDay(shiftDay(today, -1))}</option>
+          <option value="selected">{en ? "Selected date" : "所选日期"} · {compactDay(selected, language)}</option>
+          <option value="yesterday">{en ? "Yesterday" : "昨天"} · {compactDay(shiftDay(today, -1), language)}</option>
         </select></Field>
         <Field label={en ? "Meal" : "餐次"}><select value={chosenMeal} onChange={(event) => setMeal(event.target.value as Meal)}>
           {MEALS.map((value) => <option key={value} value={value} disabled={dayMeals.length > 0 && !dayMeals.some(({ payload }) => payload.meal === value)}>
