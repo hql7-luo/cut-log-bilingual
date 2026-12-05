@@ -36,7 +36,9 @@ export function sampleSteps(through: string) {
     if (index % 13 === 7) return [];
     const day = shiftDay(through, -index);
     const stamp = day + "T20:00:00Z";
-    return [{ day, steps: index === 0 ? 11_300 : index === 5 ? 0 : 3100 + (index * 811) % 5400,
+    const active = [1, 3, 5].includes(index % 7);
+    const daily = (active ? 6300 : 2900) + (index * 863) % (active ? 6100 : 5100);
+    return [{ day, steps: index === 0 ? 6800 : index === 5 ? 0 : daily,
       override_steps: null, is_final: index > 0, observed_at: stamp, received_at: stamp }];
   }).flat();
 }

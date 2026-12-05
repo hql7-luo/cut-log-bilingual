@@ -1,4 +1,4 @@
-import { compactDay, dayIndex, monthTitle, shiftDay, weekStart } from "./dates.ts";
+import { dateRangeLabel, dayIndex, monthTitle, shiftDay, weekStart } from "./dates.ts";
 import { accumulatedEnergy, deficitGoal, estimateDayEnergy, suggestedIntake } from "./energy.ts";
 import { assessFoodDay, foodHistory, FOOD_HISTORY_DAYS } from "./food-completeness.ts";
 import type { Language } from "./locale.ts";
@@ -23,9 +23,9 @@ export function calendarPeriod(day: string, view: CalendarView, language: Langua
   if (view === "week") {
     const start = weekStart(day);
     const end = shiftDay(start, 6);
-    const label = start.slice(0, 4) === end.slice(0, 4)
-      ? `${year}${language === "zh" ? " 年" : ""} · ${compactDay(start)}–${compactDay(end)}`
-      : `${start.slice(0, 4)}/${compactDay(start)}–${end.slice(0, 4)}/${compactDay(end)}`;
+    const dates = dateRangeLabel(start, end, language);
+    const label = start.slice(0, 4) !== end.slice(0, 4) ? dates :
+      language === "en" ? `${dates}, ${year}` : `${year}年 · ${dates}`;
     return { start, end, label };
   }
   const quarter = Math.ceil(month / 3);
@@ -33,7 +33,7 @@ export function calendarPeriod(day: string, view: CalendarView, language: Langua
   const end = shiftDay(shiftMonth(start, view === "quarter" ? 3 : 1), -1);
   const label = language === "en"
     ? view === "quarter" ? `Q${quarter} ${year}` : `${monthTitle(start, language)} ${year}`
-    : view === "quarter" ? `${year} 年第 ${quarter} 季度` : `${year} 年 ${month} 月`;
+    : view === "quarter" ? `${year}年第${quarter}季度` : `${year}年${month}月`;
   return { start, end, label };
 }
 

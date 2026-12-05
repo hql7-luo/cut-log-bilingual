@@ -1,5 +1,5 @@
 import { makeId, rowKey, type Change, type Row } from "./model.ts";
-import { sampleFoodPresets, sampleRows, sampleStrengthRows } from "./sample.ts";
+import { sampleRows } from "./sample.ts";
 import { analyticsRows } from "./analytics.ts";
 import { sampleSteps, type StepDay } from "./steps.ts";
 import type { Mutation } from "./supabase.ts";
@@ -11,6 +11,7 @@ export type Snapshot = {
   cursor: number;
   pulled: boolean;
   sampleVersion?: number;
+  sampleDay?: string;
   demoSteps?: StepDay[];
 };
 
@@ -20,21 +21,20 @@ export function initialSnapshot(scope: string, today: string) {
   const snapshot = emptySnapshot();
   if (scope === "guest") {
     for (const row of sampleRows(today)) snapshot.rows[rowKey(row)] = row;
-    snapshot.sampleVersion = 3;
+    snapshot.sampleVersion = 4;
+    snapshot.sampleDay = today;
   }
   return snapshot;
 }
 
-// Refresh old example-only sessions once. Keep real entries and cleared demos as they are.
-function updateExamples(saved: Snapshot, scope: string, today: string): Snapshot {
-  if (scope !== "guest" || (saved.sampleVersion ?? 0) >= 3 || !Object.values(saved.rows).some((row) => row.sample)
-    || Object.values(saved.rows).some((row) => !row.sample)) return saved;
-  const rows = { ...saved.rows };
-  if ((saved.sampleVersion ?? 0) < 2) {
-    for (const row of sampleStrengthRows(today)) rows[rowKey(row)] ??= row;
-  }
-  for (const row of sampleFoodPresets()) rows[rowKey(row)] ??= row;
-  return { ...saved, rows, sampleVersion: 3 };
+// Only untouched example-only snapshots can follow the moving demo date.
+export function updateExamples(saved: Snapshot, scope: string, today: string) {
+  if (scope !== "guest" || saved.pending.length || saved.demoSteps?.length) return saved;
+  const rows = Object.values(saved.rows);
+  if (!rows.length || rows.some((row) => !row.sample)) return saved;
+  if ((saved.sampleVersion ?? 0) >= 4 && (!saved.sampleDay || saved.sampleDay === today)) return saved;
+  const examples = initialSnapshot(scope, today);
+  return { ...saved, rows: examples.rows, sampleVersion: examples.sampleVersion, sampleDay: examples.sampleDay };
 }
 
 export function visibleRows(snapshot: Snapshot) {
@@ -59,7 +59,7 @@ export function applyChanges(snapshot: Snapshot, changes: Change[], isCloud: boo
       else rows[key] = { ...change, revision: 0, cursor: 0 };
     }
   }
-  return { ...snapshot, rows, pending };
+  return { ...snapshot, rows, pending, sampleDay: !isCloud && changes.length ? undefined : snapshot.sampleDay };
 }
 
 export function mergeRemote(snapshot: Snapshot, rows: Row[], advance: boolean) {
@@ -134,7 +134,7 @@ export async function updateSnapshot(scope: string, today: string, change: (befo
 export function visibleDemoSteps(snapshot: Snapshot, today: string) {
   const rows = visibleRows(snapshot);
   const useSamples = rows.some((row) => row.sample) && analyticsRows(rows) === rows;
-  const dates = new Map((useSamples ? sampleSteps(today) : []).map((row) => [row.day, row]));
+  const dates = new Map((useSamples ? sampleSteps(snapshot.sampleDay ?? today) : []).map((row) => [row.day, row]));
   for (const row of snapshot.demoSteps ?? []) dates.set(row.day, row);
   return [...dates.values()];
 }
