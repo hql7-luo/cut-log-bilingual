@@ -263,6 +263,9 @@ html[lang="en"] .calendar-day span { white-space: normal; text-align: center; ov
   .energy-average-label { display: none; }
   .energy-average-compact { display: inline; }
 }
+@media (max-width: 340px) {
+  .energy-average { font-size: .6875rem; }
+}
 .energy-measures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 9px; }
 .energy-measures dt { color: var(--muted); font-size: .8125rem; }
 .energy-measures dd { margin: 0; color: var(--soft); font-weight: var(--weight-value); font-size: var(--type-stat); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
