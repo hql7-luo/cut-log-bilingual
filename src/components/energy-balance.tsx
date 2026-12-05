@@ -95,11 +95,14 @@ export function IntakeSuggestion({ day }: { day: CalendarDayStats }) {
 }
 
 // Averages share the historical calculation and keep its coverage next to each figure.
-export function BalanceAverages({ rows, profile, day, today, steps, embedded = false }: { rows: Row[]; profile: Profile; day: string; today: string; steps: StepIndex; embedded?: boolean }) {
+export function BalanceAverages({ rows, profile, day, today, steps, recentWeek, embedded = false }: {
+  rows: Row[]; profile: Profile; day: string; today: string; steps: StepIndex;
+  recentWeek?: ReturnType<typeof historicalEnergyStats>; embedded?: boolean;
+}) {
   const { language, t } = useLanguage();
   const copy = energyCopy[language];
-  const periods = useMemo(() => [7, 30].map((window) => historicalEnergyStats(rows, profile, day, today, window, steps)),
-    [rows, profile, day, today, steps]);
+  const periods = useMemo(() => [recentWeek ?? historicalEnergyStats(rows, profile, day, today, 7, steps),
+    historicalEnergyStats(rows, profile, day, today, 30, steps)], [rows, profile, day, today, steps, recentWeek]);
   const content = <>
     <dl>{periods.map(({ window, estimatedDays, estimatedAverage, completeFoodDays }) => <div key={window}>
       <dt>{language === "en" ? `${window} days` : `近 ${window} 天`}</dt>

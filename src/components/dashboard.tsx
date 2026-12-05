@@ -3,7 +3,7 @@ import { useLanguage } from "./language";
 import { MEALS, MEAL_LABELS, MUSCLE_LABELS, WORKOUT_LABELS, workoutMuscles,
   type LogRow, type Meal, type Profile, type Row, type Workout } from "../lib/model";
 import { foodTotals, MACROS, NUTRIENT_LABEL, number, nutritionEvidence, nutritionOriginLabels, portionText, sourceLabel, sum, whole } from "../lib/nutrition";
-import type { CalendarDayStats } from "../lib/calendar";
+import { historicalEnergyStats, type CalendarDayStats } from "../lib/calendar";
 import { compactDay, dateTitle } from "../lib/dates";
 import { reviewYesterdayFood, wasFoodReviewHandled, type FoodReviewSnapshot } from "../lib/food-reminder";
 import { readLocalDraft, writeLocalDraft } from "../lib/local-draft";
@@ -17,7 +17,7 @@ import { trend } from "../lib/trends";
 import type { StepDay, StepIndex } from "../lib/steps";
 import type { StepHistoryView } from "../lib/use-sleep";
 import { WalkingEnergy } from "./walking-energy";
-import { BalanceAverages, balanceKind, energyCopy, intakeStatus } from "./energy-balance";
+import { BalanceAverages, balanceAmount, balanceKind, energyCopy, intakeStatus } from "./energy-balance";
 import { Button, CardHead, Empty, Icon, IconButton, type IconName } from "./ui";
 import { WeightPlot } from "./weight-plot";
 import { WorkoutMeasurementsSummary } from "./workout-measurements";
@@ -231,6 +231,11 @@ function Budget({ day, records, profile, today, onFoodComplete, steps, flexibleD
   const nutritionLabel = t(`${range}营养`);
   const balance = day.projectedBalance ?? day.estimatedBalance;
   const balanceState = balance === null ? null : balanceKind(balance);
+  // Match the calendar window and recompute when historical food, workouts or steps change.
+  const recentWeek = useMemo(() => historicalEnergyStats(records, profile, day.day, today, 7, steps),
+    [records, profile, day.day, today, steps]);
+  const average = recentWeek.estimatedAverage;
+  const averageState = average === null ? null : balanceKind(average);
   const balanceLabel = isToday ? (language === "en" ? "Est. full-day balance" : "全天预计热量差")
     : (language === "en" ? "Historical estimated balance" : "历史日估算热量差");
   const measures = [
@@ -249,6 +254,11 @@ function Budget({ day, records, profile, today, onFoodComplete, steps, flexibleD
         <dt>{balanceLabel}{balanceState && <> · {t(balanceState)}</>}</dt>
         {balance === null ? <dd className="fine">{copyEnergy.noComparison}</dd> :
           <dd><strong>{whole.format(Math.abs(balance))}</strong><small>kcal</small></dd>}
+        <dt className="energy-average-label">{language === "en" ? "7-day daily average" : "近7日日均热量差"}</dt>
+        <dd className="energy-average" data-tone={averageState === "缺口" ? "deficit" : averageState === "盈余" ? "surplus" : undefined}>
+          <span>{balanceAmount(average, t)}</span>
+          <small>{language === "en" ? `${recentWeek.estimatedDays}/7 days estimated` : `估算覆盖 ${recentWeek.estimatedDays}/7 天`}</small>
+        </dd>
       </div>
     </dl>
     <dl className="energy-measures">{measures.map(({ label, value }) => <div key={label}>
@@ -274,7 +284,7 @@ function Budget({ day, records, profile, today, onFoodComplete, steps, flexibleD
       <summary>{language === "en" ? "Nutrition details" : "营养详情"}</summary>
       <DailyBalanceStatus day={day} onFoodComplete={onFoodComplete} embedded/>
       {!isToday && target && <p className="fine">{day.targetSaved ? copy.savedTarget : copy.currentTarget}</p>}
-      <BalanceAverages rows={records} profile={profile} day={day.day} today={today} steps={steps} embedded/>
+      <BalanceAverages rows={records} profile={profile} day={day.day} today={today} steps={steps} recentWeek={recentWeek} embedded/>
       <TrainingEstimateNotes day={day} isToday={isToday} embedded/>
     </details>
   </section>;
