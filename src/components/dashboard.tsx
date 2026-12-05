@@ -234,14 +234,17 @@ function SevenDayDeficit({ week, goal }: { week: ReturnType<typeof historicalEne
     above: en ? "Above goal" : "高于目标",
     met: en ? "On target" : "已达标",
   }[status];
+  const shortStatus = { insufficient: "No data", provisional: "Est.", below: "Below", above: "Above", met: "On target" }[status];
   const goalText = goal.min === goal.max ? whole.format(goal.min) : [goal.min, goal.max].map((kcal) => whole.format(kcal)).join("–");
-  const coverage = en ? [estimatedDays, window].join("/") + " days" : [estimatedDays, window].join("/") + "天";
+  const coverage = [estimatedDays, window].join("/");
   const explanation = en ? "Estimated coverage" : "估算覆盖";
   return <p className="energy-average" title={explanation + " · " + week.start + " – " + week.end}>
     <span className="energy-average-label">{label}</span><span className="energy-average-compact">{compactLabel}</span>
     {en ? ": " : "："}<strong data-tone={kind === "缺口" ? "deficit" : kind === "盈余" ? "surplus" : undefined}>
       {average === null ? "—" : whole.format(Math.abs(average))}
-    </strong>{" / "}{goalText} kcal · <span data-status={status}>{statusLabel}</span> · <span aria-label={explanation + " " + coverage}>{coverage}</span>
+    </strong>{" / "}{goalText} kcal · <span data-status={status}>
+      {en ? <><span className="energy-average-label">{statusLabel}</span><span className="energy-average-compact">{shortStatus}</span></> : statusLabel}
+    </span> · <span aria-label={explanation + " " + coverage}>{coverage}{en ? <span className="energy-average-label"> days</span> : "天"}</span>
   </p>;
 }
 
@@ -287,7 +290,8 @@ function NutritionMacros({ day, profile, foods }: {
             {total !== null && total > 0 && grams !== null && <progress className="macro-source-share" aria-hidden="true"
               max={total} value={Math.min(total, grams)}/>}
           </li>)}</ul>
-          <div className="macro-source-row macro-source-total"><span>{en ? "Total" : "合计"}</span>
+          <div className="macro-source-row macro-source-total"><span>{sources.some(({ missing }) => missing)
+            ? (en ? "Known total" : "已知合计") : (en ? "Total" : "合计")}</span>
             <strong>{total === null ? "—" : number.format(total) + " g"}</strong></div>
         </>}
       </>}
