@@ -3,7 +3,7 @@ import test from "node:test";
 import { isDay, shiftDay, todayLA, weekStart } from "../src/lib/dates.ts";
 import { DEFAULT_PROFILE, dailyTarget, energyEstimate, recordsOf } from "../src/lib/model.ts";
 import { CATALOG } from "../src/lib/catalog.ts";
-import { foodTotals, nutrition, round, withNutritionTotals } from "../src/lib/nutrition.ts";
+import { foodTotals, MACROS, nutrition, nutritionSources, round, withNutritionTotals } from "../src/lib/nutrition.ts";
 import { inferDay, parseLocal } from "../src/lib/parse-food.ts";
 import { trend, trendReview, weeklyWorkouts } from "../src/lib/trends.ts";
 import { applyChanges, emptySnapshot, mergeRemote, visibleRows } from "../src/lib/persistence.ts";
@@ -13,7 +13,7 @@ import { usdaResult } from "../src/server/usda.ts";
 import { parseProviderItems } from "../src/server/ai-output.ts";
 import { calendarPeriod, calendarStats, shiftMonth } from "../src/lib/calendar.ts";
 import { calibrateTdee } from "../src/lib/calibration.ts";
-import { activeCalibration, deficitGoal, estimateDayEnergy, estimateWorkoutEnergy, suggestedIntake, validDeficit } from "../src/lib/energy.ts";
+import { activeCalibration, deficitAverageStatus, deficitGoal, estimateDayEnergy, estimateWorkoutEnergy, suggestedIntake, validDeficit } from "../src/lib/energy.ts";
 
 test("LA midnight, DST and Monday-based weeks use calendar dates", () => {
   assert.equal(todayLA(new Date("2026-11-23T07:59:00Z")), "2026-11-22");
@@ -28,6 +28,41 @@ test("baseline waits for an adult profile and old target snapshots can still be 
   assert.equal(energyEstimate({ ...DEFAULT_PROFILE, height: 173, weight: 78, age: 25, sex: "male" }).bmr, 1741);
   assert.deepEqual(dailyTarget({ ...DEFAULT_PROFILE, protein: 160, fat: 65, calories: { strength: 2100 } }, "strength"),
     nutrition(2100, 160, 218.75, 65));
+});
+
+test("deficit-average status uses the displayed value, configured range and historical coverage", () => {
+  const goal = deficitGoal({ ...DEFAULT_PROFILE, deficitLower: 600, deficitUpper: 750 });
+  assert.equal(deficitAverageStatus(285, 7, 7, goal), "below");
+  assert.equal(deficitAverageStatus(-285, 7, 7, goal), "below");
+  assert.equal(deficitAverageStatus(599.8, 7, 7, goal), "met");
+  assert.equal(deficitAverageStatus(750, 7, 7, goal), "met");
+  assert.equal(deficitAverageStatus(751, 7, 7, goal), "above");
+  assert.equal(deficitAverageStatus(650, 7, 7, { min: 650, max: 650 }), "met");
+  assert.equal(deficitAverageStatus(650, 6, 7, goal), "provisional");
+  assert.equal(deficitAverageStatus(null, 0, 7, goal), "insufficient");
+});
+
+test("macro sources group and sort known portions, mark missing nutrition and agree with the daily intake", () => {
+  const day = "2026-11-22";
+  const portion = parseLocal("200g 米饭")[0];
+  const entry = (name, values) => ({
+    ...withNutritionTotals({ ...portion, name }, values),
+    day, meal: "lunch", time: 1,
+  });
+  const chicken = entry("Chicken", nutrition(140, 30, 0, 2));
+  const egg = entry("Egg", nutrition(70, 6, 1, 5));
+  const entries = [chicken, egg, entry("chicken", nutrition(70, 15, 0, 1)),
+    { ...egg, spec: null }, entry("Oil", nutrition(45, 0, 0, 5)), { ...portion, name: "Unknown", spec: null, day }];
+  const rows = entries.map((payload, i) => ({ kind: "food", id: String(i), payload }));
+  const total = calendarStats(rows, DEFAULT_PROFILE, day, day, day).days[0].nutritionIntake;
+  assert.deepEqual(nutritionSources(entries, "protein"), [
+    { name: "Chicken", grams: 45, missing: false }, { name: "Egg", grams: 6, missing: true },
+    { name: "Oil", grams: 0, missing: false }, { name: "Unknown", grams: null, missing: true },
+  ]);
+  for (const macro of MACROS) {
+    const knownGrams = nutritionSources(entries, macro).flatMap(({ grams }) => grams === null ? [] : [grams]);
+    assert.equal(knownGrams.reduce((sum, grams) => sum + grams, 0), total[macro]);
+  }
 });
 
 // A single daily marker stores the budget used when the food log was completed.
