@@ -230,6 +230,7 @@ function Budget({ day, records, profile, today, onFoodComplete, steps, flexibleD
   const range = isToday ? "今日" : "当天";
   const nutritionLabel = t(`${range}营养`);
   const balance = day.projectedBalance ?? day.estimatedBalance;
+  const balanceState = balance === null ? null : balanceKind(balance);
   const balanceLabel = isToday ? (language === "en" ? "Est. full-day balance" : "全天预计热量差")
     : (language === "en" ? "Historical estimated balance" : "历史日估算热量差");
   const measures = [
@@ -244,8 +245,8 @@ function Budget({ day, records, profile, today, onFoodComplete, steps, flexibleD
         <dt>{overBudget ? copy.overBudget : copy.budgetLeft}</dt>
         {left === null ? <dd className="fine">—</dd> : <dd><strong>{whole.format(Math.abs(left))}</strong><small>kcal</small></dd>}
       </div>
-      <div className="energy-primary energy-balance" data-tone={balance === null ? undefined : balance < 0 ? "deficit" : balance > 0 ? "surplus" : undefined}>
-        <dt>{balanceLabel}{balance !== null && <> · {t(balanceKind(balance))}</>}</dt>
+      <div className="energy-primary energy-balance" data-tone={balanceState === "缺口" ? "deficit" : balanceState === "盈余" ? "surplus" : undefined}>
+        <dt>{balanceLabel}{balanceState && <> · {t(balanceState)}</>}</dt>
         {balance === null ? <dd className="fine">{copyEnergy.noComparison}</dd> :
           <dd><strong>{whole.format(Math.abs(balance))}</strong><small>kcal</small></dd>}
       </div>

@@ -233,7 +233,7 @@ export function AnalyticsPlot({ points, series, unit, kind = "line", reference, 
           }}/>
         {(duration || barLabels) ? <div className="analytics-slot-labels" aria-hidden="true">{points.map((point, i) =>
           <span key={point.day} data-state={point.state} style={{ left: `${x(i) / width * 100}%` }}>
-            {(!sparseSlots || i % 2 === 0 || i === points.length - 1 && points.length % 2 === 1) && dateText(point)}
+            {(!sparseSlots || i === points.length - 1 || (i % 2 === 0 && i < points.length - 2)) && dateText(point)}
             {point.marker && <i className="flexible-dot" data-source={point.marker === "automatic" ? "automatic" : "manual"}/>}
             {point.axisCaption && <small>{point.axisCaption}</small>}
           </span>)}</div> : <div className="analytics-x" aria-hidden="true">{dateTicks.map((i) =>
