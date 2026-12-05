@@ -94,7 +94,6 @@
 @container (max-width: 335px) {
   .strength-filter-row { grid-template-columns: minmax(0, 1fr); gap: 7px; }
   .strength-plot-years [data-align="middle"] { display: none; }
-  .strength-plot-years span { font-size: .6875rem; }
 }
 
 /* Keep history actions with their exercise filter. */
