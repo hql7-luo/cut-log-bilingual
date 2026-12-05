@@ -75,6 +75,22 @@ test("same-day updates recalculate once and historical totals preserve a saved t
   assert.equal(accumulatedEnergy(daily.energy, yesterday, now), null);
 });
 
+// Reuse the same completed-day window for today's card and historical selection.
+test("the seven-day average skips missing days and anchors to the selected completed day", () => {
+  const start = shiftDay(today, -7);
+  const older = shiftDay(today, -8);
+  const recorded = [food(older), food(start), food(yesterday), food(today)];
+  const history = (rows, date = today, steps) => historicalEnergyStats(rows, profile, date, today, 7, steps);
+  const current = history(recorded);
+  assert.deepEqual([current.start, current.end, current.estimatedDays], [start, yesterday, 2]);
+  assert.deepEqual(history(recorded.slice(0, 3)), current);
+  assert.equal(history([food(today)]).estimatedAverage, null);
+  assert.equal(history(recorded, start).end, start);
+  assert.equal(history(recorded, start).estimatedDays, 2);
+  const correctedSteps = new Map([[yesterday, snapshot(8000, yesterday)]]);
+  assert.equal(history(recorded, today, correctedSteps).estimatedAverage, current.estimatedAverage + 39);
+});
+
 test("calibration separates only verified full step windows and never adds to a legacy baseline", () => {
   const rows = Array.from({ length: 30 }, (_, index) => {
     const day = shiftDay(today, index - 30);
