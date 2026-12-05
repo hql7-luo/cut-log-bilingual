@@ -37,7 +37,7 @@ function markFoodDay(day, target) {
 
 test("calendar totals distinguish logged, marked and comparable dates", () => {
   assert.deepEqual(calendarPeriod("2024-02-29", "quarter"), {
-    start: "2024-01-01", end: "2024-03-31", label: "2024 年第 1 季度",
+    start: "2024-01-01", end: "2024-03-31", label: "2024年第1季度",
   });
   assert.equal(shiftMonth("2026-01-31", 1), "2026-02-01");
   const first = "2026-01-06";
