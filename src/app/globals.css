@@ -252,11 +252,17 @@ html[lang="en"] .calendar-day span { white-space: normal; text-align: center; ov
 .energy-balance strong { color: var(--accent-text); }
 .energy-balance[data-tone="deficit"] strong { color: var(--good); }
 .energy-balance[data-tone="surplus"] strong { color: var(--amber); }
-.energy-average-label { margin-top: 4px; font-size: var(--type-note); }
-.energy-average > span { color: var(--soft); font-size: .875rem; font-weight: 650; font-variant-numeric: tabular-nums; }
-.energy-average[data-tone="deficit"] > span { color: var(--good); }
-.energy-average[data-tone="surplus"] > span { color: var(--amber); }
-.energy-average small { color: var(--muted); }
+.energy-average { margin-top: 4px; color: var(--muted); font-size: var(--type-note); line-height: 1.5;
+  white-space: nowrap; overflow-x: auto; font-variant-numeric: tabular-nums; }
+.energy-average-compact { display: none; }
+.energy-average strong { color: var(--soft); font-weight: var(--weight-title); }
+.energy-average strong[data-tone="deficit"], .energy-average [data-status="met"] { color: var(--good); }
+.energy-average strong[data-tone="surplus"], .energy-average [data-status="below"], .energy-average [data-status="above"] { color: var(--amber); }
+@media (max-width: 400px) {
+  .energy-average { font-size: var(--type-axis); }
+  .energy-average-label { display: none; }
+  .energy-average-compact { display: inline; }
+}
 .energy-measures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 9px; }
 .energy-measures dt { color: var(--muted); font-size: .8125rem; }
 .energy-measures dd { margin: 0; color: var(--soft); font-weight: var(--weight-value); font-size: var(--type-stat); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -286,14 +292,33 @@ html[lang="en"] .calendar-day span { white-space: normal; text-align: center; ov
 .macro { --macro: var(--nutrition-protein); min-width: 0; }
 .macro.carbs { --macro: var(--nutrition-carbs); }
 .macro.fat { --macro: var(--nutrition-fat); }
-.macro-title { color: var(--soft); font-size: .875rem; display: flex; gap: 6px; align-items: center; white-space: nowrap; }
-.macro-title > span { width: 7px; height: 7px; border-radius: 50%; background: var(--macro); }
-.macro p { line-height: 1.15; margin: 8px 0; white-space: nowrap; }
-.macro p strong { font-size: clamp(1rem,4.15vw,1.42rem); letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
-.macro p span { font-size: clamp(.75rem,2.8vw,.82rem); color: var(--muted); }
-.macro small { color: var(--muted); white-space: nowrap; font-size: .75rem; }
+.macro-trigger { position: relative; text-align: start; align-self: start; min-height: 44px; border-radius: 6px; cursor: pointer; }
+.macro-trigger::before { position: absolute; inset: -4px; border-radius: 8px; pointer-events: none;
+  content: ""; z-index: 0; opacity: 0; background: var(--inset); }
+.macro-trigger > * { position: relative; }
+.macro-trigger[aria-expanded="true"]::before { opacity: 1; }
+@media (hover: hover) {
+  .macro-trigger:hover::before { opacity: 1; }
+}
+.macro-title { color: var(--soft); font-size: .875rem; display: flex; gap: 5px; align-items: center; white-space: nowrap; }
+.macro-title > span { flex: 0 0 7px; height: 7px; border-radius: 50%; background: var(--macro); }
+.macro-title svg { flex-shrink: 0; color: var(--muted); }
+.macro-trigger[aria-expanded="true"] .macro-title svg { transform: rotate(180deg); }
+.macro-figure { display: block; line-height: 1.15; margin: 8px 0; white-space: nowrap; }
+.macro-figure strong { font-size: clamp(1rem,4.15vw,1.42rem); letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
+.macro-figure span { font-size: clamp(.75rem,2.8vw,.82rem); color: var(--muted); }
+.macro small { color: var(--muted); font-size: .75rem; }
 .macro .macro-balance { display: block; margin-top: 3px; white-space: normal; line-height: 1.3; }
 .macro .macro-balance[data-met="true"] { color: var(--good); font-weight: 650; }
+.macro-sources { margin-top: 13px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--inset); }
+.macro-sources h3 { margin-bottom: 5px; color: var(--soft); font-size: .875rem; font-weight: var(--weight-title); }
+.macro-sources ul { display: grid; gap: 7px; }
+.macro-source-row { display: flex; justify-content: space-between; align-items: baseline; gap: 5px 10px; font-size: var(--type-note); }
+.macro-source-row span { min-width: 0; overflow-wrap: anywhere; }
+.macro-source-row strong { white-space: nowrap; font-weight: var(--weight-value); font-variant-numeric: tabular-nums; }
+.macro-source-row small { text-align: end; }
+.macro-source-share { height: 3px; margin-top: 3px; }
+.macro-source-total { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border); }
 .workout-draft-badge { color: var(--accent); font-size: .72rem; white-space: nowrap; }
 progress { display: block; appearance: none; width: 100%; height: 6px; border-radius: 999px; background: var(--track); overflow: hidden; border: 0; }
 progress::-webkit-progress-bar { background: var(--track); border-radius: 999px; }
