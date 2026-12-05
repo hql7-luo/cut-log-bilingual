@@ -252,6 +252,11 @@ html[lang="en"] .calendar-day span { white-space: normal; text-align: center; ov
 .energy-balance strong { color: var(--accent-text); }
 .energy-balance[data-tone="deficit"] strong { color: var(--good); }
 .energy-balance[data-tone="surplus"] strong { color: var(--amber); }
+.energy-average-label { margin-top: 4px; font-size: var(--type-note); }
+.energy-average > span { color: var(--soft); font-size: .875rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.energy-average[data-tone="deficit"] > span { color: var(--good); }
+.energy-average[data-tone="surplus"] > span { color: var(--amber); }
+.energy-average small { color: var(--muted); }
 .energy-measures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 9px; }
 .energy-measures dt { color: var(--muted); font-size: .8125rem; }
 .energy-measures dd { margin: 0; color: var(--soft); font-weight: var(--weight-value); font-size: var(--type-stat); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
