@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { compactDay, dateTitle, shiftDay, weekStart } from "../lib/dates";
+import { dateRangeLabel, dateTitle, shiftDay, weekStart } from "../lib/dates";
 import { MUSCLE_LABELS, type LogRow } from "../lib/model";
 import { formatWorkoutDuration, workoutAnalytics, workoutDurationTicks } from "../lib/workout-analytics";
 import { AnalyticsPlot, AnalyticsSelect, type PlotPoint } from "./analytics-plot";
@@ -48,7 +48,7 @@ export function WorkoutAnalytics({ rows, today }: { rows: LogRow<"workout">[]; t
     return {
       day: bucket.day,
       label: dayView ? dateTitle(bucket.day, language)
-        : `${compactDay(bucket.day)}–${compactDay(weekEnd)}${activeWeek ? ` · ${thisWeek}` : ""}`,
+        : `${dateRangeLabel(bucket.day, weekEnd, language)}${activeWeek ? ` · ${thisWeek}` : ""}`,
       axisCaption: dayView ? weekdays[language][i] : activeWeek ? thisWeek : undefined,
       values: bucket.timed ? bucket.minutes : [null, null, null],
       state,
@@ -83,7 +83,7 @@ export function WorkoutAnalytics({ rows, today }: { rows: LogRow<"workout">[]; t
       <div className="workout-week-navigation" role="group" aria-label={en ? "Select week" : "选择周"}>
         <IconButton icon="arrow" label={en ? "Previous week" : "上一周"} className="workout-week-back"
           onClick={() => setBrowsingWeek(shiftDay(dailyStart, -7))}/>
-        <strong aria-live="polite">{compactDay(dailyStart)}–{compactDay(shiftDay(dailyStart, 6))}</strong>
+        <strong aria-live="polite">{dateRangeLabel(dailyStart, shiftDay(dailyStart, 6), language)}</strong>
         <IconButton icon="arrow" label={en ? "Next week" : "下一周"} disabled={dailyStart >= currentStart}
           onClick={() => setBrowsingWeek(shiftDay(dailyStart, 7))}/>
       </div>

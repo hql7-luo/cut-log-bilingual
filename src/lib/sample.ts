@@ -1,6 +1,6 @@
 import { CATALOG } from "./catalog.ts";
 import { shiftDay, weekStart } from "./dates.ts";
-import { DEFAULT_PROFILE, type Change, type Meal, type Profile, type Row, type StrengthMove, type Workout } from "./model.ts";
+import { DEFAULT_PROFILE, targetFromCalories, type Change, type Meal, type Profile, type Row, type StrengthMove, type Workout } from "./model.ts";
 import { fromSpec, withNutritionTotals } from "./nutrition.ts";
 
 const sampleProfile = (today: string): Profile => ({
@@ -77,14 +77,6 @@ export function sampleRows(today: string): Row[] {
     name: "Oats and banana", meal: "breakfast", items: [fromSpec(CATALOG.find(({ name }) => name === "燕麦片（干）")!, 55, "g"),
       fromSpec(CATALOG.find(({ name }) => name === "香蕉")!, 1, "根")],
   } });
-  const exampleMealDay = shiftDay(today, -1);
-  eat(exampleMealDay, "lunch", "牛肉拉面", 1, "碗");
-  const ramen = rows.at(-1);
-  if (ramen?.kind === "food") add({ kind: "flexible_meal", id: `${exampleMealDay}-lunch`, payload: {
-    day: exampleMealDay, meal: "lunch", foodIds: [ramen.id], note: "",
-  } });
-  eat(shiftDay(today, -1), "breakfast", "鸡蛋", 2, "个");
-  eat(shiftDay(today, -2), "dinner", "炒牛肉", 1, "份");
 
   const back: Workout["exercises"] = [
     { name: "高位下拉", muscle: "back", weight: 100, unit: "lb", sets: 4, reps: 10 },
@@ -104,13 +96,20 @@ export function sampleRows(today: string): Row[] {
     day: shiftDay(monday, 2), kind: "basketball", exercises: [], minutes: 65, note: "", time: 0,
   } });
 
-  // Prior-week cardio and meals are fictional examples for the longer analytics views.
-  for (let week = 1; week <= 10; week++) {
-    for (const [offset, kind, minutes] of [[2, "basketball", 46 + week * 2], [4, "cycling", 22 + week]] as const) {
+  // Rotate familiar activities through the fictional history, with full rest days between them.
+  for (let week = 1; week <= 12; week++) {
+    for (const [offset, kind, minutes] of [[2, "basketball", 45 + (week * 11) % 42],
+      [4, week % 3 === 0 ? "running" : "cycling", 22 + (week * 7) % 23]] as const) {
       const day = shiftDay(monday, offset - 7 * week);
-      add({ kind: "workout", id: `example-activity-${day}`, payload: { day, kind, minutes, exercises: [], note: "", time: 0 } });
+      if (day >= shiftDay(today, -89)) add({ kind: "workout", id: `example-activity-${day}`, payload: {
+        day, kind, minutes, exercises: [], note: "", time: 0,
+      } });
     }
   }
+  const coreDay = shiftDay(today, -1);
+  add({ kind: "workout", id: "example-light-core", payload: {
+    day: coreDay, kind: "strength", strengthRole: "accessory", muscles: ["core"], minutes: 14, note: "", time: 0, exercises: [],
+  } });
   add({ kind: "workout_preset", id: "example-shoulder-plan", payload: {
     name: "Shoulder session", kind: "strength", minutes: null, note: "", exercises: [], muscles: ["shoulders"],
     strengthDetails: [{ exerciseId: "demo-shoulder-press", name: "肩推", muscle: "shoulders", mode: "dumbbell",
@@ -121,26 +120,52 @@ export function sampleRows(today: string): Row[] {
   } });
   const profile = sampleProfile(today);
   add({ kind: "profile", id: "personal", payload: profile });
-  for (const back of [3, 4, 6, 8, 10, 13, 17, 19, 23, 27, 32, 34, 40, 42, 47, 49, 53, 57, 61, 64, 69, 75, 81, 85]) {
-    const day = shiftDay(today, -back);
-    eat(day, "breakfast", "燕麦片（干）", 80, "g");
-    eat(day, "breakfast", "鸡蛋", 3, "个");
-    eat(day, "lunch", "白米饭", 2, "碗");
-    eat(day, "lunch", "鸡胸肉（熟）", 130 + back % 3 * 25, "g");
-    eat(day, "dinner", "炒牛肉", 1, "份");
-    eat(day, "snack", "乳清蛋白粉", 1, "勺");
-    add({ kind: "food_day", id: day, payload: { day } });
+  // Build varied meals from the catalog and leave explicit examples of partial and missing days.
+  for (let offset = 1; offset < 90; offset++) {
+    if (offset % 13 === 6 || offset === 17 || offset === 46) continue;
+    const day = shiftDay(today, -offset);
+    const menu = offset % 4;
+    const complete = offset % 9 !== 4;
+    const flexible = offset === 1 || offset % 19 === 12;
+    const active = offset % 7 === 1 || offset % 7 === 3 || offset % 7 === 5;
+    const variation = (offset * 17) % 45;
+    eat(day, "breakfast", menu === 3 ? "可颂" : "燕麦片（干）", menu === 3 ? 1 : 52 + variation / 2, menu === 3 ? "个" : "g");
+    eat(day, "breakfast", "鸡蛋", 2 + offset % 2, "个");
+    eat(day, "breakfast", menu === 1 ? "苹果" : "香蕉", 1, "个");
+    if (flexible) {
+      const first = rows.length;
+      eat(day, "lunch", "牛肉拉面", 1, "碗");
+      eat(day, "lunch", "炸鸡", offset % 2 === 0 ? 1 : 1.5, "份");
+      add({ kind: "flexible_meal", id: `${day}-lunch`, payload: {
+        day, meal: "lunch", foodIds: rows.slice(first).map(({ id }) => id),
+        source: offset % 2 === 0 ? "automatic" : "manual", note: "",
+      } });
+    } else {
+      eat(day, "lunch", menu === 2 ? "面条（熟）" : "白米饭", 205 + variation, "g");
+      eat(day, "lunch", menu === 3 ? "熟虾仁" : "鸡胸肉（熟）", 135 + variation + (active ? 35 : 0), "g");
+      eat(day, "lunch", menu === 1 ? "熟包菜" : "熟西兰花", 120 + variation, "g");
+    }
+    if (complete) {
+      eat(day, "dinner", menu === 0 ? "炒饭" : "白米饭", menu === 0 ? 1 : 175 + variation, menu === 0 ? "份" : "g");
+      eat(day, "dinner", menu === 0 ? "鸡胸肉（熟）" : "炒牛肉", menu === 0 ? 95 + variation : 1 + offset % 3 * .25, menu === 0 ? "g" : "份");
+      eat(day, "dinner", "熟西兰花", 120, "g");
+    }
+    if (active || offset % 3 === 0) eat(day, "snack", "乳清蛋白粉", 1, "勺");
+    add({ kind: "food_day", id: day, payload: {
+      day, complete,
+      target: targetFromCalories(profile, active ? 2290 + offset % 3 * 45 : 1960 + offset % 4 * 40),
+    } });
   }
 
-  for (let week = 6; week <= 12; week++) {
-    const day = shiftDay(today, -week * 7);
-    add({ kind: "weight", id: day, payload: { day, kg: 76.5 + (week - 5) * .21 } });
+  // A gradual fictional trend with ordinary variation, sampled on most weekdays.
+  for (let offset = 89; offset >= 0; offset--) {
+    if (offset % 7 === 2 || offset % 7 === 6 || offset === 1) continue;
+    const day = shiftDay(today, -offset);
+    const noise = Math.sin(offset * 1.37) * .27 + Math.cos(offset / 4.5) * .22;
+    const kg = Math.round((74.6 + offset * .041 + noise) * 10) / 10;
+    add({ kind: "weight", id: day, payload: { day, kg } });
   }
-  const weights = [76.6, 76.5, 76.7, 76.3, 76.2, 76.3, 76.15, 76.2, 76.05, 75.95, 75.8, 75.85, 75.7, 75.8, 75.5, 75.4, 75.3, 75.35, 75];
-  for (let i = 0; i < weights.length; i++) {
-    const day = shiftDay(today, (i - weights.length + 1) * 2);
-    add({ kind: "weight", id: day, payload: { day, kg: weights[i] } });
-  }
+
   return [...rows, ...sampleStrengthRows(today), ...sampleFoodPresets()];
 }
 

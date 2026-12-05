@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { dateRangeLabel } from "../lib/dates";
 import { BACKUP_KINDS, MAX_BACKUP_BYTES, backupDates, createBackup, demoBackupData, parseBackup, planLocalRestore,
   type Backup, type RestoreCounts } from "../lib/backup";
 import { DEMO_EDITION } from "../lib/public-config";
@@ -149,7 +150,7 @@ export function BackupPanel({ auth, store, refreshSleep }: { auth: ReturnType<ty
       {preview && <div className="analytics-group">
         <p><strong>{label("恢复预览", "Restore preview")}</strong></p>
         <p className="fine">{new Date(preview.backup.createdAt).toLocaleString(language === "en" ? "en-US" : "zh-CN")} · v{preview.version}
-          {dateRange ? ` · ${dateRange.from} – ${dateRange.to}` : ""}</p>
+          {dateRange ? ` · ${dateRangeLabel(dateRange.from, dateRange.to, language)}` : ""}</p>
         <ul className="fine list-disc pl-4">
           {BACKUP_KINDS.flatMap((kind) => {
             const count = preview.backup.data.records.filter((record) => record.kind === kind).length;

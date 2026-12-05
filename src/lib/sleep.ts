@@ -236,16 +236,24 @@ export function sampleSleep(today: string): SleepData {
     if (i === 5 || i === 14 || i === 23 || (i > 29 && i % 9 === 0)) continue;
     const day = shiftDay(today, -i);
     const end = new Date(day + "T15:10:00Z");
-    end.setUTCMinutes(end.getUTCMinutes() + (i * 17) % 94);
-    const minutes = 405 + (i * 37) % 108;
-    const start = new Date(end.getTime() - (minutes + 16) * 60_000);
+    const weekend = i % 7 < 2;
+    end.setUTCMinutes(end.getUTCMinutes() + (weekend ? 42 : 0) + (i * 17) % 68);
+    const minutes = i % 17 === 4 ? 359 + i % 21 : 405 + (i * 37) % 98;
+    const awake = 8 + (i * 7) % 27;
+    const start = new Date(end.getTime() - (minutes + awake) * 60_000);
     const deep = 55 + (i * 11) % 29;
     const rem = 84 + (i * 7) % 40;
+    const main = {
+      start_at: start.toISOString(), end_at: end.toISOString(), asleep_minutes: minutes,
+      core_minutes: minutes - deep - rem, deep_minutes: deep, rem_minutes: rem, awake_minutes: awake,
+      in_bed_minutes: minutes + awake,
+    };
+    const nap = i > 0 && i % 13 === 3 ? { start_at: `${day}T22:05:00Z`, end_at: `${day}T22:31:00Z`, asleep_minutes: 24, awake_minutes: 2 } : null;
     nights.push({
-      day, start_at: start.toISOString(), end_at: end.toISOString(), asleep_minutes: minutes,
-      core_minutes: minutes - deep - rem, deep_minutes: deep, rem_minutes: rem, awake_minutes: 16,
+      day, ...main,
+      ...(nap ? { source_sessions: [main, nap] } : {}),
       resting_hr: 58 + i % 6, hrv_ms: 36 + (i * 2) % 15,
-      observed_at: new Date(end.getTime() + 45 * 60_000).toISOString(),
+      observed_at: new Date((nap ? Date.parse(nap.end_at) : end.getTime()) + 45 * 60_000).toISOString(),
     });
   }
   return { nights, reports: [] };

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { calendarPeriod } from "../src/lib/calendar.ts";
-import { dateTitle } from "../src/lib/dates.ts";
+import { compactDay, dateRangeLabel, dateTitle } from "../src/lib/dates.ts";
 import { recordsCsv } from "../src/lib/export.ts";
 import { asLanguage, translate } from "../src/lib/locale.ts";
 import { foodTotals, portionText } from "../src/lib/nutrition.ts";
@@ -29,6 +29,10 @@ test("language selection and localized dates preserve calendar boundaries", () =
   assert.equal(t("toString"), "toString");
   assert.equal(dateTitle("2026-11-23", "en"), "Mon, Nov 23");
   assert.equal(dateTitle("2026-11-23", "zh"), "11月23日星期一");
+  assert.equal(compactDay("2026-12-02", "zh"), "12月2日");
+  assert.equal(compactDay("2026-12-02", "en"), "Dec 2");
+  assert.equal(dateRangeLabel("2026-12-28", "2027-01-03", "en"), "Dec 28, 2026 – Jan 3, 2027");
+  assert.equal(dateRangeLabel("2026-12-28", "2027-01-03", "zh"), "2026年12月28日–2027年1月3日");
   assert.deepEqual(calendarPeriod("2026-11-23", "month", "en"), {
     start: "2026-11-01", end: "2026-11-30", label: "November 2026",
   });

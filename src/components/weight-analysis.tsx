@@ -1,11 +1,11 @@
 "use client";
 
-import { shiftDay } from "../lib/dates";
+import { compactDay, dateRangeLabel, shiftDay } from "../lib/dates";
 import { EventContext } from "./health-events";
 
 import type { StepIndex } from "../lib/steps";
 import { useMemo } from "react";
-import { number } from "../lib/nutrition";
+import { number, whole } from "../lib/nutrition";
 import { analyzeWeight } from "../lib/weight-analysis";
 import type { Profile, Row } from "../lib/model";
 import type { SleepView } from "../lib/use-sleep";
@@ -47,8 +47,8 @@ export function WeightAnalysis({ rows, profile, today, sleep, steps }: { rows: R
       <div><span>{en ? "Estimated weekly change" : "实际每周趋势"}</span><strong>{pace(result.loss)}</strong>
         <span>{en ? "Planned loss" : "计划减重"} {number.format(result.goal.min)}–{number.format(result.goal.max)} kg/{en ? "wk" : "周"}</span></div>
     </div>
-    <p className="fine">{en ? "Goal date" : "目标日期"} {profile.goalDay} · {result.forecast
-      ? `${en ? "Estimated" : "预计"} ${result.forecast.from} – ${result.forecast.to} · ${goalTiming}`
+    <p className="fine">{en ? "Goal date" : "目标日期"} {compactDay(profile.goalDay, language, true)} · {result.forecast
+      ? `${en ? "Estimated" : "预计"} ${dateRangeLabel(result.forecast.from, result.forecast.to, language)} · ${goalTiming}`
       : en ? "No reliable arrival range yet" : "暂无法给出可信的达标区间"}</p>
     <ul className="fine list-disc pl-4">{result.advice.map((id) => <li key={id}>{suggestions[id][en ? 1 : 0]}</li>)}</ul>
     <EventContext rows={rows} from={shiftDay(today, -29)} through={today}/>
@@ -57,7 +57,7 @@ export function WeightAnalysis({ rows, profile, today, sleep, steps }: { rows: R
       <p className="fine">{en ? "Uses weighed dates across each window and a supported 7-day average, with weekly bounds widened to reflect uncertainty." :
         "根据各窗口内分散的称重和有足够记录的 7 天均重估算，预测以周为单位并保留波动余量。"}</p>
       <p className="fine">{result.windows.map(({ days, count, loss }) => `${days} ${en ? "days" : "天"}: ${pace(loss)} (${count} ${en ? "readings" : "次"})`).join(" · ")}</p>
-      <p className="fine">{en ? "30-day estimated deficit" : "近 30 天估算缺口"} {result.energy.estimatedAverage === null ? "—" : `${number.format(result.energy.estimatedAverage)} kcal`}
+      <p className="fine">{en ? "30-day estimated deficit" : "近 30 天估算缺口"} {result.energy.estimatedAverage === null ? "—" : `${whole.format(result.energy.estimatedAverage)} kcal`}
         {" · "}{result.energy.estimatedDays}/30 {en ? "estimated days" : "可估算日"} · {result.energy.confirmedDays}/30 {en ? "comparable days" : "完整可比较日"}</p>
     </details>
   </div>;

@@ -208,7 +208,7 @@ export function TrainingEstimateNotes({ day, isToday, expanded = false, embedded
         <dd>{whole.format(energy.baseline)} kcal</dd></div>}
       {energy.workoutDetails.map(byMode)}
     </dl>
-    <p className="fine">{weightDay ? t`${compactDay(weightDay)} 实测` : copy.defaultWeight} · {number.format(weight)} kg</p>
+    <p className="fine">{weightDay ? t`${compactDay(weightDay, language)} 实测` : copy.defaultWeight} · {number.format(weight)} kg</p>
     {isToday && !embedded && <p className="fine">{copy.liveNote}</p>}
   </>;
   return embedded ? <div>{content}</div> : <details className="energy-breakdown" open={expanded || undefined}>
@@ -237,14 +237,14 @@ function Budget({ day, records, profile, today, onFoodComplete, steps, flexibleD
     { label: language === "en" ? (isToday ? "Today’s goal" : "Daily goal") : (isToday ? "今日目标" : "当日目标"), value: day.target },
     { label: isToday ? copyEnergy.projectedBurn : copyEnergy.dailyBurn, value: day.expenditure },
   ];
-  return <section className="card budget-card" aria-label={nutritionLabel} data-over={overBudget}>
+  return <section className="card budget-card card-priority" aria-label={nutritionLabel} data-over={overBudget}>
     <CardHead title={nutritionLabel}>{flexibleDay && <span className="flexible-day-badge"><i className="flexible-dot"/>{language === "en" ? "Flexible Day" : "放纵日"}</span>}</CardHead>
     <dl className="energy-summary">
       <div className="energy-primary energy-budget">
         <dt>{overBudget ? copy.overBudget : copy.budgetLeft}</dt>
         {left === null ? <dd className="fine">—</dd> : <dd><strong>{whole.format(Math.abs(left))}</strong><small>kcal</small></dd>}
       </div>
-      <div className="energy-primary energy-balance">
+      <div className="energy-primary energy-balance" data-tone={balance === null ? undefined : balance < 0 ? "deficit" : balance > 0 ? "surplus" : undefined}>
         <dt>{balanceLabel}{balance !== null && <> · {t(balanceKind(balance))}</>}</dt>
         {balance === null ? <dd className="fine">{copyEnergy.noComparison}</dd> :
           <dd><strong>{whole.format(Math.abs(balance))}</strong><small>kcal</small></dd>}
@@ -256,15 +256,17 @@ function Budget({ day, records, profile, today, onFoodComplete, steps, flexibleD
     <div className="macros">{MACROS.map((macro) => {
       const goal = target?.[macro] ?? (macro === "carbs" ? null : profile[macro]);
       const difference = consumed && goal !== null ? Math.round((goal - consumed[macro]) * 10) / 10 : null;
+      const met = macro === "protein" && consumed !== null && goal !== null && consumed.protein >= goal;
       const grams = difference === null ? "" : `${number.format(Math.abs(difference))} g`;
+      const aboveGuide = difference !== null && difference < 0;
+      const note = met ? (language === "en" ? "Goal met" : "已达标") : language === "en"
+        ? `${grams} ${aboveGuide ? "above guide" : "left"}` : `${aboveGuide ? "高于参考" : "剩余"} ${grams}`;
       return <div className={`macro ${macro}`} key={macro}>
         <div className="macro-title"><span/>{t(NUTRIENT_LABEL[macro])}</div>
         <p><strong>{consumed ? number.format(consumed[macro]) : "—"}</strong><span>{goal === null ? " g" : ` / ${number.format(goal)} g`}</span></p>
         {consumed && goal !== null && <progress max={goal || 1} value={Math.min(goal || 1, consumed[macro])}
           aria-label={isToday ? t`今日${t(NUTRIENT_LABEL[macro])}进度` : t`当天${t(NUTRIENT_LABEL[macro])}进度`}/>}
-        {difference !== null && <small className="macro-balance" data-over={difference < 0}>
-          {language === "en" ? `${grams} ${difference < 0 ? "over" : "left"}` : `${difference < 0 ? "超出" : "剩余"} ${grams}`}
-        </small>}
+        {difference !== null && <small className="macro-balance" data-met={met || undefined}>{note}</small>}
       </div>;
     })}</div>
     <details className="energy-breakdown nutrition-details">
@@ -400,11 +402,11 @@ export function Dashboard({ today, profile, dayStats, records, foods, workouts, 
         {dailyWorkouts.length ? <WorkoutList rows={dailyWorkouts} energyWeight={dayStats.weight} onEdit={onWorkoutEdit} onDelete={onWorkoutDelete}/> :
           <p className="muted inner-text">{copy.trainingEmpty}</p>}
       </section>
-      <section className="card weight-card">
+      <section className="card weight-card card-priority">
         <CardHead title={t("体重趋势")} icon="scale"><button type="button" className="text-link" onClick={onWeight}>{t("记录体重")}</button></CardHead>
         <div className="weight-highlight">
           <div><strong>{showWeight ? number.format(stats.current) : "—"}</strong>{showWeight && <> <span>kg</span></>}</div>
-          <span className="weight-caption">{stats.latest ? t`${compactDay(stats.latest.day)} 实测` :
+          <span className="weight-caption">{stats.latest ? t`${compactDay(stats.latest.day, language)} 实测` :
             t(isToday ? "设置体重" : "截至当天暂无体重记录")}</span>
         </div>
         <WeightPlot rows={stats.sorted} today={day} days={30}/>

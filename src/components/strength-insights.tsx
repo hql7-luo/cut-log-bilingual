@@ -1,13 +1,13 @@
 "use client";
 
 import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { compactDay, dayIndex, shiftDay, weekStart } from "../lib/dates";
+import { compactDay, dateRangeLabel, dayIndex, shiftDay, weekStart } from "../lib/dates";
 import { MUSCLES, MUSCLE_LABELS, workoutMuscles, type LogRow, type Muscle, type StrengthDefinition,
   type StrengthHistoryLink, type StrengthMove, type StrengthSet } from "../lib/model";
 import { chartAxis } from "../lib/chart-axis";
 import { number as formatNumber } from "../lib/nutrition";
 import { LB_IN_KG, definitionKey, dualWeight, linkedExerciseId, loadNames, matchingStrengthHistories, sameLoad, sessionVolume, setKg,
-  strengthEntries, strengthHistorySetup, workingSets, type StrengthEntry } from "../lib/strength";
+  strengthEntries, strengthHistorySetup, hasRecordedReps, workingSets, type ObservedRepSet, type StrengthEntry } from "../lib/strength";
 import { useLanguage } from "./language";
 import { Button, CardHead, Empty, ErrorText, Field, Icon, IconButton, Modal } from "./ui";
 
@@ -15,7 +15,7 @@ const ranges = [30, 90, "all"] as const;
 type Range = typeof ranges[number];
 type View = "performance" | "volume" | "frequency";
 type Window = { start: string; end: string };
-type LoggedSet = { move: StrengthMove; set: StrengthSet; kg: number | null };
+type LoggedSet = { move: StrengthMove; set: ObservedRepSet; kg: number | null };
 type Session = { id: string; day: string; entries: StrengthEntry[]; sets: LoggedSet[] };
 type PlotPoint = { id: string; day: string; value: number; label: string; through?: string; detail?: string };
 
@@ -34,7 +34,7 @@ function workoutSessions(entries: StrengthEntry[]): Session[] {
       sessions.set(workoutId, session);
     }
     session.entries.push(entry);
-    for (const set of workingSets(move)) session.sets.push({ move, set, kg: setKg(move, set) });
+    for (const set of workingSets(move).filter(hasRecordedReps)) session.sets.push({ move, set, kg: setKg(move, set) });
   }
   return [...sessions.values()];
 }
@@ -86,8 +86,8 @@ function matchingSession(latest: Session, earlier: Session[], bodyweight: boolea
   }
 }
 
-function setLabel({ move, set, kg }: LoggedSet, en: boolean, total = false) {
-  const reps = `${set.reps} ${en ? "reps" : "次"}`;
+function setLabel({ move, set, kg }: { move: StrengthMove; set: StrengthSet; kg: number | null }, en: boolean, total = false) {
+  const reps = set.reps === null ? (en ? "Reps unrecorded" : "未记次数") : `${set.reps} ${en ? "reps" : "次"}`;
   if (move.mode === "bodyweight") return reps;
   if (set.weight === null) return `${en ? "Load unrecorded" : "未记重量"} · ${reps}`;
   let weight = dualWeight(set.weight, set.unit);
@@ -101,8 +101,9 @@ function setLabel({ move, set, kg }: LoggedSet, en: boolean, total = false) {
 }
 
 // Give points a true calendar position and retain a full date for inspection.
-function pointDate(point: PlotPoint) {
-  return point.through && point.through !== point.day ? `${point.day} – ${point.through}` : point.day;
+function pointDate(point: PlotPoint, en: boolean) {
+  const language = en ? "en" : "zh";
+  return point.through && point.through !== point.day ? dateRangeLabel(point.day, point.through, language) : compactDay(point.day, language, true);
 }
 
 function PlotData({ points, en }: { points: PlotPoint[]; en: boolean }) {
@@ -110,7 +111,7 @@ function PlotData({ points, en }: { points: PlotPoint[]; en: boolean }) {
   return <details className="strength-disclosure">
     <summary>{en ? "Chart data" : "图表数据"} <small>{points.length}</small></summary>
     <ul className="strength-data-list">{points.slice(-limit).reverse().map((point) => <li key={point.id}>
-      <span>{pointDate(point)}</span><strong>{point.label}</strong>
+      <span>{pointDate(point, en)}</span><strong>{point.label}</strong>
       {point.detail && <small>{point.detail}</small>}
     </li>)}</ul>
     {points.length > limit && <Button className="strength-more" variant="quiet" onClick={() => show(limit + 20)}>
@@ -187,18 +188,18 @@ function MetricPlot({ label, unit, points, window, en, bars = false, integer = f
           className={`strength-plot-point${bars ? " strength-bar-point" : ""}`}
           style={{ left: `${x(point.day)}%`, top: `${y(point.value)}%` }}
           aria-current={point.id === active.id ? "true" : undefined} tabIndex={point.id === active.id ? 0 : -1}
-          aria-label={`${pointDate(point)}, ${point.label}`} onKeyDown={(event) => movePoint(event, index)}
+          aria-label={`${pointDate(point, en)}, ${point.label}`} onKeyDown={(event) => movePoint(event, index)}
           onFocus={() => select(point.id)} onClick={(event) => { if (!event.detail) select(point.id); }}><span/></button>)}
       </div>
       <div className={`strength-plot-dates${multiYear ? " strength-plot-years" : ""}`} aria-hidden="true">
         {dates.map((date, index) => <span key={date} data-align={!days ? "middle" : index === 0 ? "start" : date === window.end ? "end" : "middle"}
-          style={{ left: `${x(date)}%` }}>{multiYear ? date : compactDay(date)}</span>)}
+          style={{ left: `${x(date)}%` }}>{compactDay(date, en ? "en" : "zh", multiYear)}</span>)}
       </div>
     </div>
     <div className="strength-readout" data-multiple={points.length > 1}>
       {points.length > 1 && <IconButton className="strength-step strength-back" icon="arrow"
         label={en ? "Previous data point" : "上一个数据点"} disabled={activeIndex === 0} onClick={() => showPoint(activeIndex - 1)}/>}
-      <div aria-live="polite"><span>{pointDate(active)}</span><strong>{active.label}</strong>{active.detail && <small>{active.detail}</small>}</div>
+      <div aria-live="polite"><span>{pointDate(active, en)}</span><strong>{active.label}</strong>{active.detail && <small>{active.detail}</small>}</div>
       {points.length > 1 && <IconButton className="strength-step" icon="arrow"
         label={en ? "Next data point" : "下一个数据点"} disabled={activeIndex === points.length - 1} onClick={() => showPoint(activeIndex + 1)}/>}
     </div>
@@ -229,7 +230,7 @@ function SessionHistory({ sessions, summaries, fixed, open, en }: {
         ? `${session.sets.length} ${en ? (session.sets.length === 1 ? "work set" : "work sets") : "个工作组"}`
         : (en ? "No work sets" : "未记录工作组");
       return <details key={session.id}>
-        <summary><time dateTime={session.day}>{session.day}</time>
+        <summary><time dateTime={session.day}>{compactDay(session.day, en ? "en" : "zh", true)}</time>
           <span>{sample ? setLabel(sample, en, true) : unplotted}</span>
         </summary>
         <SetList session={session} en={en}/>
@@ -252,10 +253,10 @@ function Comparison({ sessions, bodyweight, assisted, en }: { sessions: Session[
   return <div className="strength-compare">
     <dl>
       <div><dt>{en ? "Latest session" : "最近一次"}</dt>
-        <dd><time dateTime={latest.day}>{latest.day}</time></dd>
+        <dd><time dateTime={latest.day}>{compactDay(latest.day, en ? "en" : "zh", true)}</time></dd>
         <dd className="strength-compare-value">{current ? setLabel(current, en, true) : (en ? "No work sets" : "未记录工作组")}</dd></div>
       <div><dt>{en ? "Previous match" : "上次可比训练"}</dt>
-        {match ? <><dd><time dateTime={match.session.day}>{match.session.day}</time></dd>
+        {match ? <><dd><time dateTime={match.session.day}>{compactDay(match.session.day, en ? "en" : "zh", true)}</time></dd>
           <dd className="strength-compare-value">{setLabel(match.previous, en, true)}</dd></>
           : <dd>{en ? "None in this range" : "此范围内暂无"}</dd>}</div>
     </dl>
@@ -331,7 +332,7 @@ function Performance({ choice, sessions, window, openHistory, en }: {
         : (en ? "No comparable work sets in this date range." : "这段时间暂无可比工作组。")}</p>}
     {record && <div className="strength-record"><Icon name="star" size={17}/><div>
       <span>{en ? "All-time best" : "历史最佳"}</span><strong>{setLabel(record.sample, en, true)}</strong>
-    </div><time dateTime={record.day}>{record.day}</time></div>}
+    </div><time dateTime={record.day}>{compactDay(record.day, en ? "en" : "zh", true)}</time></div>}
     {visible.length > 0 && <SessionHistory sessions={visible} summaries={bestBySession} fixed={fixed} open={openHistory} en={en}/>}
   </>;
 }
@@ -404,7 +405,7 @@ function Frequency({ rows, muscle, window, en }: { rows: LogRow<"workout">[]; mu
   const unit = en ? "days" : "天";
   const points = [...weeks.entries()].reverse().map(([week, days]) => ({ id: week, ...weekPeriod(week, window), value: days.size,
     label: `${days.size} ${en && days.size === 1 ? "day" : unit}`,
-    detail: [...days].sort().map(compactDay).join(" · ") }));
+    detail: [...days].sort().map((date) => compactDay(date, en ? "en" : "zh")).join(" · ") }));
   return <>
     <dl className="strength-frequency" data-single={Boolean(muscle)}>{(muscle ? [muscle] : MUSCLES).map((name) => {
       const count = daysByMuscle.get(name)?.size;

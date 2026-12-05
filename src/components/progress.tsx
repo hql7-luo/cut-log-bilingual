@@ -79,21 +79,20 @@ export function ProgressPage({ today, rows, records, profile, sleep, add, edit, 
   }
 
   return <div className="progress-layout">
-    <section className="card padded">
+    <section className="card padded card-priority">
       <CardHead title={t("体重变化")} icon="chart"><div className="segments compact" role="group" aria-label={t("体重图时间范围")}>
         {[14, 30, 90].map((value) => <button key={value} type="button" aria-pressed={value === days} onClick={() => setDays(value)}>{value} {t("天")}</button>)}
       </div></CardHead>
       <div className="progress-stats">
         <div><span>{t("最新体重")}</span><strong>{number.format(stats.current)} <small>kg</small></strong>
-          <small>{stats.latest ? t`${compactDay(stats.latest.day)} 实测` : t("设置体重")}</small></div>
+          <small>{stats.latest ? t`${compactDay(stats.latest.day, language)} 实测` : t("设置体重")}</small></div>
         <div><span>{t("7 日平均")}</span><strong>{stats.recent ? number.format(stats.recent.kg) : "—"} <small>kg</small></strong>
           <small>{stats.recent ? t`近 7 天记录 ${stats.recent.coverage} 次` : t("等待记录")}</small></div>
         <div><span>{language === "en" ? "Recent weekly averages" : "最近两周均重变化"}</span><strong className="rate-value">{rateText(stats.rate, t)}</strong><small>{t("对比最近两个 7 天")}</small></div>
         <div><span>{t("距离")} {number.format(profile.goalWeight)} kg</span><strong>{number.format(stats.remaining)} <small>kg</small></strong>
-          <small>{stats.latest && stats.remaining === 0 ? t("已达到目标体重") : t`目标日期 ${profile.goalDay}`}</small></div>
+          <small>{stats.latest && stats.remaining === 0 ? t("已达到目标体重") : t`目标日期 ${compactDay(profile.goalDay, language, true)}`}</small></div>
       </div>
       <WeightPlot rows={stats.sorted} today={today} days={days} large/>
-      {stats.latest && <div className="chart-legend"><span>{t("实际体重")}</span><span>{t("7 日滚动平均")}</span></div>}
     </section>
     <div className="subpage-grid">
       <div className="dashboard-column">
@@ -107,7 +106,7 @@ export function ProgressPage({ today, rows, records, profile, sleep, add, edit, 
             <summary>{t("14 天趋势复盘")}</summary>
             {!review ? <p className="muted">{t("首次录入实际体重后，开始计算第一个 14 天周期。")}</p> :
               <>
-                {review.day ? <p>{t("上次评估")} {compactDay(review.day)} · {rateText(review.rate, t)}</p> :
+                {review.day ? <p>{t("上次评估")} {compactDay(review.day, language)} · {rateText(review.rate, t)}</p> :
                   <p className="muted">{t("正在积累第一个周期的体重记录。")}</p>}
                 {!exampleReview && reviewDirection !== 0 && <div className="review-suggestion">
                   <p>{language === "en"
@@ -129,9 +128,9 @@ export function ProgressPage({ today, rows, records, profile, sleep, add, edit, 
         <CardHead title={t("称重记录")} icon="scale"/>
         {rows.length ? [...rows].sort((a, b) => b.payload.day.localeCompare(a.payload.day)).slice(0, visible).map((row) =>
           <div className="history-row" key={row.id}>
-            <span>{row.payload.day}</span><strong>{number.format(row.payload.kg)} kg</strong>
-            <IconButton icon="edit" label={t`编辑 ${row.payload.day} 体重`} onClick={() => edit(row)}/>
-            <IconButton icon="trash" label={t`删除 ${row.payload.day} 体重`} onClick={() => remove(row)}/>
+            <time dateTime={row.payload.day}>{compactDay(row.payload.day, language, true)}</time><strong>{number.format(row.payload.kg)} kg</strong>
+            <IconButton icon="edit" label={t`编辑 ${compactDay(row.payload.day, language, true)} 体重`} onClick={() => edit(row)}/>
+            <IconButton icon="trash" label={t`删除 ${compactDay(row.payload.day, language, true)} 体重`} onClick={() => remove(row)}/>
           </div>) : <Empty icon="scale" title={t("还没有称重记录。")} action={<Button icon="plus" onClick={add}>{t("录入体重")}</Button>}/>}
         {rows.length > visible && <Button variant="quiet" onClick={() => setVisible(visible + 20)}>{t("显示更多")}</Button>}
       </section>

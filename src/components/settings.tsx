@@ -6,6 +6,7 @@ import { BackupPanel } from "./backup-panel";
 import { SleepConnection } from "./sleep-connection";
 import { useLanguage } from "./language";
 import { useState } from "react";
+import { compactDay } from "../lib/dates";
 import { calendarStats } from "../lib/calendar";
 import { deficitGoal, intakeSafetyFloor, validDeficit, weeklyLossGoal } from "../lib/energy";
 import { ACTIVITY_LEVELS, energyEstimate, MEAL_LABELS, type FoodLog, type Profile, type Row } from "../lib/model";
@@ -234,7 +235,8 @@ export function SettingsPage({ profile, latest, today, theme, setTheme, auth, st
         .filter(Boolean).join(" · ");
     }
     const data = row.payload as { name?: string; day?: string; kg?: number };
-    return data.name ?? (data.kg ? `${data.day} · ${data.kg} kg` : data.day ?? "个人设置或模板");
+    const date = data.day ? compactDay(data.day, language, true) : null;
+    return data.name ?? (date && data.kg ? `${date} · ${data.kg} kg` : date ?? t("个人设置或模板"));
   };
   return <div className="subpage-grid">
     <ProfileForm key={JSON.stringify(profile)} profile={profile} latest={latest} today={today} records={store.rows} steps={steps} save={save}/>

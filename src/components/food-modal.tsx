@@ -4,7 +4,7 @@ import { useLanguage } from "./language";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { classifyMeal, foodTextWithoutIntent, mealIntent, recordedMealScene, type FlexiblePolicy } from "../lib/meal-intent";
 import { CATALOG, searchCatalog } from "../lib/catalog";
-import { dateTitle, isDay } from "../lib/dates";
+import { compactDay, dateTitle, isDay } from "../lib/dates";
 import { type FoodDraft, type FoodPreset, type FoodSpec, type LogRow, type Meal, type Row, type FlexibleMealScene, type FlexibleMealSource, MEALS, MEAL_LABELS, makeId, recordsOf } from "../lib/model";
 import { fdcLink, foodTotals, fromSpec, normalize, number, nutritionEvidence, nutritionOriginLabels, portionText, sourceLabel, sum, whole } from "../lib/nutrition";
 import { applyFoodChoice, inferDay, inferMeal, parseLocal, resolveFood, type ParsedFood } from "../lib/parse-food";
@@ -269,7 +269,7 @@ export function FoodModal({ today, date, mealRows, smartFlexible, keepDay = fals
       </label>}
       <div className="footer-total"><strong>{whole.format(total.kcal)} kcal</strong><span>{t("蛋白质")} {number.format(total.protein)} g</span></div>
       <Button variant="primary" icon="check" disabled={!items.length || unresolved || loading || !day || day > today} onClick={saveAll}>
-        {loading ? t("处理中…") : entryId ? t("保存修改") : day === today ? t("保存到今天") : t`保存到${" " + day.slice(5)}`}
+        {loading ? t("处理中…") : entryId ? t("保存修改") : day === today ? t("保存到今天") : t`保存到${" " + compactDay(day, language)}`}
       </Button>
     </>}>
     {editor ? <>

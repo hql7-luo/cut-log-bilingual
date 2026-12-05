@@ -128,7 +128,7 @@ export function CalendarGrid({ days, selected, today, monthLabel, select, food =
         const future = day > today;
         return <button type="button" key={day} aria-pressed={day === selected} disabled={future}
           aria-current={day === today ? "date" : undefined}
-          aria-label={future ? `${day} · ${healthCopy[language].future}` : `${day}${language === "zh" ? "，" : ", "}${label}`} className={`calendar-day ${tone ?? ""}`} data-partial={partial || undefined} onClick={() => select(day)}>
+          aria-label={future ? `${dateTitle(day, language)} · ${healthCopy[language].future}` : `${dateTitle(day, language)}${language === "zh" ? "，" : ", "}${label}`} className={`calendar-day ${tone ?? ""}`} data-partial={partial || undefined} onClick={() => select(day)}>
           <strong>{Number(day.slice(8, 10))}{flexible && <i className="flexible-dot" data-source={flexible} title={flexibleTitle} aria-hidden="true"/>}{event && <i className="calendar-event-dot" data-category={event} aria-hidden="true"/>}</strong>
           {flexible && <span className="calendar-flexible-day" aria-hidden="true">{language === "en" ? "Flexible Day" : "放纵日"}</span>}
           {value && <small>{value}</small>}
@@ -398,6 +398,7 @@ function CalendarBalanceTrend({ days, today, selected, tags, open }: {
   });
   return <section className="card padded analytics-card calendar-balance-trend">
     <CardHead title={title} icon="chart"/>
+    {points.some((point) => point.values[0] !== null) ? <>
     <AnalyticsPlot points={points} series={[{ label: title, color: "var(--muted)" }]} label={title} unit="kcal" zero showEmptyAxis
       calendar selectedDay={selected} onOpenDay={open} showLegend={false}/>
     <p className="fine flexible-legend">
@@ -407,5 +408,6 @@ function CalendarBalanceTrend({ days, today, selected, tags, open }: {
     </p>
     <p className="fine">{en ? "Solid points are manually complete; outlined points are smart-confirmed; faded points are incomplete. Dotted outlines mark live values." :
       "实心热量点为手动记全，空心为智能记全，浅色为未记全，虚线圈为实时估算。"}</p>
+    </> : <p className="analytics-empty">{en ? "No calorie balance can be estimated for these dates yet." : "所选日期暂无可估算的热量平衡。"}</p>}
   </section>;
 }

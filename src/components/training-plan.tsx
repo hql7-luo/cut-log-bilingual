@@ -45,7 +45,7 @@ export function TrainingPlanPanel({ rows, profile, today, sleep, steps, hasDraft
         : (en ? "Consider recovery today. If you train, keep the session shorter and lighter." : "今天可优先恢复。若选择训练，建议缩短并降低强度。")}</p>}
       {plan.moves.length ? <ul className="feature-entry-list">{plan.moves.map(({ move, previous, previousDay, suggestion, trend }, index) => <li key={index}>
         <strong>{t(move.name)}{move.variant && ` · ${t(move.variant)}`}</strong>
-        {previous && <p className="fine">{en ? "Last" : "上次"} {compactDay(previousDay!)} · {workingSets(previous)
+        {previous && <p className="fine">{en ? "Last" : "上次"} {compactDay(previousDay!, language)} · {workingSets(previous)
           .slice(0, 8).map((set) => `${dualWeight(set.weight, set.unit)} × ${set.reps}`).join(" / ")}</p>}
         {move.sets.length > 0 && <p className="fine">{en ? "Draft" : "草稿建议"} · {move.sets.length} {en ? "working sets" : "个工作组"}</p>}
         {previous && <p className="fine">{trends[trend.status]} · {trend.dates} {en ? "dates" : "天"}</p>}

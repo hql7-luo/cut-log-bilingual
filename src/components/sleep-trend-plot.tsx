@@ -61,8 +61,9 @@ export function SleepTrendPlot({ slots, day, today, goal, gap, select }: {
       </div>
       {!percent && <span className="sleep-chart-goal"><i aria-hidden="true"/>{en ? "Goal" : "目标"} {compactDuration(displayGoal, en)}</span>}
     </div>
+    {slots.some(({ sleep }) => sleep.totalMinutes !== null) ? <>
     <div className="sleep-chart-scroll" data-long={slots.length > 7} ref={scroller}>
-      <div className="sleep-chart-grid" style={slots.length > 7 ? { minWidth: slots.length * 36 + 33 } : undefined}>
+      <div className="sleep-chart-grid" style={slots.length > 7 ? { minWidth: slots.length * 49 + 33 } : undefined}>
         <div className="sleep-chart-y" aria-hidden="true">
           {ticks.map((value) => <span key={value} style={marker(value)}>{percent ? `${value}%` : `${value / 60}${en ? "h" : "时"}`}</span>)}
         </div>
@@ -98,7 +99,7 @@ export function SleepTrendPlot({ slots, day, today, goal, gap, select }: {
                     {compactDuration(totalMinutes, en).split(" ").map((part) => <span key={part}>{part}</span>)}
                   </span>
                 </> : <span className="sleep-chart-missing" aria-hidden="true"/>}
-                <span className="sleep-chart-date" aria-hidden="true">{compactDay(date)}</span>
+                <span className="sleep-chart-date" aria-hidden="true">{compactDay(date, language)}</span>
               </button>;
             })}
           </div>
@@ -120,5 +121,6 @@ export function SleepTrendPlot({ slots, day, today, goal, gap, select }: {
     {breakdown?.incompatible ? <p className="fine">{en ? "Stage totals exceed recorded sleep. The chart shows unclassified sleep for this night." :
       "阶段合计超过实际睡眠，图中这晚显示为未分期睡眠。"}</p> :
       breakdown?.rounding ? <p className="fine">{en ? "Source stage totals are within two minutes of recorded sleep." : "阶段合计与实际时长相差不超过两分钟，可能来自取整。"}</p> : null}
+    </> : <p className="analytics-empty">{en ? "No sleep records in this period." : "所选范围暂无睡眠记录。"}</p>}
   </div>;
 }

@@ -75,7 +75,7 @@ export function SleepAnalytics({ nights, day }: { nights: Night[]; day: string }
             return <button type="button" key={date} className="timing-row" aria-pressed={selected?.day === date} aria-label={label}
               onClick={() => setPicked(date)} onPointerEnter={(event) => { if (event.pointerType === "mouse") setHover(date); }}
               onPointerLeave={() => setHover(undefined)}>
-              <time dateTime={date}>{compactDay(date)}</time>
+              <time dateTime={date}>{compactDay(date, language)}</time>
               <span className="timing-track" style={{ "--midnight": `${position(0)}%` } as CSSProperties}>
                 {interval ? <i data-repeated={interval.repeatedHour} style={{ left: `${position(from)}%`, width: `${position(to) - position(from)}%` }}/>
                   : <small>{noRecord}</small>}
