@@ -532,17 +532,13 @@ html[lang="en"] .training-dates .calendar-day span { white-space: nowrap; overfl
   .main { padding: 39px 34px 48px; }
   .page-heading { margin-bottom: 25px; }
   .dashboard-grid, .dashboard-column, .subpage-grid, .progress-layout { gap: 18px; }
-  /* Raise only the daily nutrition and weight summaries above secondary cards. */
-.card-priority { border-color: color-mix(in srgb, var(--accent) 12%, var(--border)); box-shadow: var(--priority-shadow); }
-.card.padded, .weight-card, .today-workouts, .budget-card, .meals-card { padding: 19px 20px; }
+  .card.padded, .weight-card, .today-workouts, .budget-card, .meals-card { padding: 19px 20px; }
   .macros { gap: 18px; padding-top: 15px; }
 }
 @media (max-width: 365px) {
   .day-figures dd small { display: block; }
   .main { padding-inline: 12px; }
-  /* Raise only the daily nutrition and weight summaries above secondary cards. */
-.card-priority { border-color: color-mix(in srgb, var(--accent) 12%, var(--border)); box-shadow: var(--priority-shadow); }
-.card.padded, .weight-card, .today-workouts, .budget-card, .meals-card { padding: 13px; }
+  .card.padded, .weight-card, .today-workouts, .budget-card, .meals-card { padding: 13px; }
   .progress-layout .segments.compact button { padding-inline: 5px; }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -306,7 +306,7 @@ html[data-theme="dark"] .calendar-page {
 
 .nutrition-navigation { display: flex; gap: .2rem; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: .82rem; }
 .nutrition-navigation > strong { white-space: nowrap; }
-.nutrition-navigation .button.quiet { min-width: 36px; padding-inline: .38rem; }
+:where(.nutrition-navigation) .button.quiet { min-width: 36px; padding-inline: .38rem; }
 .nutrition-navigation .text-link { margin-inline-start: .35rem; }
 .analytics-axis-unit { position: absolute; inset-inline-end: 3px; inset-block-start: 0; font-size: var(--type-axis); color: var(--muted); }
 .analytics-hit[data-pan="true"] { cursor: grab; }
